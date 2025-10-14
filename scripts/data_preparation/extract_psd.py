@@ -22,7 +22,6 @@ import sys
 import numpy as np
 import matplotlib.pyplot as plt
 from pesummary.io import read
-from scipy.interpolate import interp1d
 
 # Import from same directory
 from lvk_data_utils import (
@@ -30,7 +29,6 @@ from lvk_data_utils import (
     get_event_name_from_filename,
     get_catalog_from_path,
     get_available_waveforms,
-    extract_detector_list,
 )
 
 # Configure logging
