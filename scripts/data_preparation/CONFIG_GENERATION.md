@@ -50,10 +50,10 @@ Following the structure of bilby_pipe config files, organized by section.
 | `timeslide-dict` | - | - | DEFAULT | |
 | `trigger-time` | From `config_file/config` | From `skymap/meta_data/gps_time` | FETCH | |
 | `n-simulation` | - | - | DEFAULT | |
-| `data-dict` | - | - | DEFAULT | |
+| `data-dict` | - | - | DEFAULT+HARDCODE | Set to data paths for specific events |
 | `data-format` | - | - | DEFAULT | |
 | `allow-tape` | - | - | DEFAULT | |
-| `channel-dict` | Set to GWOSC for all detectors | Set to GWOSC for all detectors | HARDCODE | Set `{H1:GWOSC, L1:GWOSC, ...}`. Verify GWOSC channels match h5 channels. |
+| `channel-dict` | `{H1:GWOSC, L1:GWOSC, ...}` | `{H1:GWOSC, L1:GWOSC, ...}` | HARDCODE+DEFAULT | DEFAULT for specific events |
 | `gaussian-noise` | - | - | DEFAULT | |
 | `zero-noise` | - | - | DEFAULT | |
 
