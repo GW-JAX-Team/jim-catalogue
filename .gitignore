@@ -1,6 +1,9 @@
 # LVK PE Result Files (large downloads from Zenodo)
 LVK_PE_results/
 
+# LVK Deglitched Data (large downloads from Zenodo)
+data/deglitched_frames/
+
 # Generated Data
 data/psds/
 bilby_configs/

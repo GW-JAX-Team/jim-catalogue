@@ -6,7 +6,7 @@ This module provides functions to work with h5 files from GWTC-2.1, GWTC-3, and 
 
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Union
 
 import h5py
 import numpy as np
@@ -370,26 +370,3 @@ def extract_psd_data(h5_file: Union[str, Path],
                 print(f"Warning: Unexpected PSD shape for {detector}: {psd_data.shape}")
     
     return psds
-
-
-def parse_detector_dict_str(dict_str: str) -> Dict[str, str]:
-    """
-    Parse a string like '{H1:GWOSC, L1:GWOSC}' into a dict.
-    
-    Parameters
-    ----------
-    dict_str : str
-        Dictionary string from config
-    
-    Returns
-    -------
-    dict
-        Dictionary mapping detector names to values
-    """
-    result = {}
-    s = dict_str.strip("{} ")
-    for item in s.split(","):
-        if ":" in item:
-            k, v = item.split(":", 1)
-            result[k.strip()] = v.strip()
-    return result

@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
 """
-Generate jim-compatible config files from LVK PE result metadata.
+Generate bilby config files from LVK PE result metadata.
 
 This script extracts configuration parameters from LVK result files and generates
-bilby-compatible INI config files for running jim samplers. The configs point to
-the extracted PSD files and include all necessary parameters for GW analysis.
+INI config files for running bilby. The configs point to the extracted PSD files
+and include all necessary parameters.
 
 Output structure:
     bilby_configs/{EVENT_NAME}_config.ini
 
 Usage:
-    python generate_configs.py --lvk-dir /path/to/LVK_PE_results --psd-dir /path/to/data/psds
-    python generate_configs.py --event GW150914
+    # Generate configs for all events with default Slurm settings
+    python generate_configs.py
+    
+    # Generate configs without Slurm configuration
+    python generate_configs.py --no-slurm
+    
+    # Generate config for specific event with custom resources
+    python generate_configs.py --event GW150914 --slurm-cpus 24 --slurm-mem 64G --slurm-time 72:00:00
+    
+    # Use different partition and environment
+    python generate_configs.py --slurm-partition genoa --slurm-env ~/.venv/my-env
 """
 
 import argparse
@@ -30,7 +39,13 @@ from lvk_data_utils import (
     get_catalog_from_path,
     get_available_waveforms,
     extract_detector_list,
-    parse_detector_dict_str,
+)
+from deglitched_channel_mapping import (
+    is_deglitched_event,
+    generate_channel_dict,
+    generate_data_dict,
+    format_channel_dict_for_config,
+    format_data_dict_for_config,
 )
 
 # Configure logging
@@ -669,7 +684,8 @@ def generate_config_from_h5(
     output_dir: Path,
     psd_dir: Path,
     waveform: Optional[str] = None,
-    overwrite: bool = False
+    overwrite: bool = False,
+    slurm_config: Optional[Dict[str, Any]] = None
 ) -> bool:
     """
     Generate config file from a single h5 file.
@@ -680,6 +696,9 @@ def generate_config_from_h5(
         psd_dir: Directory containing extracted PSDs
         waveform: Optional specific waveform to use
         overwrite: Whether to overwrite existing config files
+        slurm_config: Optional dictionary with Slurm configuration
+                     {'cpus': 16, 'mem': '32G', 'time': '48:00:00', 
+                      'partition': 'rome', 'env': '~/.venv/blackjax'}
     
     Returns:
         True if successful, False otherwise
@@ -771,14 +790,17 @@ def generate_config_from_h5(
             logger.warning(f"  Missing PSDs for detectors: {missing_psds}")
             return False
         
-        # Generate GWOSC channel-dict (HARDCODED - assuming all events can use GWOSC)
-        # Format: {H1:GWOSC, L1:GWOSC, V1:GWOSC, ...}
-        gwosc_channel_dict = {det: 'GWOSC' for det in detectors}
-        gwosc_channel_dict_str = '{' + ', '.join([f"{det}:GWOSC" for det in detectors]) + '}'
-        logger.info(f"  channel-dict (GWOSC): {gwosc_channel_dict_str}")
+        # Generate channel-dict (using deglitched channels if available, otherwise GWOSC)
+        channel_dict = generate_channel_dict(detectors, event_name)
+        channel_dict_str = format_channel_dict_for_config(channel_dict)
+        
+        if is_deglitched_event(event_name):
+            logger.info(f"  channel-dict (deglitched): {channel_dict_str}")
+        else:
+            logger.info(f"  channel-dict (GWOSC): {channel_dict_str}")
         
         # Format PSD dict (using detector list)
-        psd_dict_str = format_detector_dict(gwosc_channel_dict, psd_dir, event_name)
+        psd_dict_str = format_detector_dict(channel_dict, psd_dir, event_name)
         
         # Helper function to get config value with fallback
         def get_param(key, default=None):
@@ -804,13 +826,6 @@ def generate_config_from_h5(
         elif likelihood_type != 'GravitationalWaveTransient':
             logger.warning(f"  Unexpected likelihood-type: {likelihood_type} (expected: GravitationalWaveTransient)")
         
-        # Check waveform-generator (must exist)
-        wf_generator = get_param('waveform-generator')
-        if not wf_generator:
-            logger.warning(f"  Could not fetch waveform-generator from h5 file")
-        elif wf_generator != 'bilby.gw.waveform_generator.WaveformGenerator':
-            logger.warning(f"  Unexpected waveform-generator: {wf_generator} (expected: bilby.gw.waveform_generator.WaveformGenerator)")
-        
         # Check extra-likelihood-kwargs (optional, only warn if non-empty)
         extra_likelihood = get_param('extra-likelihood-kwargs')
         if extra_likelihood and extra_likelihood not in ['{}', 'None', None]:
@@ -819,8 +834,12 @@ def generate_config_from_h5(
         # Write config as flat INI (bilby style, not nested sections)
         config_lines = []
         
+        # Calculate absolute outdir path (relative to project root)
+        project_root = output_dir.parent  # bilby_configs -> jim-catalogue
+        outdir_path = project_root / 'outdir' / event_name
+        
         config_lines.append(f"label = {event_name}")
-        config_lines.append(f"outdir = ./outdir/{event_name}/")
+        config_lines.append(f"outdir = {outdir_path.resolve()}/")
 
         config_lines.append(f"detectors = {get_param('detectors')}")
         config_lines.append(f"reference-frame = {get_param('reference-frame')}")
@@ -852,13 +871,13 @@ def generate_config_from_h5(
         if time_ref is not None:
             config_lines.append(f"time-reference = {time_ref}")
         
-        # waveform-generator: HARDCODE for LAL (not in h5), verify for Bilby
-        wf_gen = get_param('waveform-generator')
-        if wf_gen is not None:
-            config_lines.append(f"waveform-generator = {wf_gen}")
-        elif is_lalinference:
-            # HARDCODE for LALInference format (not in h5 file)
+        # waveform-generator: fetch for Bilby, hardcode for LALInference
+        if is_lalinference:
             config_lines.append(f"waveform-generator = bilby.gw.waveform_generator.WaveformGenerator")
+        else:
+            wf_gen = get_param('waveform-generator')
+            if wf_gen is not None:
+                config_lines.append(f"waveform-generator = {wf_gen}")
         
         config_lines.append(f"waveform-approximant = IMRPhenomPv2")
         config_lines.append(f"frequency-domain-source-model = lal_binary_black_hole")
@@ -884,8 +903,20 @@ def generate_config_from_h5(
         config_lines.append(f"time-marginalization = False")
         config_lines.append(f"distance-marginalization = False")
         
-        # GWOSC channel-dict (HARDCODED for all events)
-        config_lines.append(f"channel-dict = {gwosc_channel_dict_str}")
+        # Add channel-dict (uses deglitched channels if available, otherwise GWOSC)
+        config_lines.append(f"channel-dict = {channel_dict_str}")
+        
+        # Add data-dict for deglitched events (points to local frame files)
+        if is_deglitched_event(event_name):
+            # Assume data directory is relative to output directory: ../../data
+            data_dir = output_dir.parent.parent / 'data'
+            data_dict = generate_data_dict(detectors, event_name, data_dir, trigger_time)
+            if data_dict:
+                data_dict_str = format_data_dict_for_config(data_dict)
+                config_lines.append(f"data-dict = {data_dict_str}")
+                logger.info(f"  data-dict: {data_dict_str}")
+            else:
+                logger.warning(f"  Could not generate data-dict for deglitched event {event_name}")
         
         if psd_dict_str:
             config_lines.append(f"psd-dict = {psd_dict_str}")
@@ -896,6 +927,33 @@ def generate_config_from_h5(
         config_lines.append(f"sampler-kwargs = {{'nlive': 1000, 'naccept': 60, 'check_point_plot': True, 'check_point_delta_t': 1800, 'print_method': 'interval-60', 'sample': 'acceptance-walk'}}")
 
         config_lines.append(f"sampling-seed = 42")
+        
+        # Add Slurm configuration if provided
+        if slurm_config:
+            # request-cpus: Controls both sampler parallelism AND SLURM ntasks-per-node
+            # - Sets npool in sampler-kwargs for dynesty/cpnest/ptemcee parallel sampling
+            # - bilby_pipe uses this to set ntasks-per-node in SLURM job script
+            # - Do NOT add cpus-per-task or ntasks-per-node to scheduler-args
+            config_lines.append(f"request-cpus = {slurm_config['cpus']}")
+            config_lines.append(f"scheduler = slurm")
+            
+            # scheduler-args: Space-separated SBATCH directives (key=value format)
+            # bilby_pipe will write these as "#SBATCH --key=value" in job scripts
+            # Note: ntasks=1 is for master script; job scripts use ntasks-per-node from request-cpus
+            scheduler_args = (
+                f"ntasks=1 "
+                f"mem={slurm_config['mem']} "
+                f"partition={slurm_config['partition']}"
+            )
+            config_lines.append(f"scheduler-args = {scheduler_args}")
+            
+            # scheduler-analysis-time: Per-job walltime (overrides default 7-00:00:00)
+            config_lines.append(f"scheduler-analysis-time = {slurm_config['time']}")
+            
+            # scheduler-env: Python environment to activate in job scripts
+            config_lines.append(f"scheduler-env = {slurm_config['env']}")
+            
+            logger.info(f"  Added Slurm config: request-cpus={slurm_config['cpus']}, {slurm_config['mem']} memory, {slurm_config['time']} walltime, partition={slurm_config['partition']}")
         
         # Write config file
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -917,36 +975,68 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Generate configs for all events
+  # Generate configs for all events with default Slurm settings (24 CPUs, 40GB, 48h, genoa+rome)
   python generate_configs.py --lvk-dir /path/to/LVK_PE_results --psd-dir /path/to/data/psds
   
-  # Generate config for specific event
-  python generate_configs.py --event GW150914
+  # Generate configs without Slurm configuration
+  python generate_configs.py --no-slurm
+  
+  # Generate config for specific event with custom resources
+  python generate_configs.py --event GW150914 --slurm-cpus 24 --slurm-mem 64G --slurm-time 72:00:00
+  
+  # Use different partition(s) - comma-separated for fallback
+  python generate_configs.py --slurm-partition genoa,rome,fat_rome
   
   # Use specific waveform
   python generate_configs.py --event GW150914 --waveform C01:IMRPhenomXPHM
+  
+Slurm Configuration:
+  By default, configs include Slurm scheduler settings for HPC clusters:
+    - request-cpus=24: Enables parallel sampling with 24 workers
+    - 40GB memory (safe for 1/8 genoa node with 42GB available)
+    - 48 hour walltime (adequate for dynesty with nlive=1000)
+    - genoa,rome partitions (genoa preferred, rome fallback)
+    - /home/tng/.venv/blackjax environment (full absolute path)
+  
+  How request-cpus works in bilby_pipe:
+    1. Sets sampler parallelism: automatically adds npool=24 to sampler-kwargs
+    2. Sets SLURM allocation: bilby_pipe writes ntasks-per-node=24 in job script
+    3. No need for cpus-per-task in scheduler-args (bilby_pipe handles this)
+  
+  How scheduler-args works:
+    - Space-separated key=value pairs (e.g., "mem=40G partition=genoa")
+    - bilby_pipe writes these as "#SBATCH --key=value" in SLURM scripts
+    - These override bilby_pipe defaults (nodes, mem, partition, etc.)
+  
+  How scheduler-analysis-time works:
+    - Sets the walltime for analysis jobs (default is 7-00:00:00)
+    - Can also be set via scheduler-args with "time=48:00:00"
+    - Format: days-HH:MM:SS or HH:MM:SS
+  
+  Override these with --slurm-* arguments or disable with --no-slurm.
+  Multiple partitions can be specified (comma-separated) for automatic fallback.
         """
     )
     
     parser.add_argument(
         '--lvk-dir',
         type=Path,
-        default=Path.cwd() / 'LVK_PE_results',
-        help='Path to LVK PE results directory (default: ./LVK_PE_results)'
+        default=Path(__file__).parent.parent.parent / 'LVK_PE_results',
+        help='Path to LVK PE results directory (default: ../../LVK_PE_results)'
     )
     
     parser.add_argument(
         '--psd-dir',
         type=Path,
-        default=Path.cwd() / 'data' / 'psds',
-        help='Directory containing extracted PSDs (default: ./data/psds)'
+        default=Path(__file__).parent.parent.parent / 'data' / 'psds',
+        help='Directory containing extracted PSDs (default: ../../data/psds)'
     )
     
     parser.add_argument(
         '--output-dir',
         type=Path,
-        default=Path.cwd() / 'bilby_configs',
-        help='Output directory for config files (default: ./bilby_configs)'
+        default=Path(__file__).parent.parent.parent / 'bilby_configs',
+        help='Output directory for config files (default: ../../bilby_configs)'
     )
     
     parser.add_argument(
@@ -979,6 +1069,48 @@ Examples:
         help='Enable verbose logging'
     )
     
+    # Slurm configuration arguments
+    parser.add_argument(
+        '--slurm-cpus',
+        type=int,
+        default=24,
+        help='Number of CPUs per job (default: 24, matches 1/8 genoa node)'
+    )
+    
+    parser.add_argument(
+        '--slurm-mem',
+        type=str,
+        default='40G',
+        help='Memory per job (default: 40G, safe for 1/8 genoa node with 42GB)'
+    )
+    
+    parser.add_argument(
+        '--slurm-time',
+        type=str,
+        default='48:00:00',
+        help='Walltime per job in HH:MM:SS format (default: 48:00:00)'
+    )
+    
+    parser.add_argument(
+        '--slurm-partition',
+        type=str,
+        default='genoa,rome',
+        help='Slurm partition(s), comma-separated for fallback (default: genoa,rome)'
+    )
+    
+    parser.add_argument(
+        '--slurm-env',
+        type=str,
+        default='/home/tng/.venv/blackjax',
+        help='Path to virtual environment (default: /home/tng/.venv/blackjax)'
+    )
+    
+    parser.add_argument(
+        '--no-slurm',
+        action='store_true',
+        help='Do not add Slurm configuration to config files'
+    )
+    
     args = parser.parse_args()
     
     # Set logging level
@@ -999,6 +1131,27 @@ Examples:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     logger.info(f"Output directory: {args.output_dir}")
     logger.info(f"PSD directory: {args.psd_dir}")
+    
+    # Prepare Slurm configuration
+    slurm_config = None
+    if not args.no_slurm:
+        slurm_config = {
+            'cpus': args.slurm_cpus,
+            'mem': args.slurm_mem,
+            'time': args.slurm_time,
+            'partition': args.slurm_partition,
+            'env': args.slurm_env
+        }
+        logger.info("="*60)
+        logger.info("Slurm Configuration:")
+        logger.info(f"  CPUs per job: {slurm_config['cpus']}")
+        logger.info(f"  Memory per job: {slurm_config['mem']}")
+        logger.info(f"  Walltime: {slurm_config['time']}")
+        logger.info(f"  Partition: {slurm_config['partition']}")
+        logger.info(f"  Environment: {slurm_config['env']}")
+        logger.info("="*60)
+    else:
+        logger.info("Slurm configuration disabled (--no-slurm)")
     
     # Find h5 files
     h5_files = find_h5_files(args.lvk_dir, catalog=args.catalog)
@@ -1021,7 +1174,7 @@ Examples:
     fail_count = 0
     
     for h5_file in h5_files:
-        if generate_config_from_h5(h5_file, args.output_dir, args.psd_dir, args.waveform, args.overwrite):
+        if generate_config_from_h5(h5_file, args.output_dir, args.psd_dir, args.waveform, args.overwrite, slurm_config):
             success_count += 1
         else:
             fail_count += 1
