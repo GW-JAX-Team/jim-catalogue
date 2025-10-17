@@ -47,6 +47,6 @@ build/
 logs/
 
 # Output files
-outputs/
+outdir/
 plots/
 results/
