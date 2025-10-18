@@ -6,7 +6,6 @@ data/deglitched_frames/
 
 # Generated Data
 data/psds/
-bilby_configs/
 
 # Python cache
 __pycache__/
