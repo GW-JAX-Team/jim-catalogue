@@ -101,9 +101,9 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `duration` | From `config_file/config` | From `--seglen` | FETCH | LAL: verify --seglen == segment_length |
 | `psd-dict` | Paths to extracted PSDs | Paths to extracted PSDs | HARDCODE | |
 | `post-trigger-duration` | From `config_file/config` | Hardcode to `2.0` | FETCH/HARDCODE | |
-| `sampling-frequency` | From `config_file/config` | From `--srate` | FETCH | LAL: verify --srate == sample_rate |
-| `maximum-frequency` | From `config_file/config` | From `config_file/lalinference/fhigh` | FETCH | Per-detector dict |
-| `minimum-frequency` | From `config_file/config` | From `config_file/lalinference/flow` | FETCH | Per-detector dict |
+| `sampling-frequency` | From `config_file/config` | From `--srate` | FETCH | LAL: verify --srate == sample_rate. **Note:** GW231123_135430 uses underscore naming |
+| `maximum-frequency` | From `config_file/config` | From `config_file/lalinference/fhigh` | FETCH | Per-detector dict. **Note:** GW231123_135430 requires format cleaning |
+| `minimum-frequency` | From `config_file/config` | From `config_file/lalinference/flow` | FETCH | Per-detector dict. **Note:** GW231123_135430 requires format cleaning |
 | `tukey-roll-off` | From `config_file/config` | - | FETCH/DEFAULT | Not available in LAL |
 | `resampling-method` | From `config_file/config` | - | FETCH/DEFAULT | Not available in LAL |
 | All others | - | - | DEFAULT | |
@@ -216,6 +216,29 @@ This results in:
 - Complete prior specifications
 - PN orders (amplitude, phase, spin, tidal)
 - Time/frequency domain settings
+
+#### Special Case: GW231123_135430 (Non-standard Parameter Naming)
+
+**Issue:** Parameters in `config_file/config` use underscore naming (e.g., `trigger_time`, `sampling_frequency`) instead of standard dash naming (e.g., `trigger-time`, `sampling-frequency`).
+
+**Special Handling:**
+- Parameter name mapping: underscore → dash conversion
+- Frequency format cleaning: Removes extraneous "waveform:" entries from frequency dictionaries
+- Detector string correction: Fixes malformed detector list format
+
+**Parameters requiring mapping:**
+- `trigger_time` → `trigger-time`
+- `sampling_frequency` → `sampling-frequency`
+- `minimum_frequency` → `minimum-frequency` (with format cleaning)
+- `maximum_frequency` → `maximum-frequency` (with format cleaning)
+- `reference_frequency` → `reference-frequency`
+
+**Example raw values:**
+- `trigger_time`: 1384782888.634277
+- `sampling_frequency`: 1024.0
+- `minimum_frequency`: "{ H1:20,L1:20, waveform: 10.0  }" → cleaned to "{ H1:20, L1:20 }"
+- `maximum_frequency`: "{ H1:448,L1:448, }" → cleaned to "{ H1:448, L1:448 }"
+- `reference_frequency`: 10.0
 
 ### LALInference Format (6 events)
 
@@ -427,4 +450,8 @@ Used for multi-detector events analyzed in detector coordinates:
 
 ---
 
-*Last updated: October 17, 2025*
+---
+
+*Last updated: October 21, 2025*
+
+````

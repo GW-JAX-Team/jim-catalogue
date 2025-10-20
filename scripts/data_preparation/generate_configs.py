@@ -16,6 +16,17 @@ Sky Location Parameters:
     - reference-frame='H1L1', 'H1L1V1', etc.: Uses zenith and azimuth priors
       in detector frame coordinates. Used for multi-detector events.
 
+Special Cases:
+    GW231123_135430 (GWTC-4):
+        - Non-standard parameter naming convention (underscores instead of dashes)
+        - Parameters stored as trigger_time, sampling_frequency, etc.
+        - Frequency parameters contain malformed "waveform:" entries
+        - Requires parameter name mapping and format cleaning
+        
+    GW190725_174728 (GWTC-2.1):
+        - Requires 16kHz GWOSC data for 8192 Hz sampling frequency
+        - Uses local frame files via data-dict instead of standard GWOSC fetch
+
 Paths are hardcoded for /home/cng:
     - LVK PE results: /home/cng/projects/jim-catalogue/LVK_PE_results
     - PSDs: /home/cng/projects/jim-catalogue/data/psds
@@ -765,6 +776,58 @@ def generate_config_from_h5(
         
         # Read config from h5 file
         config_params = read_h5_config(h5_file, waveform=selected_waveform)
+        
+        # Special case: GW231123_135430 uses underscore instead of dash in parameter names
+        if event_name == 'GW231123_135430':
+            logger.info(f"  Special handling for GW231123_135430 (non-standard parameter names)")
+            with h5py.File(h5_file, 'r') as f:
+                wf_group = f[selected_waveform]
+                if 'config_file' in wf_group and 'config' in wf_group['config_file']:
+                    config = wf_group['config_file']['config']
+                    
+                    # Map underscore names to dash names
+                    underscore_to_dash = {
+                        'trigger_time': 'trigger-time',
+                        'sampling_frequency': 'sampling-frequency',
+                        'minimum_frequency': 'minimum-frequency',
+                        'maximum_frequency': 'maximum-frequency',
+                        'reference_frequency': 'reference-frequency',
+                    }
+                    
+                    for underscore_key, dash_key in underscore_to_dash.items():
+                        if underscore_key in config and dash_key not in config_params:
+                            val = config[underscore_key][()][0]
+                            if isinstance(val, bytes):
+                                val = val.decode('utf-8')
+                            
+                            # Clean frequency parameters that contain "waveform:" entries
+                            if 'frequency' in dash_key and isinstance(val, str) and '{' in val:
+                                import re
+                                # Extract detector entries only, remove "waveform:" entries
+                                # Match detector:value pairs (e.g., "H1:20", "L1:448")
+                                detector_pairs = re.findall(r'([A-Z]\d+):\s*(\d+(?:\.\d+)?)', val)
+                                if detector_pairs:
+                                    # Reconstruct clean format
+                                    val = '{ ' + ', '.join([f'{det}:{freq}' for det, freq in detector_pairs]) + ' }'
+                                    logger.info(f"    Cleaned {dash_key} format")
+                            
+                            config_params[dash_key] = str(val)
+                            logger.info(f"    Mapped {underscore_key} -> {dash_key}: {val}")
+                    
+                    # Fix malformed detectors string
+                    if 'detectors' in config_params:
+                        det_str = config_params['detectors']
+                        if '"\'' in det_str:  # Has malformed quotes
+                            # Extract detector names and reformat
+                            import ast
+                            try:
+                                det_list = ast.literal_eval(det_str)
+                                # Strip extra quotes from each detector
+                                det_list_clean = [d.strip("'\"") for d in det_list]
+                                config_params['detectors'] = str(det_list_clean)
+                                logger.info(f"    Fixed detectors format: {config_params['detectors']}")
+                            except:
+                                pass
         
         # Check if this is LALInference format and needs special handling
         is_lalinference = config_params.get('config_format') == 'lalinference'

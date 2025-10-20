@@ -75,10 +75,24 @@ python generate_configs.py --event GW150914_095045
 **Config Features:**
 - Extracts all parameters from original LVK analysis
 - Handles both bilby and LALInference formats
+- Special handling for GW231123_135430 (non-standard parameter naming)
 - Points to extracted PSD files
 - Configures 16kHz GWOSC data paths for 1 event (GW190725_174728)
 - Configures deglitched data paths for 21 events
 - Optional HPC/Slurm job submission settings
+
+**Special Cases:**
+
+*GW231123_135430 (GWTC-4):*
+- Uses underscore-separated parameter names (`trigger_time`, `sampling_frequency`) instead of standard dash-separated names
+- Contains malformed frequency dictionaries with extra "waveform:" entries
+- Requires parameter name mapping and format cleaning during config generation
+- Successfully extracts: `trigger-time = 1384782888.634277`, `sampling-frequency = 1024.0`
+- Cleans frequency formats: `minimum-frequency = { H1:20, L1:20 }`, `maximum-frequency = { H1:448, L1:448 }`
+
+*GW190725_174728 (GWTC-2.1):*
+- Requires 16kHz GWOSC data for 8192 Hz sampling frequency analysis
+- Uses local frame files instead of on-the-fly GWOSC fetch
 
 **Default Slurm Configuration:**
 - CPUs: 24 (enables parallel sampling with npool=24)
