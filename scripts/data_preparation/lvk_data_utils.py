@@ -275,7 +275,11 @@ def read_h5_config(h5_file: Union[str, Path],
                     val = config_subgroup[key][()][0]  # Get first element from array
                     if isinstance(val, bytes):
                         val = val.decode('utf-8')
-                    config[key] = str(val)
+                    
+                    # Normalize parameter names: convert underscores to dashes
+                    # This handles inconsistencies in LVK data releases
+                    normalized_key = key.replace('_', '-')
+                    config[normalized_key] = str(val)
                 except Exception as e:
                     print(f"Warning: Could not read config parameter '{key}': {e}")
             

@@ -101,7 +101,7 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `duration` | From `config_file/config` | From `--seglen` | FETCH | LAL: verify --seglen == segment_length |
 | `psd-dict` | Paths to extracted PSDs | Paths to extracted PSDs | HARDCODE | |
 | `post-trigger-duration` | From `config_file/config` | Hardcode to `2.0` | FETCH/HARDCODE | |
-| `sampling-frequency` | From `config_file/config` | From `--srate` | FETCH | LAL: verify --srate == sample_rate. **Note:** GW231123_135430 uses underscore naming |
+| `sampling-frequency` | From `config_file/config` | From `--srate` | FETCH | LAL: verify --srate == sample_rate. |
 | `maximum-frequency` | From `config_file/config` | From `config_file/lalinference/fhigh` | FETCH | Per-detector dict. **Note:** GW231123_135430 requires format cleaning |
 | `minimum-frequency` | From `config_file/config` | From `config_file/lalinference/flow` | FETCH | Per-detector dict. **Note:** GW231123_135430 requires format cleaning |
 | `tukey-roll-off` | From `config_file/config` | - | FETCH/DEFAULT | Not available in LAL |
@@ -115,7 +115,7 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `distance-marginalization` | `False` | `False` | HARDCODE | |
 | `phase-marginalization` | `False` | `False` | HARDCODE | |
 | `time-marginalization` | `False` | `False` | HARDCODE | |
-| `reference-frame` | From `config_file/config` | First two detectors | FETCH | All 6 LAL events have ≥2 detectors |
+| `reference-frame` | From `config_file/config` | `sky` (single-detector) or all detectors concatenated (multi-detector) | FETCH | |
 | `time-reference` | From `config_file/config` | - | FETCH/DEFAULT | |
 | `likelihood-type` | `GravitationalWaveTransient` | `GravitationalWaveTransient` | HARDCODE | Verify matches expected |
 | All others | - | - | DEFAULT | |
@@ -217,28 +217,36 @@ This results in:
 - PN orders (amplitude, phase, spin, tidal)
 - Time/frequency domain settings
 
-#### Special Case: GW231123_135430 (Non-standard Parameter Naming)
+#### Parameter Name Normalization
 
-**Issue:** Parameters in `config_file/config` use underscore naming (e.g., `trigger_time`, `sampling_frequency`) instead of standard dash naming (e.g., `trigger-time`, `sampling-frequency`).
+**Applied universally via `lvk_data_utils.read_h5_config()`:**
+- All parameter names automatically normalized: underscore → dash (e.g., `trigger_time` → `trigger-time`)
+- Handles inconsistencies across LVK data releases (GWTC-2.1, GWTC-3, GWTC-4)
+- Eliminates need for event-specific parameter name mapping
 
-**Special Handling:**
-- Parameter name mapping: underscore → dash conversion
-- Frequency format cleaning: Removes extraneous "waveform:" entries from frequency dictionaries
-- Detector string correction: Fixes malformed detector list format
-
-**Parameters requiring mapping:**
+**Examples:**
 - `trigger_time` → `trigger-time`
 - `sampling_frequency` → `sampling-frequency`
-- `minimum_frequency` → `minimum-frequency` (with format cleaning)
-- `maximum_frequency` → `maximum-frequency` (with format cleaning)
+- `minimum_frequency` → `minimum-frequency`
+- `maximum_frequency` → `maximum-frequency`
 - `reference_frequency` → `reference-frequency`
+- `reference_frame` → `reference-frame`
 
-**Example raw values:**
-- `trigger_time`: 1384782888.634277
-- `sampling_frequency`: 1024.0
-- `minimum_frequency`: "{ H1:20,L1:20, waveform: 10.0  }" → cleaned to "{ H1:20, L1:20 }"
-- `maximum_frequency`: "{ H1:448,L1:448, }" → cleaned to "{ H1:448, L1:448 }"
-- `reference_frequency`: 10.0
+#### Special Case: GW231123_135430 (Data Format Issues)
+
+**Issue:** Contains malformed data formats in h5 file (not parameter naming - that's handled by normalization).
+
+**Special Handling Required:**
+1. **Frequency format cleaning:** Removes extraneous "waveform:" entries from frequency dictionaries
+2. **Detector string correction:** Fixes malformed detector list format with extra quotes
+
+**Example raw values from h5:**
+- `minimum_frequency`: `"{ H1:20,L1:20, waveform: 10.0  }"` → cleaned to `"{ H1:20, L1:20 }"`
+- `maximum_frequency`: `"{ H1:448,L1:448, }"` → cleaned to `"{ H1:448, L1:448 }"`
+- `detectors`: `"[\"'H1'\", \"'L1'\"]"` → fixed to `"['H1', 'L1']"`
+- `reference_frame`: `"L1H1"` (extracted correctly after parameter normalization)
+
+**Note:** Parameter names are automatically normalized (e.g., `trigger_time` → `trigger-time`), so no manual mapping needed.
 
 ### LALInference Format (6 events)
 
@@ -258,7 +266,9 @@ This results in:
 **Special Handling:**
 - `trigger-time` from `skymap/meta_data/gps_time`
 - `post-trigger-duration` hardcoded to `2.0`
-- `reference-frame` constructed from first two detectors
+- `reference-frame` constructed from detector list:
+  - Multi-detector (2+): Concatenate detector names (e.g., H1L1, H1L1V1)
+  - Single-detector: Use `sky` frame (ra/dec)
 - `geocent_time` prior hardcoded to `trigger_time ± 0.1`
 - `pn-amplitude-order` from `config_file/engine/amporder`
 - PN phase/spin/tidal orders use defaults (not available)
