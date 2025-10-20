@@ -115,7 +115,7 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `distance-marginalization` | `False` | `False` | HARDCODE | |
 | `phase-marginalization` | `False` | `False` | HARDCODE | |
 | `time-marginalization` | `False` | `False` | HARDCODE | |
-| `reference-frame` | From `config_file/config` | First two detectors | FETCH | All 7 LAL events have ≥2 detectors |
+| `reference-frame` | From `config_file/config` | First two detectors | FETCH | All 6 LAL events have ≥2 detectors |
 | `time-reference` | From `config_file/config` | - | FETCH/DEFAULT | |
 | `likelihood-type` | `GravitationalWaveTransient` | `GravitationalWaveTransient` | HARDCODE | Verify matches expected |
 | All others | - | - | DEFAULT | |
@@ -204,7 +204,7 @@ This results in:
 
 ## File Format Support
 
-### Bilby Format (147 events)
+### Bilby Format (145 events)
 
 **Characteristics:**
 - Priors from `priors/analytic` group in h5 file
@@ -217,7 +217,7 @@ This results in:
 - PN orders (amplitude, phase, spin, tidal)
 - Time/frequency domain settings
 
-### LALInference Format (7 events)
+### LALInference Format (6 events)
 
 **Events:**
 - GW170608_020116
@@ -225,7 +225,6 @@ This results in:
 - GW190720_000836
 - GW190725_174728
 - GW190728_064510
-- GW190814_211039
 - GW190924_021846
 
 **Characteristics:**

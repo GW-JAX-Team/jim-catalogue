@@ -782,7 +782,7 @@ def generate_config_from_h5(
         logger.info(f"  Extracting priors from h5 file...")
         
         if is_lalinference:
-            # For LALInference: use engine-based extraction (consistent for all 7 events)
+            # For LALInference: use engine-based extraction (consistent for all 6 events)
             priors_from_h5 = extract_priors_from_lalinference_engine(h5_file, selected_waveform)
             logger.info(f"  Using LALInference engine extraction method")
         else:
