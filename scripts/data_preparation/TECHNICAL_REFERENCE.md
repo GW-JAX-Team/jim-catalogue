@@ -128,7 +128,7 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `outdir` | HARDCODE | `./outdir/{EVENT}/` |
 | `request-cpus` | HARDCODE | Set to 24 for parallel sampling (enables npool in dynesty) |
 | `scheduler` | HARDCODE | `slurm` for HPC submission |
-| `scheduler-args` | HARDCODE | `ntasks=1 mem=40G time=48:00:00 partition=genoa,rome` |
+| `scheduler-args` | HARDCODE | `ntasks=1 mem=40G time=48:00:00 partition=genoa mail-type=FAIL mail-user=c.k.ng@uu.nl` |
 | `scheduler-env` | HARDCODE | Path to virtual environment |
 | `accounting`, `accounting-user` | DEFAULT | Not needed (Slurm, not Condor) |
 | `request-memory` | DEFAULT | Specified via scheduler-args instead |
@@ -146,8 +146,8 @@ The `request-cpus` parameter serves two critical functions:
 ```ini
 request-cpus = 24
 scheduler = slurm
-scheduler-args = ntasks=1 mem=40G time=48:00:00 partition=genoa,rome
-scheduler-env = /home/tng/.venv/blackjax
+scheduler-args = ntasks=1 mem=40G time=48:00:00 partition=genoa mail-type=FAIL mail-user=c.k.ng@uu.nl
+scheduler-env = /home/cng/.venv/bilby/bin/activate
 ```
 
 This results in:
@@ -155,6 +155,7 @@ This results in:
 - SLURM job with `--ntasks-per-node=24`
 - 40GB memory allocation
 - 48-hour walltime
+- Email notifications on job failure (sent to c.k.ng@uu.nl)
 
 ### Prior Arguments
 

@@ -973,7 +973,9 @@ def generate_config_from_h5(
             scheduler_args = (
                 f"ntasks=1 "
                 f"mem={slurm_config['mem']} "
-                f"partition={slurm_config['partition']}"
+                f"partition={slurm_config['partition']} "
+                f"mail-type=FAIL "
+                f"mail-user=c.k.ng@uu.nl"
             )
             config_lines.append(f"scheduler-args = {scheduler_args}")
             
@@ -983,7 +985,7 @@ def generate_config_from_h5(
             # scheduler-env: Python environment to activate in job scripts
             config_lines.append(f"scheduler-env = {slurm_config['env']}")
             
-            logger.info(f"  Added Slurm config: request-cpus={slurm_config['cpus']}, {slurm_config['mem']} memory, {slurm_config['time']} walltime, partition={slurm_config['partition']}")
+            logger.info(f"  Added Slurm config: request-cpus={slurm_config['cpus']}, {slurm_config['mem']} memory, {slurm_config['time']} walltime, partition={slurm_config['partition']}, email notifications on failure")
         
         # Write config file
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -1036,9 +1038,17 @@ Slurm Configuration:
     - 48 hour walltime (adequate for dynesty with nlive=1000)
     - genoa partition (single partition for shared node usage)
     - /home/cng/.venv/bilby/bin/activate (activation script path)
+    - Email notifications on job failure (mail-type=FAIL, mail-user=c.k.ng@uu.nl)
   
   Note: Multiple partitions (e.g., genoa,rome) require SLURM's --exclusive flag.
   The default uses a single partition to allow shared node usage.
+  
+  Email Notifications:
+    - bilby_pipe's email/notification parameters only work with HTCondor
+    - For SLURM, email notifications are configured via scheduler-args
+    - mail-user requires full email address (e.g., 'c.k.ng@uu.nl') since MailDomain is not set
+    - mail-type=FAIL sends emails only when jobs fail or are held
+    - Other options: FAIL,END (both failure and completion), BEGIN, ALL
   
   How request-cpus works in bilby_pipe:
     1. Sets sampler parallelism: automatically adds npool=24 to sampler-kwargs

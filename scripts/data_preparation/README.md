@@ -84,6 +84,8 @@ python generate_configs.py --event GW150914_095045
 - Walltime: 48 hours
 - Partition: `genoa` (single partition to avoid --exclusive requirement)
 - Environment: `/home/cng/.venv/bilby/bin/activate`
+- Email: `c.k.ng@uu.nl`
+- Email Type: `FAIL` (notifications only on job failures)
 
 **Note:** Multiple partitions (e.g., `genoa,rome`) require SLURM's `--exclusive` flag. The default uses a single partition to allow shared node usage.
 
