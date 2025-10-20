@@ -4,7 +4,7 @@ Mapping of events to deglitched channels and frame files.
 This module provides the mapping between BBH events requiring deglitched data
 and their corresponding channel names and frame file locations.
 
-Total: 21 BBH events requiring deglitched frames
+Total: 21 BBH events requiring deglitched data
 
 Data sources:
 - GWTC-2.1: Zenodo 6477076 (T1700406_v4, P1800169_v4 glitch models)
