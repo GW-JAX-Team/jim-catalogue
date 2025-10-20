@@ -355,15 +355,32 @@ All spin parameters use **hardcoded** priors:
 
 ### Sky Location Parameters
 
-All sky location parameters use **hardcoded** priors:
+Sky location parameters depend on the `reference-frame` setting:
+
+#### Sky Frame (`reference-frame = sky`)
+
+Used for events analyzed in the sky coordinate system (e.g., single-detector events):
 
 | Parameter | Prior Definition |
 |-----------|------------------|
-| `zenith` | `Sine(minimum=0, maximum=3.141592653589793, name='zenith', latex_label='$\\theta$')` |
-| `azimuth` | `Uniform(minimum=0, maximum=6.283185307179586, name='azimuth', latex_label='$\\phi$', boundary='periodic')` |
+| `ra` | `Uniform(minimum=0, maximum=6.283185307179586, name='ra', latex_label='$\\alpha$', unit=None, boundary='periodic')` |
+| `dec` | `Cosine(minimum=-1.5707963267948966, maximum=1.5707963267948966, name='dec', latex_label='$\\delta$', unit=None)` |
 
 **Notes:**
-- `zenith`: Sine prior (accounts for solid angle, not to be confused with detector zenith)
+- `ra`: Right ascension, uniform periodic from 0 to 2π
+- `dec`: Declination, Cosine prior from -π/2 to π/2 (accounts for solid angle on celestial sphere)
+
+#### Detector Frame (`reference-frame = H1L1`, `H1L1V1`, etc.)
+
+Used for multi-detector events analyzed in detector coordinates:
+
+| Parameter | Prior Definition |
+|-----------|------------------|
+| `zenith` | `Sine(minimum=0, maximum=3.141592653589793, name='zenith', latex_label='$\\kappa$', unit=None)` |
+| `azimuth` | `Uniform(minimum=0, maximum=6.283185307179586, name='azimuth', latex_label='$\\epsilon$', unit=None, boundary='periodic')` |
+
+**Notes:**
+- `zenith`: Sine prior from 0 to π (accounts for solid angle, not to be confused with detector zenith)
 - `azimuth`: Uniform periodic from 0 to 2π
 
 ### Complete Prior List (17 parameters)
@@ -383,8 +400,12 @@ All sky location parameters use **hardcoded** priors:
 13. `theta_jn` - Inclination angle
 14. `psi` - Polarization angle
 15. `phase` - Coalescence phase
-16. `zenith` - Sky position zenith angle
-17. `azimuth` - Sky position azimuthal angle
+16. Sky position angle 1:
+    - `ra` (right ascension) if `reference-frame = sky`
+    - `zenith` if detector frame
+17. Sky position angle 2:
+    - `dec` (declination) if `reference-frame = sky`
+    - `azimuth` if detector frame
 
 ---
 

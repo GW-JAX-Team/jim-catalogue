@@ -6,6 +6,16 @@ This script extracts configuration parameters from LVK result files and generate
 INI config files for running bilby. The configs point to the extracted PSD files
 and include all necessary parameters.
 
+Sky Location Parameters:
+    The script automatically generates appropriate sky location priors based on
+    the reference-frame setting:
+    
+    - reference-frame='sky': Uses ra (right ascension) and dec (declination)
+      priors for celestial coordinates. Typically used for single-detector events.
+    
+    - reference-frame='H1L1', 'H1L1V1', etc.: Uses zenith and azimuth priors
+      in detector frame coordinates. Used for multi-detector events.
+
 Paths are hardcoded for /home/cng:
     - LVK PE results: /home/cng/projects/jim-catalogue/LVK_PE_results
     - PSDs: /home/cng/projects/jim-catalogue/data/psds
@@ -581,17 +591,23 @@ def parse_prior_bounds(prior_str: str) -> Dict[str, Any]:
     return result
 
 
-def generate_prior_dict(priors_from_h5: Dict[str, str], trigger_time: float, is_lalinference: bool = False) -> str:
+def generate_prior_dict(priors_from_h5: Dict[str, str], trigger_time: float, is_lalinference: bool = False, reference_frame: str = 'sky') -> str:
     """
     Generate inline prior-dict string for config file.
     
     Combines hardcoded priors (consistent across events) with
     event-specific priors extracted from h5 file.
     
+    Sky location parameters depend on reference-frame:
+    - If reference-frame='sky': uses ra (right ascension) and dec (declination)
+    - Otherwise: uses zenith and azimuth in detector frame
+    
     Args:
         priors_from_h5: Priors extracted from h5 file
         trigger_time: GPS trigger time for geocent_time prior
         is_lalinference: True if LALInference format (affects geocent_time handling)
+        reference_frame: Reference frame for sky location (default: 'sky')
+                        If 'sky', uses ra/dec; otherwise uses zenith/azimuth
     
     Returns:
         Formatted prior-dict string for config file
@@ -657,8 +673,15 @@ def generate_prior_dict(priors_from_h5: Dict[str, str], trigger_time: float, is_
     lines.append("  phi_jl = Uniform(minimum=0, maximum=6.283185307179586, name='phi_jl', latex_label='$\\\\phi_{{JL}}$', unit=None, boundary='periodic'),")
     lines.append("  psi = Uniform(minimum=0, maximum=3.141592653589793, name='psi', latex_label='$\\\\psi$', unit=None, boundary='periodic'),")
     lines.append("  phase = Uniform(minimum=0, maximum=6.283185307179586, name='phase', latex_label='$\\\\phi$', unit=None, boundary='periodic'),")
-    lines.append("  zenith = Sine(minimum=0, maximum=3.141592653589793, name=None, latex_label='$\\\\kappa$', unit=None),")
-    lines.append("  azimuth = Uniform(minimum=0, maximum=6.283185307179586, name=None, latex_label='$\\\\epsilon$', unit=None, boundary='periodic')")
+    
+    # Sky location parameters: ra/dec for sky frame, zenith/azimuth for detector frames
+    if reference_frame.lower() == 'sky':
+        lines.append("  ra = Uniform(minimum=0, maximum=6.283185307179586, name='ra', latex_label='$\\\\alpha$', unit=None, boundary='periodic'),")
+        lines.append("  dec = Cosine(minimum=-1.5707963267948966, maximum=1.5707963267948966, name='dec', latex_label='$\\\\delta$', unit=None)")
+    else:
+        lines.append("  zenith = Sine(minimum=0, maximum=3.141592653589793, name='zenith', latex_label='$\\\\kappa$', unit=None),")
+        lines.append("  azimuth = Uniform(minimum=0, maximum=6.283185307179586, name='azimuth', latex_label='$\\\\epsilon$', unit=None, boundary='periodic')")
+    
     lines.append("}")
     
     return '\n'.join(lines)
@@ -773,8 +796,11 @@ def generate_config_from_h5(
         # Get trigger time for geocent_time prior
         trigger_time = float(config_params.get('trigger-time', 0))
         
-        # Generate prior-dict string (with LALInference flag for geocent_time handling)
-        prior_dict_str = generate_prior_dict(priors_from_h5, trigger_time, is_lalinference=is_lalinference)
+        # Get reference frame for sky location priors
+        reference_frame = config_params.get('reference-frame', 'sky')
+        
+        # Generate prior-dict string (with LALInference flag for geocent_time handling and reference frame for sky location)
+        prior_dict_str = generate_prior_dict(priors_from_h5, trigger_time, is_lalinference=is_lalinference, reference_frame=reference_frame)
         
         # Check if PSDs exist
         detectors = extract_detector_list(config_params.get('detectors', '[]'))
