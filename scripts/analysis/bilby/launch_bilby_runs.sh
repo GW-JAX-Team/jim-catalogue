@@ -6,14 +6,14 @@
 #
 # Options:
 #   --submit    Submit jobs to SLURM after generating DAG
-#   --test      Only run GW150914_095045 (for testing)
+#   --event     Only run a specific event (e.g., --event GW150914_095045)
 #   --help      Show this help message
 
 set -e  # Exit on error
 
 # Default values
 SUBMIT_FLAG=""
-TEST_MODE=false
+SPECIFIC_EVENT=""
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -23,17 +23,21 @@ while [[ $# -gt 0 ]]; do
             echo "Will submit jobs to SLURM after generating DAG"
             shift
             ;;
-        --test)
-            TEST_MODE=true
-            echo "Running only GW150914_095045 (test mode)"
-            shift
+        --event)
+            if [[ -z "$2" || "$2" == --* ]]; then
+                echo "ERROR: --event requires an event name"
+                exit 1
+            fi
+            SPECIFIC_EVENT="$2"
+            echo "Running only $SPECIFIC_EVENT"
+            shift 2
             ;;
         --help)
             echo "Usage: ./launch_bilby_runs.sh [OPTIONS]"
             echo ""
             echo "Options:"
             echo "  --submit    Submit jobs to SLURM after generating DAG"
-            echo "  --test      Only run GW150914_095045 (for testing)"
+            echo "  --event     Only run a specific event (e.g., --event GW150914_095045)"
             echo "  --help      Show this help message"
             exit 0
             ;;
@@ -64,9 +68,9 @@ if [[ ! -f "$EVENT_LIST_FILE" ]]; then
 fi
 
 # Read events into array
-if [[ "$TEST_MODE" == true ]]; then
-    EVENTS=("GW150914_095045")
-    echo "Processing only GW150914_095045 (test mode)"
+if [[ -n "$SPECIFIC_EVENT" ]]; then
+    EVENTS=("$SPECIFIC_EVENT")
+    echo "Processing only $SPECIFIC_EVENT"
 else
     mapfile -t EVENTS < "$EVENT_LIST_FILE"
     echo "Loaded ${#EVENTS[@]} events from $EVENT_LIST_FILE"
