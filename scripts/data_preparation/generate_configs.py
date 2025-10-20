@@ -1006,7 +1006,7 @@ Slurm Configuration:
     - 40GB memory (safe for 1/8 genoa node with 42GB available)
     - 48 hour walltime (adequate for dynesty with nlive=1000)
     - genoa,rome partitions (genoa preferred, rome fallback)
-    - /home/tng/.venv/blackjax environment (full absolute path)
+    - /home/cng/.venv/bilby environment (full absolute path)
   
   How request-cpus works in bilby_pipe:
     1. Sets sampler parallelism: automatically adds npool=24 to sampler-kwargs
@@ -1090,8 +1090,8 @@ Slurm Configuration:
     parser.add_argument(
         '--slurm-env',
         type=str,
-        default='/home/tng/.venv/blackjax',
-        help='Path to virtual environment (default: /home/tng/.venv/blackjax)'
+        default='/home/cng/.venv/bilby',
+        help='Path to virtual environment (default: /home/cng/.venv/bilby)'
     )
     
     parser.add_argument(
