@@ -61,6 +61,9 @@ python generate_configs.py
 # Custom Slurm resources
 python generate_configs.py --slurm-cpus 24 --slurm-mem 64G --slurm-time 72:00:00
 
+# Custom partition and environment
+python generate_configs.py --slurm-partition genoa --slurm-env /path/to/venv/bin/activate
+
 # Without Slurm configuration
 python generate_configs.py --no-slurm
 
@@ -74,6 +77,15 @@ python generate_configs.py --event GW150914_095045
 - Points to extracted PSD files
 - Configures deglitched data paths for 21 events
 - Optional HPC/Slurm job submission settings
+
+**Default Slurm Configuration:**
+- CPUs: 24 (enables parallel sampling with npool=24)
+- Memory: 40G (safe for 1/8 genoa node)
+- Walltime: 48 hours
+- Partition: `genoa` (single partition to avoid --exclusive requirement)
+- Environment: `/home/cng/.venv/bilby/bin/activate`
+
+**Note:** Multiple partitions (e.g., `genoa,rome`) require SLURM's `--exclusive` flag. The default uses a single partition to allow shared node usage.
 
 ### `identify_deglitched_events.py`
 Identifies which events require deglitched frame files.

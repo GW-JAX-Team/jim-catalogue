@@ -979,7 +979,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Generate configs for all events with default Slurm settings (24 CPUs, 40GB, 48h, genoa+rome)
+  # Generate configs for all events with default Slurm settings (24 CPUs, 40GB, 48h, genoa)
   python generate_configs.py
   
   # Generate configs without Slurm configuration
@@ -988,8 +988,11 @@ Examples:
   # Generate config for specific event with custom resources
   python generate_configs.py --event GW150914 --slurm-cpus 24 --slurm-mem 64G --slurm-time 72:00:00
   
-  # Use different partition(s) - comma-separated for fallback
-  python generate_configs.py --slurm-partition genoa,rome,fat_rome
+  # Use different partition
+  python generate_configs.py --slurm-partition rome
+  
+  # Use custom environment path
+  python generate_configs.py --slurm-env /path/to/venv/bin/activate
   
   # Use specific waveform
   python generate_configs.py --event GW150914 --waveform C01:IMRPhenomXPHM
@@ -1005,8 +1008,11 @@ Slurm Configuration:
     - request-cpus=24: Enables parallel sampling with 24 workers
     - 40GB memory (safe for 1/8 genoa node with 42GB available)
     - 48 hour walltime (adequate for dynesty with nlive=1000)
-    - genoa,rome partitions (genoa preferred, rome fallback)
-    - /home/cng/.venv/bilby environment (full absolute path)
+    - genoa partition (single partition for shared node usage)
+    - /home/cng/.venv/bilby/bin/activate (activation script path)
+  
+  Note: Multiple partitions (e.g., genoa,rome) require SLURM's --exclusive flag.
+  The default uses a single partition to allow shared node usage.
   
   How request-cpus works in bilby_pipe:
     1. Sets sampler parallelism: automatically adds npool=24 to sampler-kwargs
@@ -1023,8 +1029,12 @@ Slurm Configuration:
     - Can also be set via scheduler-args with "time=48:00:00"
     - Format: days-HH:MM:SS or HH:MM:SS
   
+  How scheduler-env works:
+    - Must point to the activation script (bin/activate), not just the venv directory
+    - SLURM jobs will source this script to activate the environment
+    - Use full absolute paths to avoid issues with relative paths
+  
   Override these with --slurm-* arguments or disable with --no-slurm.
-  Multiple partitions can be specified (comma-separated) for automatic fallback.
         """
     )
     
@@ -1083,15 +1093,15 @@ Slurm Configuration:
     parser.add_argument(
         '--slurm-partition',
         type=str,
-        default='genoa,rome',
-        help='Slurm partition(s), comma-separated for fallback (default: genoa,rome)'
+        default='genoa',
+        help='Slurm partition (default: genoa). Note: Multiple partitions require --exclusive flag.'
     )
     
     parser.add_argument(
         '--slurm-env',
         type=str,
-        default='/home/cng/.venv/bilby',
-        help='Path to virtual environment (default: /home/cng/.venv/bilby)'
+        default='/home/cng/.venv/bilby/bin/activate',
+        help='Path to virtual environment activation script (default: /home/cng/.venv/bilby/bin/activate)'
     )
     
     parser.add_argument(
