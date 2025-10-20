@@ -6,6 +6,11 @@ This script extracts configuration parameters from LVK result files and generate
 INI config files for running bilby. The configs point to the extracted PSD files
 and include all necessary parameters.
 
+Paths are hardcoded for /home/cng:
+    - LVK PE results: /home/cng/projects/jim-catalogue/LVK_PE_results
+    - PSDs: /home/cng/projects/jim-catalogue/data/psds
+    - Output: /home/cng/projects/jim-catalogue/bilby_configs
+
 Output structure:
     bilby_configs/{EVENT_NAME}_config.ini
 
@@ -20,7 +25,7 @@ Usage:
     python generate_configs.py --event GW150914 --slurm-cpus 24 --slurm-mem 64G --slurm-time 72:00:00
     
     # Use different partition and environment
-    python generate_configs.py --slurm-partition genoa --slurm-env ~/.venv/my-env
+    python generate_configs.py --slurm-partition genoa --slurm-env /path/to/venv
 """
 
 import argparse
@@ -834,12 +839,11 @@ def generate_config_from_h5(
         # Write config as flat INI (bilby style, not nested sections)
         config_lines = []
         
-        # Calculate absolute outdir path (relative to project root)
-        project_root = output_dir.parent  # bilby_configs -> jim-catalogue
-        outdir_path = project_root / 'outdir' / event_name
+        # Calculate absolute outdir path using /home/cng
+        outdir_path = Path('/home/cng/projects/jim-catalogue/outdir') / event_name
         
         config_lines.append(f"label = {event_name}")
-        config_lines.append(f"outdir = {outdir_path.resolve()}/")
+        config_lines.append(f"outdir = {outdir_path}/")
 
         config_lines.append(f"detectors = {get_param('detectors')}")
         config_lines.append(f"reference-frame = {get_param('reference-frame')}")
@@ -908,8 +912,8 @@ def generate_config_from_h5(
         
         # Add data-dict for deglitched events (points to local frame files)
         if is_deglitched_event(event_name):
-            # Assume data directory is relative to output directory: ../../data
-            data_dir = output_dir.parent.parent / 'data'
+            # Use /home/cng path for data directory
+            data_dir = Path('/home/cng/projects/jim-catalogue/data')
             data_dict = generate_data_dict(detectors, event_name, data_dir, trigger_time)
             if data_dict:
                 data_dict_str = format_data_dict_for_config(data_dict)
@@ -976,7 +980,7 @@ def main():
         epilog="""
 Examples:
   # Generate configs for all events with default Slurm settings (24 CPUs, 40GB, 48h, genoa+rome)
-  python generate_configs.py --lvk-dir /path/to/LVK_PE_results --psd-dir /path/to/data/psds
+  python generate_configs.py
   
   # Generate configs without Slurm configuration
   python generate_configs.py --no-slurm
@@ -989,6 +993,12 @@ Examples:
   
   # Use specific waveform
   python generate_configs.py --event GW150914 --waveform C01:IMRPhenomXPHM
+
+Paths:
+  This script uses hardcoded paths for /home/cng:
+    - LVK PE results: /home/cng/projects/jim-catalogue/LVK_PE_results
+    - PSD directory:  /home/cng/projects/jim-catalogue/data/psds
+    - Output configs: /home/cng/projects/jim-catalogue/bilby_configs
   
 Slurm Configuration:
   By default, configs include Slurm scheduler settings for HPC clusters:
@@ -1016,27 +1026,6 @@ Slurm Configuration:
   Override these with --slurm-* arguments or disable with --no-slurm.
   Multiple partitions can be specified (comma-separated) for automatic fallback.
         """
-    )
-    
-    parser.add_argument(
-        '--lvk-dir',
-        type=Path,
-        default=Path(__file__).parent.parent.parent / 'LVK_PE_results',
-        help='Path to LVK PE results directory (default: ../../LVK_PE_results)'
-    )
-    
-    parser.add_argument(
-        '--psd-dir',
-        type=Path,
-        default=Path(__file__).parent.parent.parent / 'data' / 'psds',
-        help='Directory containing extracted PSDs (default: ../../data/psds)'
-    )
-    
-    parser.add_argument(
-        '--output-dir',
-        type=Path,
-        default=Path(__file__).parent.parent.parent / 'bilby_configs',
-        help='Output directory for config files (default: ../../bilby_configs)'
     )
     
     parser.add_argument(
@@ -1113,24 +1102,29 @@ Slurm Configuration:
     
     args = parser.parse_args()
     
+    # Hardcoded paths for /home/cng
+    lvk_dir = Path('/home/cng/projects/jim-catalogue/LVK_PE_results')
+    psd_dir = Path('/home/cng/projects/jim-catalogue/data/psds')
+    output_dir = Path('/home/cng/projects/jim-catalogue/bilby_configs')
+    
     # Set logging level
     if args.verbose:
         logger.setLevel(logging.DEBUG)
     
     # Validate input directories
-    if not args.lvk_dir.exists():
-        logger.error(f"LVK directory not found: {args.lvk_dir}")
+    if not lvk_dir.exists():
+        logger.error(f"LVK directory not found: {lvk_dir}")
         sys.exit(1)
     
-    if not args.psd_dir.exists():
-        logger.error(f"PSD directory not found: {args.psd_dir}")
+    if not psd_dir.exists():
+        logger.error(f"PSD directory not found: {psd_dir}")
         logger.error("Please run extract_psd.py first to extract PSDs")
         sys.exit(1)
     
     # Create output directory
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    logger.info(f"Output directory: {args.output_dir}")
-    logger.info(f"PSD directory: {args.psd_dir}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    logger.info(f"Output directory: {output_dir}")
+    logger.info(f"PSD directory: {psd_dir}")
     
     # Prepare Slurm configuration
     slurm_config = None
@@ -1154,7 +1148,7 @@ Slurm Configuration:
         logger.info("Slurm configuration disabled (--no-slurm)")
     
     # Find h5 files
-    h5_files = find_h5_files(args.lvk_dir, catalog=args.catalog)
+    h5_files = find_h5_files(lvk_dir, catalog=args.catalog)
     
     if not h5_files:
         logger.error("No h5 files found")
@@ -1174,7 +1168,7 @@ Slurm Configuration:
     fail_count = 0
     
     for h5_file in h5_files:
-        if generate_config_from_h5(h5_file, args.output_dir, args.psd_dir, args.waveform, args.overwrite, slurm_config):
+        if generate_config_from_h5(h5_file, output_dir, psd_dir, args.waveform, args.overwrite, slurm_config):
             success_count += 1
         else:
             fail_count += 1
