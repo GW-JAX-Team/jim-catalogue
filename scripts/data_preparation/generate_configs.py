@@ -821,14 +821,20 @@ def generate_config_from_h5(
             logger.warning(f"  Missing PSDs for detectors: {missing_psds}")
             return False
         
-        # Generate channel-dict (using deglitched channels if available, otherwise GWOSC)
-        channel_dict = generate_channel_dict(detectors, event_name)
-        channel_dict_str = format_channel_dict_for_config(channel_dict)
-        
-        if is_deglitched_event(event_name):
-            logger.info(f"  channel-dict (deglitched): {channel_dict_str}")
+        # Generate channel-dict (using deglitched channels, 16kHz, or standard GWOSC)
+        # Special case: GW190725_174728 uses 16kHz GWOSC channels
+        if event_name == 'GW190725_174728':
+            channel_dict = {det: 'GWOSC-16KHZ_R1_STRAIN' for det in detectors}
+            channel_dict_str = format_channel_dict_for_config(channel_dict)
+            logger.info(f"  channel-dict (16kHz): {channel_dict_str}")
         else:
-            logger.info(f"  channel-dict (GWOSC): {channel_dict_str}")
+            channel_dict = generate_channel_dict(detectors, event_name)
+            channel_dict_str = format_channel_dict_for_config(channel_dict)
+            
+            if is_deglitched_event(event_name):
+                logger.info(f"  channel-dict (deglitched): {channel_dict_str}")
+            else:
+                logger.info(f"  channel-dict (GWOSC): {channel_dict_str}")
         
         # Format PSD dict (using detector list)
         psd_dict_str = format_detector_dict(channel_dict, psd_dir, event_name)
@@ -936,8 +942,21 @@ def generate_config_from_h5(
         # Add channel-dict (uses deglitched channels if available, otherwise GWOSC)
         config_lines.append(f"channel-dict = {channel_dict_str}")
         
+        # Special case: GW190725_174728 requires 16kHz GWOSC data from local frame files
+        if event_name == 'GW190725_174728':
+            # Use /home/cng path for data directory
+            data_dir = Path('/home/cng/projects/jim-catalogue/data/16k')
+            # Hardcode the frame file paths for this specific event
+            # Frame files: H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf (and L1, V1)
+            data_dict_16k = {}
+            for detector in detectors:
+                frame_file = f"{detector[0]}-{detector}_GWOSC_16KHZ_R1-1248112051-32.gwf"
+                data_dict_16k[detector] = str(data_dir / frame_file)
+            data_dict_str_16k = format_data_dict_for_config(data_dict_16k)
+            config_lines.append(f"data-dict = {data_dict_str_16k}")
+            logger.info(f"  data-dict (16kHz): {data_dict_str_16k}")
         # Add data-dict for deglitched events (points to local frame files)
-        if is_deglitched_event(event_name):
+        elif is_deglitched_event(event_name):
             # Use /home/cng path for data directory
             data_dir = Path('/home/cng/projects/jim-catalogue/data')
             data_dict = generate_data_dict(detectors, event_name, data_dir, trigger_time)

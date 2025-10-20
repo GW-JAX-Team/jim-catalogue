@@ -192,6 +192,59 @@ declare -a GWTC4_FRAMES=(
     "H-H1_HOFT_C00_BAYESWAVE_S00-1387335680-4096.gwf"      # GW231223_032836
 )
 
+# 16kHz GWOSC data for special events requiring high sampling rate
+# GW190725_174728: Requires 16kHz data (8192 Hz sampling frequency)
+declare -a GWOSC_16KHZ_FILES=(
+    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/L-L1_GWOSC_16KHZ_R1-1248112051-32.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/V-V1_GWOSC_16KHZ_R1-1248112051-32.gwf"
+)
+
+# Function to download 16kHz GWOSC frame files
+download_16khz_frames() {
+    echo ""
+    echo "========================================================================"
+    echo "DOWNLOADING 16kHz GWOSC FRAME FILES (.gwf)"
+    echo "========================================================================"
+    echo "Downloading 16kHz frames for special events requiring high sampling rate"
+    echo "  Event: GW190725_174728 (3 frames: H1, L1, V1)"
+    echo ""
+    
+    target_dir="$DATA_DIR/16k"
+    
+    echo "Target directory: $target_dir"
+    mkdir -p "$target_dir"
+    cd "$target_dir"
+    
+    total=0
+    downloaded=0
+    skipped=0
+    
+    for url in "${GWOSC_16KHZ_FILES[@]}"; do
+        filename=$(basename "$url")
+        total=$((total + 1))
+        
+        if [ -f "$filename" ]; then
+            echo "  [SKIP] $filename (already exists)"
+            skipped=$((skipped + 1))
+        else
+            echo "  [DOWNLOAD] $filename"
+            wget -q "$url" -O "$filename"
+            if [ $? -eq 0 ]; then
+                downloaded=$((downloaded + 1))
+                echo "    ✓ Downloaded successfully"
+            else
+                echo "    ✗ Download failed"
+            fi
+        fi
+    done
+    
+    cd "$SCRIPT_DIR"
+    
+    echo ""
+    echo "16kHz Summary: $total frames needed, $downloaded downloaded, $skipped skipped"
+}
+
 # Function to download deglitched frame files
 download_deglitched_frames() {
     echo ""
@@ -285,6 +338,9 @@ echo ""
 
 # Download PE results
 download_pe_results
+
+# Download 16kHz frames
+download_16khz_frames
 
 # Download deglitched frames
 download_deglitched_frames

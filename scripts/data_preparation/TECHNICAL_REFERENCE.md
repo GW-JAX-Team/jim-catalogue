@@ -7,7 +7,7 @@ This document records the technical specifications and principles for generating
 1. [Event Selection](#event-selection)
 2. [Config Parameter Reference](#config-parameter-reference)
 3. [File Format Support](#file-format-support)
-4. [Deglitched Data Specifications](#deglitched-data-specifications)
+4. [Data Specifications](#data-specifications)
 5. [Prior Specifications](#prior-specifications)
 6. [Channel Naming Conventions](#channel-naming-conventions)
 
@@ -89,8 +89,8 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | Parameter | Bilby Format | LALInference Format | Treatment | Notes |
 |-----------|--------------|---------------------|-----------|-------|
 | `trigger-time` | From `config_file/config` | From `skymap/meta_data/gps_time` | FETCH | |
-| `data-dict` | - | - | HARDCODE (conditional) | Only for 20 deglitched events |
-| `channel-dict` | GWOSC or deglitched | GWOSC or deglitched | HARDCODE | Uses deglitched channels for 20 events |
+| `data-dict` | - | - | HARDCODE (conditional) | For 21 deglitched events + 1 16kHz event |
+| `channel-dict` | GWOSC or deglitched | GWOSC or deglitched | HARDCODE | Uses deglitched channels for 21 events, GWOSC-16KHZ_R1_STRAIN for 16kHz event |
 | All others | - | - | DEFAULT | |
 
 ### Detector Arguments
@@ -243,11 +243,13 @@ This results in:
 
 ---
 
-## Deglitched Data Specifications
+## Data Specifications
 
 ### Overview
 
-**21 out of 154 events** require deglitched/glitch-subtracted strain data instead of standard GWOSC channels.
+**22 out of 154 events** require special data handling:
+- **21 events** require deglitched/glitch-subtracted strain data
+- **1 event** (GW190725_174728) requires 16kHz GWOSC data for high sampling rate analysis
 
 ### Standard Channels (Non-deglitched)
 
@@ -302,7 +304,23 @@ This results in:
 - GW231221_135041 (H1: AR_BAYESWAVE_S00)
 - GW231223_032836 (H1: BAYESWAVE_S00)
 
-**Total: 21 events** across three catalogs
+**Total: 21 deglitched events** across three catalogs
+
+### Special 16kHz Event
+
+**GW190725_174728 (GWTC-2.1):**
+- **Issue:** LVK analysis used 8192 Hz sampling frequency, but standard GWOSC fetch defaults to 4096 Hz
+- **Solution:** Use 16kHz GWOSC data release files directly via `data-dict`
+- **Channels:** All detectors use standard `GWOSC` 16kHz channels
+- **Data files:** Local 16kHz frame files in `data/16k/`:
+  - `H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf`
+  - `L-L1_GWOSC_16KHZ_R1-1248112051-32.gwf`
+  - `V-V1_GWOSC_16KHZ_R1-1248112051-32.gwf`
+- **Frame duration:** 32 seconds (GPS 1248112051-1248112083)
+- **Trigger time:** 1248112066.453929
+- **Download source:** GWOSC Event API (GWTC-2.1-confident/GW190725_174728/v1/)
+
+**Note:** This is NOT a deglitched event - it uses standard GWOSC strain data at 16kHz sampling rate.
 
 ---
 

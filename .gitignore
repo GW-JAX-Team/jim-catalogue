@@ -1,11 +1,8 @@
 # LVK PE Result Files (large downloads from Zenodo)
 LVK_PE_results/
 
-# LVK Deglitched Data (large downloads from Zenodo)
-data/deglitched_frames/
-
-# Generated Data
-data/psds/
+# Generated & downloaded data
+data/
 
 # Python cache
 __pycache__/

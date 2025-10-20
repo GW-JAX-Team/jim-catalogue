@@ -22,10 +22,11 @@ python generate_configs.py
 ## Scripts
 
 ### `download_lvk_data.sh`
-Downloads PE result files and deglitched frame files from Zenodo for 151 BBH events.
+Downloads PE result files and 16kHz data files from Zenodo/GWOSC for 151 BBH events.
 
 **Downloads:**
 - PE result files (`.h5`/`.hdf5`) → `../../LVK_PE_results/{GWTC-2.1,GWTC-3,GWTC-4}/`
+- 16kHz GWOSC frames (`.gwf`) for 1 event → `../../data/16k/`
 - Deglitched frames (`.gwf`) for 21 events → `../../data/deglitched_frames/`
 
 **Features:**
@@ -75,6 +76,7 @@ python generate_configs.py --event GW150914_095045
 - Extracts all parameters from original LVK analysis
 - Handles both bilby and LALInference formats
 - Points to extracted PSD files
+- Configures 16kHz GWOSC data paths for 1 event (GW190725_174728)
 - Configures deglitched data paths for 21 events
 - Optional HPC/Slurm job submission settings
 
@@ -140,6 +142,9 @@ List of 151 BBH events across all three catalogs (one per line).
 - GWTC-3 (O3b): 4 events with T1700406_v4/P1800169_v4
 - GWTC-4 (O4a): 12 events with BAYESWAVE_S00/AR_BAYESWAVE_S00
 
+**Special Event:**
+- GW190725_174728: Requires 16kHz GWOSC data
+
 ## Technical Reference
 
 See [`TECHNICAL_REFERENCE.md`](./TECHNICAL_REFERENCE.md) for detailed specifications on:
@@ -171,6 +176,10 @@ jim-catalogue/
 │   │       ├── H1-psd.txt
 │   │       ├── L1-psd.txt
 │   │       └── V1-psd.txt
+│   ├── 16k/                 # 16kHz GWOSC .gwf files (1 event)
+│   │   ├── H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf
+│   │   ├── L-L1_GWOSC_16KHZ_R1-1248112051-32.gwf
+│   │   └── V-V1_GWOSC_16KHZ_R1-1248112051-32.gwf
 │   └── deglitched_frames/   # Deglitched .gwf files (21 events)
 │       ├── GWTC-2.1/
 │       ├── GWTC-3/
