@@ -210,7 +210,13 @@ def format_channel_dict_for_config(channel_dict: Dict[str, str]) -> str:
         >>> format_channel_dict_for_config({'H1': 'GWOSC', 'L1': 'L1:DCS-...'})
         '{H1:GWOSC, L1:L1:DCS-...}'
     """
-    items = [f"{det}:{chan}" for det, chan in channel_dict.items()]
+    items = []
+    for det, chan in channel_dict.items():
+        # If channel name already contains detector prefix, don't add it again
+        if chan.startswith(f"{det}:"):
+            items.append(chan)
+        else:
+            items.append(f"{det}:{chan}")
     return '{' + ', '.join(items) + '}'
 
 
