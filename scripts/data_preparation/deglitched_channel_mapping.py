@@ -236,14 +236,15 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
         
     Example:
         >>> generate_data_dict(['H1', 'L1'], 'GW190413_134308', Path('/data'), 1239198206.7)
-        {'L1': '/data/deglitched_frames/GWTC-2.1/L-L1_HOFT_C01_T1700406_V4-1239198144-4096.gwf'}
+        {'L1': '/data/deglitched_frames/GWTC-2.1/L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1239198144-4096.gwf'}
     
     Frame file naming convention:
         {detector}-{detector}_{description}-{gps_start}-{duration}.gwf
         - gps_start: Rounded down to the start of the 4096-second segment
         - duration: Typically 4096 seconds for deglitched data
         
-        Example: L-L1_HOFT_C01_T1700406_V4-1239198144-4096.gwf
+        GWTC-2.1/3 Example: L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1239198144-4096.gwf
+        GWTC-4 Example: H-H1_HOFT_C00_BAYESWAVE_S00-1370046464-4096.gwf
     """
     deglitched = get_deglitched_channels(event_name)
     if not deglitched:
@@ -269,21 +270,21 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
             channel = deglitched[detector]
             
             # Extract the description part from channel name
-            # E.g., "L1:DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01_T1700406_v4" -> "L1_HOFT_C01_T1700406_V4"
-            # E.g., "H1:GDS-CALIB_STRAIN_CLEAN_BAYESWAVE_S00" -> "H1_HOFT_CLEAN_BAYESWAVE_S00"
+            # GWTC-2.1/3: "L1:DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01_T1700406_v4" -> "L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4"
+            # GWTC-4: "H1:GDS-CALIB_STRAIN_CLEAN_BAYESWAVE_S00" -> "H1_HOFT_C00_BAYESWAVE_S00"
             
             if 'T1700406_v4' in channel or 'P1800169_v4' in channel:
                 # GWTC-2.1 and GWTC-3 format
                 if 'T1700406_v4' in channel:
-                    desc = f"{detector}_HOFT_C01_T1700406_V4"
+                    desc = f"{detector}_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4"
                 else:  # P1800169_v4
-                    desc = f"{detector}_HOFT_C01_P1800169_V4"
+                    desc = f"{detector}_HOFT_CLEAN_SUB60HZ_C01_P1800169_v4"
             elif 'BAYESWAVE_S00' in channel:
                 # GWTC-4 format
                 if 'AR_BAYESWAVE' in channel:
-                    desc = f"{detector}_HOFT_CLEAN_AR_BAYESWAVE_S00"
+                    desc = f"{detector}_HOFT_C00_AR_BAYESWAVE_S00"
                 else:
-                    desc = f"{detector}_HOFT_CLEAN_BAYESWAVE_S00"
+                    desc = f"{detector}_HOFT_C00_BAYESWAVE_S00"
             else:
                 # Fallback to glob pattern if we can't determine the format
                 data_dict[detector] = str(frame_dir / f"{detector[0]}-*.gwf")
