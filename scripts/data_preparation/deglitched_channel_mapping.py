@@ -257,8 +257,8 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
     # Hardcoded GPS start times and durations for frame files that don't follow the standard formula
     # These are determined by the actual available frame files from Zenodo
     FRAME_GPS_OVERRIDES = {
-        # GW191109_010717: H1 uses a different segment than L1
-        ('GW191109_010717', 'H1', 'T1700406_v4'): (1258864640, 4096),
+        # GW191109_010717: H1 has non-standard GPS time and duration (3327s instead of 4096s)
+        ('GW191109_010717', 'H1', 'T1700406_v4'): (1257296641, 3327),
         ('GW191109_010717', 'L1', 'T1700406_v4'): (1257295872, 4096),
         # GW200129_065458: P1800169_v4 file starts at different time
         ('GW200129_065458', 'L1', 'P1800169_v4'): (1264314068, 4096),

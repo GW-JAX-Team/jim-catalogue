@@ -167,10 +167,11 @@ declare -a GWTC21_FRAMES=(
     "L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1253322752-4096.gwf"  # GW190924_021846
 )
 
-# GWTC-3: 4 frames for 4 O3a BBH events 
+# GWTC-3: 5 frames for 4 O3a BBH events 
 # Excluding: GW191113_071753, GW191219_163120 (NSBH), GW200105_162426, GW200115_042309 (BNS)
 declare -a GWTC3_FRAMES=(
     "V-V1Online_T1700406_v4-1256998000-2000.gwf"                   # GW191105_143521 (V1)
+    "H-H1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1257296641-3327.gwf"  # GW191109_010717 (H1, non-standard duration)
     "L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1257295872-4096.gwf"  # GW191109_010717 (L1)
     "H-H1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1258864640-4096.gwf"  # GW191127_050227 (H1)
     "L-L1_HOFT_CLEAN_SUB60HZ_C01_P1800169_v4-1264314068-4096.gwf"  # GW200129_065458 (L1, linear subtraction)
@@ -259,9 +260,9 @@ download_deglitched_frames() {
     echo "========================================================================"
     echo "DOWNLOADING DEGLITCHED FRAME FILES (.gwf)"
     echo "========================================================================"
-    echo "Downloading specific frames for 21 BBH events (21 total files)"
+    echo "Downloading specific frames for 22 BBH events (22 total files)"
     echo "  GWTC-2.1:  5 frames (5 events)"
-    echo "  GWTC-3:    4 frames (4 events)"
+    echo "  GWTC-3:    5 frames (4 events)"
     echo "  GWTC-4:   12 frames (12 events)"
     echo ""
     echo "Excluding 6 non-BBH events: 2 BNS (GWTC-2.1), 4 BNS/NSBH (GWTC-3)"
