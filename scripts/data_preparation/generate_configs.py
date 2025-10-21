@@ -36,6 +36,7 @@ import sys
 import h5py
 import numpy as np
 import re
+from multiprocessing import Pool
 
 # Import from same directory
 from lvk_data_utils import (
@@ -916,7 +917,7 @@ def generate_config_from_h5(
         
         config_lines.append(f"label = {event_name}")
         config_lines.append(f"outdir = {outdir_path}/")
-
+        config_lines.append(f"overwrite-outdir = True")
         config_lines.append(f"detectors = {get_param('detectors')}")
         config_lines.append(f"reference-frame = {reference_frame}")
         config_lines.append(f"duration = {get_param('duration')}")
@@ -1058,6 +1059,21 @@ def generate_config_from_h5(
     except Exception as e:
         logger.error(f"Error processing {h5_file.name}: {e}", exc_info=True)
         return False
+
+
+def process_h5_file_wrapper(args):
+    """
+    Wrapper function for multiprocessing pool.
+    
+    Args:
+        args: Tuple of (h5_file, output_dir, psd_dir, waveform, overwrite, slurm_config)
+    
+    Returns:
+        Tuple of (h5_file, success_bool)
+    """
+    h5_file, output_dir, psd_dir, waveform, overwrite, slurm_config = args
+    success = generate_config_from_h5(h5_file, output_dir, psd_dir, waveform, overwrite, slurm_config)
+    return (h5_file, success)
 
 
 def main():
@@ -1269,11 +1285,29 @@ Slurm Configuration:
     # Process files
     logger.info(f"Processing {len(h5_files)} files...")
     
+    # Hardcode to use 10 processes for parallel processing, but use 1 if --event specified
+    num_processes = 1 if args.event else 10
+    if num_processes > 1:
+        logger.info(f"Using {num_processes} parallel processes")
+    else:
+        logger.info(f"Using single process (--event specified or single file)")
+    
+    # Prepare arguments for each h5 file
+    process_args = [
+        (h5_file, output_dir, psd_dir, args.waveform, args.overwrite, slurm_config)
+        for h5_file in h5_files
+    ]
+    
     success_count = 0
     fail_count = 0
     
-    for h5_file in h5_files:
-        if generate_config_from_h5(h5_file, output_dir, psd_dir, args.waveform, args.overwrite, slurm_config):
+    # Process files in parallel using multiprocessing Pool
+    with Pool(processes=num_processes) as pool:
+        results = pool.map(process_h5_file_wrapper, process_args)
+    
+    # Count successes and failures
+    for h5_file, success in results:
+        if success:
             success_count += 1
         else:
             fail_count += 1

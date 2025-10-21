@@ -126,12 +126,11 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 |-----------|-----------|-------|
 | `label` | HARDCODE | Event name |
 | `outdir` | HARDCODE | `./outdir/{EVENT}/` |
-| `request-cpus` | HARDCODE | Set to 24 for parallel sampling (enables npool in dynesty) |
-| `scheduler` | HARDCODE | `slurm` for HPC submission |
+| `overwrite-outdir` | HARDCODE | `True` |
+| `request-cpus` | HARDCODE | `24` |
+| `scheduler` | HARDCODE | `slurm` |
 | `scheduler-args` | HARDCODE | `ntasks=1 mem=40G time=48:00:00 partition=genoa mail-type=FAIL mail-user=c.k.ng@uu.nl` |
 | `scheduler-env` | HARDCODE | Path to virtual environment |
-| `accounting`, `accounting-user` | DEFAULT | Not needed (Slurm, not Condor) |
-| `request-memory` | DEFAULT | Specified via scheduler-args instead |
 | All others | DEFAULT | |
 
 **Important Notes on Slurm Configuration:**
