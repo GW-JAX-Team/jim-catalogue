@@ -24,10 +24,10 @@ python generate_configs.py
 ### `download_lvk_data.sh`
 Downloads PE result files and 16kHz data files from Zenodo/GWOSC for 151 BBH events.
 
-**Downloads:**
-- PE result files (`.h5`/`.hdf5`) → `../../LVK_PE_results/{GWTC-2.1,GWTC-3,GWTC-4}/`
-- 16kHz GWOSC frames (`.gwf`) for 1 event → `../../data/16k/`
+**Output:**
+- LVK PE result files (`.h5`) → `../../data/LVK_PE_results/`
 - Deglitched frames (`.gwf`) for 21 events → `../../data/deglitched_frames/`
+- 16kHz GWOSC frames (`.gwf`) for 3 events → `../../data/16k/`
 
 **Features:**
 - Idempotent: skips already downloaded files
@@ -76,8 +76,8 @@ python generate_configs.py --event GW150914_095045
 - Extracts all parameters from original LVK analysis
 - Handles both bilby and LALInference formats
 - Points to extracted PSD files
-- Configures 16kHz GWOSC data paths for 1 event (GW190725_174728)
-- Configures deglitched data paths for 21 events
+- Configures 16kHz GWOSC data paths for 3 events (1 all-detector, 2 mixed)
+- Configures deglitched data paths for 21 events (including 2 mixed with 16kHz)
 - Optional HPC/Slurm job submission settings
 
 **Default Slurm Configuration:**
@@ -142,9 +142,6 @@ List of 151 BBH events across all three catalogs (one per line).
 - GWTC-3 (O3b): 4 events with T1700406_v4/P1800169_v4
 - GWTC-4 (O4a): 12 events with BAYESWAVE_S00/AR_BAYESWAVE_S00
 
-**Special Event:**
-- GW190725_174728: Requires 16kHz GWOSC data
-
 ## Technical Reference
 
 See [`TECHNICAL_REFERENCE.md`](./TECHNICAL_REFERENCE.md) for detailed specifications on:
@@ -153,37 +150,3 @@ See [`TECHNICAL_REFERENCE.md`](./TECHNICAL_REFERENCE.md) for detailed specificat
 - Channel naming conventions
 - File format differences (bilby vs LALInference)
 - Deglitched data specifications
-
-## Dependencies
-
-```bash
-pip install h5py numpy matplotlib pesummary
-```
-
-For downloading: `zenodo_get` (install via `pip install zenodo-get`)
-
-## Directory Structure
-
-```
-jim-catalogue/
-├── LVK_PE_results/          # Downloaded PE result files
-│   ├── GWTC-2.1/
-│   ├── GWTC-3/
-│   └── GWTC-4/
-├── data/
-│   ├── psds/                # Extracted PSDs (txt format)
-│   │   └── {EVENT_NAME}/
-│   │       ├── H1-psd.txt
-│   │       ├── L1-psd.txt
-│   │       └── V1-psd.txt
-│   ├── 16k/                 # 16kHz GWOSC .gwf files (1 event)
-│   │   ├── H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf
-│   │   ├── L-L1_GWOSC_16KHZ_R1-1248112051-32.gwf
-│   │   └── V-V1_GWOSC_16KHZ_R1-1248112051-32.gwf
-│   └── deglitched_frames/   # Deglitched .gwf files (21 events)
-│       ├── GWTC-2.1/
-│       ├── GWTC-3/
-│       └── GWTC-4/
-└── bilby_configs/           # Generated config files
-    └── {EVENT_NAME}_config.ini
-```

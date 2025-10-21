@@ -240,8 +240,8 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
     
     Frame file naming convention:
         {detector}-{detector}_{description}-{gps_start}-{duration}.gwf
-        - gps_start: Rounded down to the start of the 4096-second segment
-        - duration: Typically 4096 seconds for deglitched data
+        - gps_start: Actual GPS start time from the frame files (not always formula-based)
+        - duration: Typically 4096 seconds for deglitched data (2000s for some V1 files)
         
         GWTC-2.1/3 Example: L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1239198144-4096.gwf
         GWTC-4 Example: H-H1_HOFT_C00_BAYESWAVE_S00-1370046464-4096.gwf
@@ -254,11 +254,23 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
     if not frame_dir:
         return None
     
-    # Calculate GPS start time (rounded to 4096-second segment)
+    # Hardcoded GPS start times and durations for frame files that don't follow the standard formula
+    # These are determined by the actual available frame files from Zenodo
+    FRAME_GPS_OVERRIDES = {
+        # GW191109_010717: H1 uses a different segment than L1
+        ('GW191109_010717', 'H1', 'T1700406_v4'): (1258864640, 4096),
+        ('GW191109_010717', 'L1', 'T1700406_v4'): (1257295872, 4096),
+        # GW200129_065458: P1800169_v4 file starts at different time
+        ('GW200129_065458', 'L1', 'P1800169_v4'): (1264314068, 4096),
+        # GW191105_143521: V1 file has non-standard naming and shorter duration
+        ('GW191105_143521', 'V1', 'T1700406_v4'): (1256998000, 2000),
+    }
+    
+    # Default: Calculate GPS start time (rounded to 4096-second segment)
     # Frame files typically contain 4096 seconds of data
     gps_int = int(gps_time)
-    gps_start = (gps_int // 4096) * 4096
-    duration = 4096
+    default_gps_start = (gps_int // 4096) * 4096
+    default_duration = 4096
     
     data_dict = {}
     catalog = get_catalog_from_event(event_name)
@@ -269,13 +281,32 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
             # Get the channel description from the full channel name
             channel = deglitched[detector]
             
+            # Determine glitch model from channel name
+            glitch_model = None
+            if 'T1700406_v4' in channel:
+                glitch_model = 'T1700406_v4'
+            elif 'P1800169_v4' in channel:
+                glitch_model = 'P1800169_v4'
+            
+            # Check if this event/detector/model has override GPS times
+            gps_start = default_gps_start
+            duration = default_duration
+            if glitch_model:
+                override_key = (event_name, detector, glitch_model)
+                if override_key in FRAME_GPS_OVERRIDES:
+                    gps_start, duration = FRAME_GPS_OVERRIDES[override_key]
+            
             # Extract the description part from channel name
             # GWTC-2.1/3: "L1:DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01_T1700406_v4" -> "L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4"
             # GWTC-4: "H1:GDS-CALIB_STRAIN_CLEAN_BAYESWAVE_S00" -> "H1_HOFT_C00_BAYESWAVE_S00"
+            # V1 special case: "V1:Hrec_hoft_16384Hz_T1700406_v4" -> "V1Online_T1700406_v4"
             
             if 'T1700406_v4' in channel or 'P1800169_v4' in channel:
                 # GWTC-2.1 and GWTC-3 format
-                if 'T1700406_v4' in channel:
+                if detector == 'V1' and 'Hrec_hoft' in channel:
+                    # Special case for V1: uses V1Online naming instead of HOFT_CLEAN
+                    desc = f"V1Online_T1700406_v4"
+                elif 'T1700406_v4' in channel:
                     desc = f"{detector}_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4"
                 else:  # P1800169_v4
                     desc = f"{detector}_HOFT_CLEAN_SUB60HZ_C01_P1800169_v4"

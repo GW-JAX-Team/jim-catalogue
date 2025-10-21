@@ -89,8 +89,8 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | Parameter | Bilby Format | LALInference Format | Treatment | Notes |
 |-----------|--------------|---------------------|-----------|-------|
 | `trigger-time` | From `config_file/config` | From `skymap/meta_data/gps_time` | FETCH | |
-| `data-dict` | - | - | HARDCODE (conditional) | For 21 deglitched events + 1 16kHz event |
-| `channel-dict` | GWOSC or deglitched | GWOSC or deglitched | HARDCODE | Uses deglitched channels for 21 events, GWOSC-16KHZ_R1_STRAIN for 16kHz event |
+| `data-dict` | - | - | HARDCODE (conditional) | For 21 deglitched events + 3 16kHz events (1 all-detector, 2 mixed) |
+| `channel-dict` | GWOSC or deglitched | GWOSC or deglitched | HARDCODE | Uses deglitched channels for 21 events, GWOSC-16KHZ_R1_STRAIN for 16kHz data, or mixed |
 | All others | - | - | DEFAULT | |
 
 ### Detector Arguments
@@ -280,7 +280,7 @@ This results in:
 
 **22 out of 154 events** require special data handling:
 - **21 events** require deglitched/glitch-subtracted strain data
-- **1 event** (GW190725_174728) requires 16kHz GWOSC data for high sampling rate analysis
+- **3 events** require 16kHz GWOSC data for high sampling rate analysis (1 all-detector, 2 mixed with deglitched)
 
 ### Standard Channels (Non-deglitched)
 
@@ -337,21 +337,71 @@ This results in:
 
 **Total: 21 deglitched events** across three catalogs
 
-### Special 16kHz Event
+### Special 16kHz Events
 
-**GW190725_174728 (GWTC-2.1):**
-- **Issue:** LVK analysis used 8192 Hz sampling frequency, but standard GWOSC fetch defaults to 4096 Hz
-- **Solution:** Use 16kHz GWOSC data release files directly via `data-dict`
-- **Channels:** All detectors use standard `GWOSC` 16kHz channels
-- **Data files:** Local 16kHz frame files in `data/16k/`:
+Three events require 16kHz GWOSC data due to sampling frequency configuration:
+
+#### 1. GW190725_174728 (GWTC-2.1) - All Detectors Use 16kHz
+
+- **All detectors** use 16kHz GWOSC data
+- **Channels:** `GWOSC-16KHZ_R1_STRAIN`
+- **Data files:** `data/16k/`
   - `H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf`
   - `L-L1_GWOSC_16KHZ_R1-1248112051-32.gwf`
   - `V-V1_GWOSC_16KHZ_R1-1248112051-32.gwf`
-- **Frame duration:** 32 seconds (GPS 1248112051-1248112083)
+- **Frame duration:** 32 seconds
 - **Trigger time:** 1248112066.453929
-- **Download source:** GWOSC Event API (GWTC-2.1-confident/GW190725_174728/v1/)
+- **Note:** NOT a deglitched event - uses standard GWOSC strain at 16kHz
 
-**Note:** This is NOT a deglitched event - it uses standard GWOSC strain data at 16kHz sampling rate.
+#### 2. GW191105_143521 (GWTC-3) - Mixed 16kHz + Deglitched
+
+- **H1, L1:** Use 16kHz GWOSC (`GWOSC-16KHZ_R1_STRAIN`)
+- **V1:** Uses deglitched (`V1:Hrec_hoft_16384Hz_T1700406_v4`)
+- **Data files:**
+  - 16kHz: `H-H1_GWOSC_16KHZ_R1-1256999724-32.gwf`, `L-L1_GWOSC_16KHZ_R1-1256999724-32.gwf`
+  - Deglitched: `V-V1Online_T1700406_v4-1256998000-2000.gwf` (non-standard naming, 2000s duration)
+- **Trigger time:** 1257000929.647217
+- **Note:** V1 uses deglitched with unusual file naming and shorter duration
+
+#### 3. GW190924_021846 (GWTC-2.1) - Mixed 16kHz + Deglitched
+
+- **H1, V1:** Use 16kHz GWOSC (`GWOSC-16KHZ_R1_STRAIN`)
+- **L1:** Uses deglitched (`L1:DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01_T1700406_v4`)
+- **Data files:**
+  - 16kHz: `H-H1_GWOSC_16KHZ_R1-1253326729-32.gwf`, `V-V1_GWOSC_16KHZ_R1-1253326729-32.gwf`
+  - Deglitched: `L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1253322752-4096.gwf`
+- **Trigger time:** 1253326744.830689
+- **Note:** L1 deglitched data has 4096 Hz sampling, so H1/V1 need 16kHz to avoid resampling issues
+
+**Implementation:** Mixed events use `EVENTS_16KHZ_MIXED` dict in `generate_configs.py` to specify which detectors need 16kHz vs deglitched data.
+
+### Frame File GPS Time Overrides
+
+Most deglitched frame files follow the standard GPS calculation: `gps_start = (int(trigger_time) // 4096) * 4096`. However, **4 events** require hardcoded GPS times in `FRAME_GPS_OVERRIDES` (in `deglitched_channel_mapping.py`) because their actual frame files don't follow this pattern:
+
+#### GW191109_010717 - Different Segments per Detector
+
+- **H1:** GPS start 1258864640 (different segment than formula would predict)
+- **L1:** GPS start 1257295872 (matches formula)
+- **Reason:** H1 and L1 deglitched files cover different 4096s time segments
+- **Frame files:**
+  - `H-H1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1258864640-4096.gwf`
+  - `L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1257295872-4096.gwf`
+
+#### GW200129_065458 - Non-Standard P1800169_v4 GPS Time
+
+- **L1:** GPS start 1264314068 (formula gives 1264312320)
+- **Reason:** P1800169_v4 glitch model file has custom GPS start time
+- **Frame file:** `L-L1_HOFT_CLEAN_SUB60HZ_C01_P1800169_v4-1264314068-4096.gwf`
+
+#### GW191105_143521 - Non-Standard V1 Naming and Duration
+
+- **V1:** GPS start 1256998000, duration 2000s (not standard 4096s)
+- **Reason:** V1 uses `V1Online_T1700406_v4` naming (not `HOFT_CLEAN_SUB60HZ`)
+- **Frame file:** `V-V1Online_T1700406_v4-1256998000-2000.gwf`
+- **Note:** Also a mixed 16kHz event (H1/L1 use 16kHz)
+
+**Implementation:** The `FRAME_GPS_OVERRIDES` dict maps `(event_name, detector, glitch_model)` tuples to `(gps_start, duration)` for these special cases.
 
 ---
 

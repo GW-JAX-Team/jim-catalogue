@@ -194,10 +194,16 @@ declare -a GWTC4_FRAMES=(
 
 # 16kHz GWOSC data for special events requiring high sampling rate
 # GW190725_174728: Requires 16kHz data (8192 Hz sampling frequency)
+# GW191105_143521: Requires 16kHz data for H1, L1 (V1 uses deglitched)
+# GW190924_021846: Requires 16kHz data for H1, V1 (L1 uses deglitched)
 declare -a GWOSC_16KHZ_FILES=(
     "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf"
     "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/L-L1_GWOSC_16KHZ_R1-1248112051-32.gwf"
     "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/V-V1_GWOSC_16KHZ_R1-1248112051-32.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-3-confident/GW191105_143521/v1/H-H1_GWOSC_16KHZ_R1-1256999724-32.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-3-confident/GW191105_143521/v1/L-L1_GWOSC_16KHZ_R1-1256999724-32.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190924_021846/v2/H-H1_GWOSC_16KHZ_R1-1253326729-32.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190924_021846/v2/V-V1_GWOSC_16KHZ_R1-1253326729-32.gwf"
 )
 
 # Function to download 16kHz GWOSC frame files
@@ -207,7 +213,9 @@ download_16khz_frames() {
     echo "DOWNLOADING 16kHz GWOSC FRAME FILES (.gwf)"
     echo "========================================================================"
     echo "Downloading 16kHz frames for special events requiring high sampling rate"
-    echo "  Event: GW190725_174728 (3 frames: H1, L1, V1)"
+    echo "  GW190725_174728: 3 frames (H1, L1, V1 - all at 16kHz)"
+    echo "  GW191105_143521: 2 frames (H1, L1 at 16kHz; V1 uses deglitched)"
+    echo "  GW190924_021846: 2 frames (H1, V1 at 16kHz; L1 uses deglitched)"
     echo ""
     
     target_dir="$DATA_DIR/16k"

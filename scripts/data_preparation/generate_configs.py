@@ -48,6 +48,7 @@ from lvk_data_utils import (
 )
 from deglitched_channel_mapping import (
     is_deglitched_event,
+    get_deglitched_channels,
     generate_channel_dict,
     generate_data_dict,
     format_channel_dict_for_config,
@@ -863,12 +864,39 @@ def generate_config_from_h5(
             return False
         
         # Generate channel-dict (using deglitched channels, 16kHz, or standard GWOSC)
-        # Special case: GW190725_174728 uses 16kHz GWOSC channels
-        if event_name == 'GW190725_174728':
+        # Events requiring 16kHz GWOSC data (all detectors)
+        EVENTS_16KHZ_ALL = ['GW190725_174728']
+        
+        # Events requiring mixed 16kHz/deglitched data (some detectors use 16kHz, others deglitched)
+        # Format: {event_name: [list of detectors needing 16kHz]}
+        EVENTS_16KHZ_MIXED = {
+            'GW191105_143521': ['H1', 'L1'],  # V1 uses deglitched
+            'GW190924_021846': ['H1', 'V1'],  # L1 uses deglitched
+        }
+        
+        if event_name in EVENTS_16KHZ_ALL:
+            # All detectors use 16kHz
             channel_dict = {det: 'GWOSC-16KHZ_R1_STRAIN' for det in detectors}
             channel_dict_str = format_channel_dict_for_config(channel_dict)
-            logger.info(f"  channel-dict (16kHz): {channel_dict_str}")
+            logger.info(f"  channel-dict (16kHz all): {channel_dict_str}")
+        elif event_name in EVENTS_16KHZ_MIXED:
+            # Mixed: some detectors use 16kHz, others use deglitched or standard GWOSC
+            dets_16khz = EVENTS_16KHZ_MIXED[event_name]
+            channel_dict = {}
+            deglitched_channels = get_deglitched_channels(event_name) or {}
+            
+            for det in detectors:
+                if det in dets_16khz:
+                    channel_dict[det] = 'GWOSC-16KHZ_R1_STRAIN'
+                elif det in deglitched_channels:
+                    channel_dict[det] = deglitched_channels[det]
+                else:
+                    channel_dict[det] = 'GWOSC'
+            
+            channel_dict_str = format_channel_dict_for_config(channel_dict)
+            logger.info(f"  channel-dict (mixed 16kHz/deglitched): {channel_dict_str}")
         else:
+            # Standard: use deglitched if available, otherwise GWOSC
             channel_dict = generate_channel_dict(detectors, event_name)
             channel_dict_str = format_channel_dict_for_config(channel_dict)
             
@@ -983,28 +1011,59 @@ def generate_config_from_h5(
         # Add channel-dict (uses deglitched channels if available, otherwise GWOSC)
         config_lines.append(f"channel-dict = {channel_dict_str}")
         
-        # Special case: GW190725_174728 requires 16kHz GWOSC data from local frame files
-        if event_name == 'GW190725_174728':
-            # Use /home/cng path for data directory
+        # GPS times for 16kHz frame files (calculated from trigger time)
+        # Format: {event_name: gps_start_time}
+        GPS_16KHZ_FRAMES = {
+            'GW190725_174728': 1248112051,
+            'GW191105_143521': 1256999724,  # H1, L1
+            'GW190924_021846': 1253326729,  # H1, V1
+        }
+        
+        # Generate data-dict for events requiring local frame files
+        if event_name in EVENTS_16KHZ_ALL:
+            # All detectors use 16kHz GWOSC data
             data_dir = Path('/home/cng/projects/jim-catalogue/data/16k')
-            # Hardcode the frame file paths for this specific event
-            # Frame files: H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf (and L1, V1)
+            gps_start = GPS_16KHZ_FRAMES[event_name]
             data_dict_16k = {}
             for detector in detectors:
-                frame_file = f"{detector[0]}-{detector}_GWOSC_16KHZ_R1-1248112051-32.gwf"
+                frame_file = f"{detector[0]}-{detector}_GWOSC_16KHZ_R1-{gps_start}-32.gwf"
                 data_dict_16k[detector] = str(data_dir / frame_file)
             data_dict_str_16k = format_data_dict_for_config(data_dict_16k)
             config_lines.append(f"data-dict = {data_dict_str_16k}")
-            logger.info(f"  data-dict (16kHz): {data_dict_str_16k}")
-        # Add data-dict for deglitched events (points to local frame files)
+            logger.info(f"  data-dict (16kHz all): {data_dict_str_16k}")
+        elif event_name in EVENTS_16KHZ_MIXED:
+            # Mixed: some detectors use 16kHz, others use deglitched
+            data_dir_16k = Path('/home/cng/projects/jim-catalogue/data/16k')
+            data_dir_deglitch = Path('/home/cng/projects/jim-catalogue/data')
+            gps_start = GPS_16KHZ_FRAMES[event_name]
+            dets_16khz = EVENTS_16KHZ_MIXED[event_name]
+            
+            data_dict_mixed = {}
+            # Add 16kHz frame paths
+            for detector in dets_16khz:
+                if detector in detectors:
+                    frame_file = f"{detector[0]}-{detector}_GWOSC_16KHZ_R1-{gps_start}-32.gwf"
+                    data_dict_mixed[detector] = str(data_dir_16k / frame_file)
+            
+            # Add deglitched frame paths
+            data_dict_deglitch = generate_data_dict(detectors, event_name, data_dir_deglitch, trigger_time)
+            if data_dict_deglitch:
+                data_dict_mixed.update(data_dict_deglitch)
+            
+            if data_dict_mixed:
+                data_dict_str = format_data_dict_for_config(data_dict_mixed)
+                config_lines.append(f"data-dict = {data_dict_str}")
+                logger.info(f"  data-dict (mixed): {data_dict_str}")
+            else:
+                logger.warning(f"  Could not generate data-dict for mixed event {event_name}")
         elif is_deglitched_event(event_name):
-            # Use /home/cng path for data directory
+            # Only deglitched data needed
             data_dir = Path('/home/cng/projects/jim-catalogue/data')
             data_dict = generate_data_dict(detectors, event_name, data_dir, trigger_time)
             if data_dict:
                 data_dict_str = format_data_dict_for_config(data_dict)
                 config_lines.append(f"data-dict = {data_dict_str}")
-                logger.info(f"  data-dict: {data_dict_str}")
+                logger.info(f"  data-dict (deglitched): {data_dict_str}")
             else:
                 logger.warning(f"  Could not generate data-dict for deglitched event {event_name}")
         
