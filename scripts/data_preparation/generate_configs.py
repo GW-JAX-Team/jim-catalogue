@@ -874,6 +874,9 @@ def generate_config_from_h5(
             'GW190924_021846': ['H1', 'V1'],  # L1 uses deglitched
         }
         
+        # Events requiring enforce-signal-duration=False
+        EVENTS_NO_DURATION_CHECK = ['GW230729_082317', 'GW230806_204041']
+        
         if event_name in EVENTS_16KHZ_ALL:
             # All detectors use 16kHz
             channel_dict = {det: 'GWOSC-16KHZ_R1_STRAIN' for det in detectors}
@@ -946,6 +949,11 @@ def generate_config_from_h5(
         config_lines.append(f"label = {event_name}")
         config_lines.append(f"outdir = {outdir_path}/")
         config_lines.append(f"overwrite-outdir = True")
+        
+        # Disable signal duration check for events
+        if event_name in EVENTS_NO_DURATION_CHECK:
+            config_lines.append(f"enforce-signal-duration = False")
+        
         config_lines.append(f"detectors = {get_param('detectors')}")
         config_lines.append(f"reference-frame = {reference_frame}")
         config_lines.append(f"duration = {get_param('duration')}")
@@ -1015,8 +1023,8 @@ def generate_config_from_h5(
         # Format: {event_name: gps_start_time}
         GPS_16KHZ_FRAMES = {
             'GW190725_174728': 1248112051,
-            'GW191105_143521': 1256999724,  # H1, L1
-            'GW190924_021846': 1253326729,  # H1, V1
+            'GW191105_143521': 1256997692,  # H1, L1 (4096s duration)
+            'GW190924_021846': 1253324697,  # H1, V1 (4096s duration)
         }
         
         # Generate data-dict for events requiring local frame files
@@ -1038,11 +1046,14 @@ def generate_config_from_h5(
             gps_start = GPS_16KHZ_FRAMES[event_name]
             dets_16khz = EVENTS_16KHZ_MIXED[event_name]
             
+            # Determine frame duration (32s for GW190725, 4096s for others)
+            frame_duration = 32 if event_name == 'GW190725_174728' else 4096
+            
             data_dict_mixed = {}
             # Add 16kHz frame paths
             for detector in dets_16khz:
                 if detector in detectors:
-                    frame_file = f"{detector[0]}-{detector}_GWOSC_16KHZ_R1-{gps_start}-32.gwf"
+                    frame_file = f"{detector[0]}-{detector}_GWOSC_16KHZ_R1-{gps_start}-{frame_duration}.gwf"
                     data_dict_mixed[detector] = str(data_dir_16k / frame_file)
             
             # Add deglitched frame paths

@@ -200,10 +200,10 @@ declare -a GWOSC_16KHZ_FILES=(
     "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/H-H1_GWOSC_16KHZ_R1-1248112051-32.gwf"
     "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/L-L1_GWOSC_16KHZ_R1-1248112051-32.gwf"
     "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190725_174728/v1/V-V1_GWOSC_16KHZ_R1-1248112051-32.gwf"
-    "https://gwosc.org/eventapi/html/GWTC-3-confident/GW191105_143521/v1/H-H1_GWOSC_16KHZ_R1-1256999724-32.gwf"
-    "https://gwosc.org/eventapi/html/GWTC-3-confident/GW191105_143521/v1/L-L1_GWOSC_16KHZ_R1-1256999724-32.gwf"
-    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190924_021846/v2/H-H1_GWOSC_16KHZ_R1-1253326729-32.gwf"
-    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190924_021846/v2/V-V1_GWOSC_16KHZ_R1-1253326729-32.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-3-confident/GW191105_143521/v1/H-H1_GWOSC_16KHZ_R1-1256997692-4096.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-3-confident/GW191105_143521/v1/L-L1_GWOSC_16KHZ_R1-1256997692-4096.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190924_021846/v2/H-H1_GWOSC_16KHZ_R1-1253324697-4096.gwf"
+    "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190924_021846/v2/V-V1_GWOSC_16KHZ_R1-1253324697-4096.gwf"
 )
 
 # Function to download 16kHz GWOSC frame files

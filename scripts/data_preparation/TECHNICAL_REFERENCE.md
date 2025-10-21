@@ -127,6 +127,7 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `label` | HARDCODE | Event name |
 | `outdir` | HARDCODE | `./outdir/{EVENT}/` |
 | `overwrite-outdir` | HARDCODE | `True` |
+| `enforce-signal-duration` | HARDCODE (conditional) | `False` for 2 events (GW230729_082317, GW230806_204041) |
 | `request-cpus` | HARDCODE | `24` |
 | `scheduler` | HARDCODE | `slurm` |
 | `scheduler-args` | HARDCODE | `ntasks=1 mem=40G time=48:00:00 partition=genoa mail-type=FAIL mail-user=c.k.ng@uu.nl` |
@@ -296,16 +297,6 @@ This results in:
 **GWTC-4 (O4a):**
 - H1/L1: `GDS-CALIB_STRAIN_CLEAN_AR`, `GDS-CALIB_STRAIN_CLEAN`
 
-### Deglitched Channel Types
-
-**O3 Events (GWTC-2.1, GWTC-3):**
-- `T1700406_v4` suffix - LIGO BayesWave glitch model
-- `P1800169_v4` suffix - LIGO BayesWave glitch model
-
-**O4 Events (GWTC-4):**
-- `BAYESWAVE_S00` suffix - BayesWave glitch subtraction
-- `AR_BAYESWAVE_S00` suffix - Autoregressive BayesWave glitch subtraction
-
 ### Deglitched Events by Catalog
 
 **GWTC-2.1 (O3a) - 5 events:**
@@ -358,9 +349,10 @@ Three events require 16kHz GWOSC data due to sampling frequency configuration:
 - **H1, L1:** Use 16kHz GWOSC (`GWOSC-16KHZ_R1_STRAIN`)
 - **V1:** Uses deglitched (`V1:Hrec_hoft_16384Hz_T1700406_v4`)
 - **Data files:**
-  - 16kHz: `H-H1_GWOSC_16KHZ_R1-1256999724-32.gwf`, `L-L1_GWOSC_16KHZ_R1-1256999724-32.gwf`
+  - 16kHz: `H-H1_GWOSC_16KHZ_R1-1256997692-4096.gwf`, `L-L1_GWOSC_16KHZ_R1-1256997692-4096.gwf`
   - Deglitched: `V-V1Online_T1700406_v4-1256998000-2000.gwf` (non-standard naming, 2000s duration)
 - **Trigger time:** 1257000929.647217
+- **Frame duration:** 4096s for 16kHz files, 2000s for deglitched V1
 - **Note:** V1 uses deglitched with unusual file naming and shorter duration
 
 #### 3. GW190924_021846 (GWTC-2.1) - Mixed 16kHz + Deglitched
@@ -368,40 +360,13 @@ Three events require 16kHz GWOSC data due to sampling frequency configuration:
 - **H1, V1:** Use 16kHz GWOSC (`GWOSC-16KHZ_R1_STRAIN`)
 - **L1:** Uses deglitched (`L1:DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01_T1700406_v4`)
 - **Data files:**
-  - 16kHz: `H-H1_GWOSC_16KHZ_R1-1253326729-32.gwf`, `V-V1_GWOSC_16KHZ_R1-1253326729-32.gwf`
+  - 16kHz: `H-H1_GWOSC_16KHZ_R1-1253324697-4096.gwf`, `V-V1_GWOSC_16KHZ_R1-1253324697-4096.gwf`
   - Deglitched: `L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1253322752-4096.gwf`
 - **Trigger time:** 1253326744.830689
+- **Frame duration:** 4096s for all files
 - **Note:** L1 deglitched data has 4096 Hz sampling, so H1/V1 need 16kHz to avoid resampling issues
 
 **Implementation:** Mixed events use `EVENTS_16KHZ_MIXED` dict in `generate_configs.py` to specify which detectors need 16kHz vs deglitched data.
-
-### Frame File GPS Time Overrides
-
-Most deglitched frame files follow the standard GPS calculation: `gps_start = (int(trigger_time) // 4096) * 4096`. However, **4 events** require hardcoded GPS times in `FRAME_GPS_OVERRIDES` (in `deglitched_channel_mapping.py`) because their actual frame files don't follow this pattern:
-
-#### GW191109_010717 - Different Segments per Detector
-
-- **H1:** GPS start 1258864640 (different segment than formula would predict)
-- **L1:** GPS start 1257295872 (matches formula)
-- **Reason:** H1 and L1 deglitched files cover different 4096s time segments
-- **Frame files:**
-  - `H-H1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1258864640-4096.gwf`
-  - `L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1257295872-4096.gwf`
-
-#### GW200129_065458 - Non-Standard P1800169_v4 GPS Time
-
-- **L1:** GPS start 1264314068 (formula gives 1264312320)
-- **Reason:** P1800169_v4 glitch model file has custom GPS start time
-- **Frame file:** `L-L1_HOFT_CLEAN_SUB60HZ_C01_P1800169_v4-1264314068-4096.gwf`
-
-#### GW191105_143521 - Non-Standard V1 Naming and Duration
-
-- **V1:** GPS start 1256998000, duration 2000s (not standard 4096s)
-- **Reason:** V1 uses `V1Online_T1700406_v4` naming (not `HOFT_CLEAN_SUB60HZ`)
-- **Frame file:** `V-V1Online_T1700406_v4-1256998000-2000.gwf`
-- **Note:** Also a mixed 16kHz event (H1/L1 use 16kHz)
-
-**Implementation:** The `FRAME_GPS_OVERRIDES` dict maps `(event_name, detector, glitch_model)` tuples to `(gps_start, duration)` for these special cases.
 
 ---
 
