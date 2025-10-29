@@ -15,7 +15,7 @@ This document records the technical specifications and principles for generating
 
 ## Event Selection
 
-### Total Events: 151 BBH Events
+### Total Events: 150 BBH Events
 
 The event list (`event_list.txt`) includes all binary black hole (BBH) events from the following LVK population studies:
 
@@ -53,15 +53,16 @@ The event list (`event_list.txt`) includes all binary black hole (BBH) events fr
 }
 ```
 
-### Excluded Events (3 total)
+### Excluded Events (4 total)
 
-From the original 154 BBH events, three were excluded:
+From the original 154 BBH events, four were excluded:
 
 1. **GW190814_211039**: Uncertain classification - either NSBH or BBH (mentioned in Abbott et al. 2023 as ambiguous)
 2. **GW170729_185629**: Missing Virgo PSD - analyzed with H1+L1+V1 but only H1/L1 PSDs available
 3. **GW170809_082821**: Missing Virgo PSD - analyzed with H1+L1+V1 but only H1/L1 PSDs available
+4. **GW190720_000836**: V1 data contains NaN values - not publicly available for part of the timespan
 
-**Final count: 151 events** with complete data for analysis.
+**Final count: 150 events** with complete data for analysis.
 
 ---
 
@@ -248,12 +249,11 @@ This results in:
 
 **Note:** Parameter names are automatically normalized (e.g., `trigger_time` → `trigger-time`), so no manual mapping needed.
 
-### LALInference Format (6 events)
+### LALInference Format (5 events)
 
 **Events:**
 - GW170608_020116
 - GW190707_093326
-- GW190720_000836
 - GW190725_174728
 - GW190728_064510
 - GW190924_021846
@@ -279,7 +279,7 @@ This results in:
 
 ### Overview
 
-**22 out of 154 events** require special data handling:
+**24 out of 150 events** require special data handling:
 - **21 events** require deglitched/glitch-subtracted strain data
 - **3 events** require 16kHz GWOSC data for high sampling rate analysis (1 all-detector, 2 mixed with deglitched)
 

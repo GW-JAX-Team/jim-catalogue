@@ -193,7 +193,7 @@ declare -a GWTC4_FRAMES=(
     "H-H1_HOFT_C00_BAYESWAVE_S00-1387335680-4096.gwf"      # GW231223_032836
 )
 
-# 16kHz GWOSC data for special events requiring high sampling rate
+# 16kHz GWOSC data for events requiring higher sampling rate
 # GW190725_174728: Requires 16kHz data (8192 Hz sampling frequency)
 # GW191105_143521: Requires 16kHz data for H1, L1 (V1 uses deglitched)
 # GW190924_021846: Requires 16kHz data for H1, V1 (L1 uses deglitched)
