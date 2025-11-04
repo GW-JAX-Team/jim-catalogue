@@ -126,7 +126,7 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | Parameter | Treatment | Notes |
 |-----------|-----------|-------|
 | `label` | HARDCODE | Event name |
-| `outdir` | HARDCODE | `./outdir/{EVENT}/` |
+| `outdir` | HARDCODE | `./outdir/IMRPhenomPv2/bilby/{EVENT}/` |
 | `overwrite-outdir` | HARDCODE | `True` |
 | `enforce-signal-duration` | HARDCODE (conditional) | `False` for 2 events (GW230729_082317, GW230806_204041) |
 | `request-cpus` | HARDCODE | `24` |

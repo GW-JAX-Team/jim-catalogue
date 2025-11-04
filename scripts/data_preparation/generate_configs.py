@@ -944,7 +944,7 @@ def generate_config_from_h5(
         config_lines = []
         
         # Calculate absolute outdir path using /home/cng
-        outdir_path = Path('/home/cng/projects/jim-catalogue/outdir') / event_name
+        outdir_path = Path('/home/cng/projects/jim-catalogue/outdir/IMRPhenomPv2/bilby') / event_name
         
         config_lines.append(f"label = {event_name}")
         config_lines.append(f"outdir = {outdir_path}/")
