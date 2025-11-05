@@ -14,7 +14,7 @@ Deglitched data variants detected:
 Standard (non-deglitched) channels by catalog:
 - GWTC-1 (O1/O2): DCS-CALIB_STRAIN_C02, DCH-CLEAN_STRAIN_C02
 - GWTC-2.1/GWTC-3 (O3a/O3b): DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01
-- GWTC-4 (O4a): GDS-CALIB_STRAIN_CLEAN, GDS-CALIB_STRAIN_CLEAN_AR
+- GWTC-4.0 (O4a): GDS-CALIB_STRAIN_CLEAN, GDS-CALIB_STRAIN_CLEAN_AR
 
 Usage:
     # Check all events from event_list.txt
@@ -59,7 +59,7 @@ RESULT_BASE_DIR = Path("/home/tng/projects/jim-catalogue/LVK_PE_results")
 CATALOGUE_PREFIXES = {
     'GWTC-2.1': ['GW15', 'GW16', 'GW17', 'GW18', 'GW190'],  # O1, O2, O3a
     'GWTC-3': ['GW191', 'GW200'],  # O3b
-    'GWTC-4': ['GW23', 'GW24'],    # O4a
+    'GWTC-4.0': ['GW23', 'GW24'],    # O4a
 }
 
 
@@ -111,7 +111,7 @@ _add_to_standard('V1',
     'V1:Hrec_hoft_V1O3ARepro1A_16384Hz', 'V1O3ARepro1A', 'Hrec_hoft_V1O3ARepro1A_16384Hz'
 )
 
-# GWTC-4 (O4a) standard channels
+# GWTC-4.0 (O4a) standard channels
 _add_to_standard('H1',
     'H1:GDS-CALIB_STRAIN_CLEAN_AR', 'H1_HOFT_C00_AR', 'GDS-CALIB_STRAIN_CLEAN_AR',
     'H1:GDS-CALIB_STRAIN_CLEAN', 'GDS-CALIB_STRAIN_CLEAN'
@@ -163,7 +163,7 @@ def find_result_file(event_name):
     patterns = [
         RESULT_BASE_DIR / "GWTC-2.1" / f"IGWN-GWTC2p1-v2-{event_name}_PEDataRelease_mixed_nocosmo.h5",
         RESULT_BASE_DIR / "GWTC-3" / f"IGWN-GWTC3p0-v2-{event_name}_PEDataRelease_mixed_nocosmo.h5",
-        RESULT_BASE_DIR / "GWTC-4" / f"IGWN-GWTC4p0-1a206db3d_721-{event_name}-combined_PEDataRelease.hdf5",
+        RESULT_BASE_DIR / "GWTC-4.0" / f"IGWN-GWTC4p0-1a206db3d_721-{event_name}-combined_PEDataRelease.hdf5",
     ]
     
     for pattern in patterns:
@@ -473,7 +473,7 @@ Examples:
     
     parser.add_argument(
         '--catalogue',
-        choices=['GWTC-2.1', 'GWTC-3', 'GWTC-4'],
+        choices=['GWTC-2.1', 'GWTC-3', 'GWTC-4.0'],
         help='Check only events from specific catalogue'
     )
     

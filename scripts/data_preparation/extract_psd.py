@@ -3,7 +3,7 @@
 Extract PSDs from LVK PE result h5 files and save as txt files.
 
 This script extracts Power Spectral Density (PSD) data from LVK result files
-across GWTC-2.1, GWTC-3, and GWTC-4 catalogs. PSDs are saved as two-column
+across GWTC-2.1, GWTC-3, and GWTC-4.0 catalogs. PSDs are saved as two-column
 text files (frequency, psd_value) compatible with bilby's psd-dict format.
 
 Output structure:
@@ -45,7 +45,7 @@ def find_h5_files(lvk_dir: Path, catalog: Optional[str] = None) -> List[Path]:
     
     Args:
         lvk_dir: Path to LVK_PE_results directory
-        catalog: Optional catalog filter ('GWTC-2.1', 'GWTC-3', 'GWTC-4')
+        catalog: Optional catalog filter ('GWTC-2.1', 'GWTC-3', 'GWTC-4.0')
     
     Returns:
         List of h5 file paths
@@ -59,7 +59,7 @@ def find_h5_files(lvk_dir: Path, catalog: Optional[str] = None) -> List[Path]:
         search_dirs = [
             lvk_dir / 'GWTC-2.1',
             lvk_dir / 'GWTC-3',
-            lvk_dir / 'GWTC-4',
+            lvk_dir / 'GWTC-4.0',
         ]
     
     for search_dir in search_dirs:
@@ -290,7 +290,7 @@ Examples:
     
     parser.add_argument(
         '--catalog',
-        choices=['GWTC-2.1', 'GWTC-3', 'GWTC-4'],
+        choices=['GWTC-2.1', 'GWTC-3', 'GWTC-4.0'],
         help='Process only specific catalog'
     )
     

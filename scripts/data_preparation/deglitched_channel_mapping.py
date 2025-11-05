@@ -9,7 +9,7 @@ Total: 21 BBH events requiring deglitched data
 Data sources:
 - GWTC-2.1: Zenodo 6477076 (T1700406_v4, P1800169_v4 glitch models)
 - GWTC-3: Zenodo 5546680 (T1700406_v4, P1800169_v4 glitch models)  
-- GWTC-4: Zenodo 16857060 (BAYESWAVE_S00, AR_BAYESWAVE_S00)
+- GWTC-4.0: Zenodo 16857060 (BAYESWAVE_S00, AR_BAYESWAVE_S00)
 """
 
 from typing import Dict, Optional, List
@@ -52,7 +52,7 @@ DEGLITCHED_CHANNELS = {
         'L1': 'L1:DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01_P1800169_v4'
     },
     
-    # GWTC-4 events - BAYESWAVE_S00 and AR_BAYESWAVE_S00
+    # GWTC-4.0 events - BAYESWAVE_S00 and AR_BAYESWAVE_S00
     'GW230606_004305': {
         'H1': 'H1:GDS-CALIB_STRAIN_CLEAN_BAYESWAVE_S00'
     },
@@ -131,14 +131,14 @@ def get_catalog_from_event(event_name: str) -> Optional[str]:
         event_name: Event name (e.g., 'GW190413_134308')
     
     Returns:
-        Catalog name ('GWTC-2.1', 'GWTC-3', or 'GWTC-4')
+        Catalog name ('GWTC-2.1', 'GWTC-3', or 'GWTC-4.0')
     """
     if event_name.startswith(('GW15', 'GW16', 'GW17', 'GW18', 'GW190')):
         return 'GWTC-2.1'
     elif event_name.startswith(('GW191', 'GW200')):
         return 'GWTC-3'
     elif event_name.startswith(('GW23', 'GW24')):
-        return 'GWTC-4'
+        return 'GWTC-4.0'
     return None
 
 
@@ -244,7 +244,7 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
         - duration: Typically 4096 seconds for deglitched data (2000s for some V1 files)
         
         GWTC-2.1/3 Example: L-L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4-1239198144-4096.gwf
-        GWTC-4 Example: H-H1_HOFT_C00_BAYESWAVE_S00-1370046464-4096.gwf
+        GWTC-4.0 Example: H-H1_HOFT_C00_BAYESWAVE_S00-1370046464-4096.gwf
     """
     deglitched = get_deglitched_channels(event_name)
     if not deglitched:
@@ -298,7 +298,7 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
             
             # Extract the description part from channel name
             # GWTC-2.1/3: "L1:DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01_T1700406_v4" -> "L1_HOFT_CLEAN_SUB60HZ_C01_T1700406_v4"
-            # GWTC-4: "H1:GDS-CALIB_STRAIN_CLEAN_BAYESWAVE_S00" -> "H1_HOFT_C00_BAYESWAVE_S00"
+            # GWTC-4.0: "H1:GDS-CALIB_STRAIN_CLEAN_BAYESWAVE_S00" -> "H1_HOFT_C00_BAYESWAVE_S00"
             # V1 special case: "V1:Hrec_hoft_16384Hz_T1700406_v4" -> "V1Online_T1700406_v4"
             
             if 'T1700406_v4' in channel or 'P1800169_v4' in channel:
@@ -311,7 +311,7 @@ def generate_data_dict(detectors: List[str], event_name: str, data_dir: Path, gp
                 else:  # P1800169_v4
                     desc = f"{detector}_HOFT_CLEAN_SUB60HZ_C01_P1800169_v4"
             elif 'BAYESWAVE_S00' in channel:
-                # GWTC-4 format
+                # GWTC-4.0 format
                 if 'AR_BAYESWAVE' in channel:
                     desc = f"{detector}_HOFT_C00_AR_BAYESWAVE_S00"
                 else:

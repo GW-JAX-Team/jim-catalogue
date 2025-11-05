@@ -69,7 +69,7 @@ def find_h5_files(lvk_dir: Path, catalog: Optional[str] = None) -> List[Path]:
     
     Args:
         lvk_dir: Path to LVK_PE_results directory
-        catalog: Optional catalog filter ('GWTC-2.1', 'GWTC-3', 'GWTC-4')
+        catalog: Optional catalog filter ('GWTC-2.1', 'GWTC-3', 'GWTC-4.0')
     
     Returns:
         List of h5 file paths
@@ -83,7 +83,7 @@ def find_h5_files(lvk_dir: Path, catalog: Optional[str] = None) -> List[Path]:
         search_dirs = [
             lvk_dir / 'GWTC-2.1',
             lvk_dir / 'GWTC-3',
-            lvk_dir / 'GWTC-4',
+            lvk_dir / 'GWTC-4.0',
         ]
     
     for search_dir in search_dirs:
@@ -1221,7 +1221,7 @@ Slurm Configuration:
     
     parser.add_argument(
         '--catalog',
-        choices=['GWTC-2.1', 'GWTC-3', 'GWTC-4'],
+        choices=['GWTC-2.1', 'GWTC-3', 'GWTC-4.0'],
         help='Process only specific catalog'
     )
     

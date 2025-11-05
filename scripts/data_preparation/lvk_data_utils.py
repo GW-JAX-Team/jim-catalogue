@@ -1,7 +1,7 @@
 """
 Utility functions for reading and extracting data from LVK PE result files.
 
-This module provides functions to work with h5 files from GWTC-2.1, GWTC-3, and GWTC-4 catalogs.
+This module provides functions to work with h5 files from GWTC-2.1, GWTC-3, and GWTC-4.0 catalogs.
 """
 
 import re
@@ -33,7 +33,7 @@ def get_event_name_from_filename(filename: Union[str, Path]) -> Optional[str]:
     filename = Path(filename).name
     
     # Pattern for GWTC-2.1 and GWTC-3: GW[YY][MM][DD]_[hh][mm][ss]
-    # Pattern for GWTC-4: Same format
+    # Pattern for GWTC-4.0: Same format
     pattern = r'(GW\d{6}_\d{6})'
     match = re.search(pattern, filename)
     
@@ -44,7 +44,7 @@ def get_event_name_from_filename(filename: Union[str, Path]) -> Optional[str]:
 
 def get_catalog_from_path(filepath: Union[str, Path]) -> Optional[str]:
     """
-    Determine catalog (GWTC-2.1, GWTC-3, or GWTC-4) from file path.
+    Determine catalog (GWTC-2.1, GWTC-3, or GWTC-4.0) from file path.
     
     Parameters
     ----------
@@ -54,7 +54,7 @@ def get_catalog_from_path(filepath: Union[str, Path]) -> Optional[str]:
     Returns
     -------
     str or None
-        Catalog name ('GWTC-2.1', 'GWTC-3', or 'GWTC-4') if determined, None otherwise
+        Catalog name ('GWTC-2.1', 'GWTC-3', or 'GWTC-4.0') if determined, None otherwise
     """
     filepath = Path(filepath)
     
@@ -64,8 +64,8 @@ def get_catalog_from_path(filepath: Union[str, Path]) -> Optional[str]:
             return 'GWTC-2.1'
         elif 'GWTC-3' in part or 'GWTC3p0' in part:
             return 'GWTC-3'
-        elif 'GWTC-4' in part or 'GWTC4p0' in part:
-            return 'GWTC-4'
+        elif 'GWTC-4.0' in part or 'GWTC4p0' in part:
+            return 'GWTC-4.0'
     
     # Check filename
     filename = filepath.name
@@ -74,7 +74,7 @@ def get_catalog_from_path(filepath: Union[str, Path]) -> Optional[str]:
     elif 'GWTC3p0' in filename:
         return 'GWTC-3'
     elif 'GWTC4p0' in filename:
-        return 'GWTC-4'
+        return 'GWTC-4.0'
     
     return None
 

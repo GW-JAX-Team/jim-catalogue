@@ -4,7 +4,7 @@ Automated pipeline for preparing LVK gravitational wave event data for analysis 
 
 ## Overview
 
-This directory contains scripts to download, process, and configure 150 BBH events from GWTC-2.1, GWTC-3, and GWTC-4 catalogs for parameter estimation with `bilby`.
+This directory contains scripts to download, process, and configure 150 BBH events from GWTC-2.1, GWTC-3, and GWTC-4.0 catalogs for parameter estimation with `bilby`.
 
 ## Quick Start
 
@@ -101,7 +101,7 @@ Identifies which events require deglitched frame files.
 python identify_deglitched_events.py
 
 # Check specific catalog
-python identify_deglitched_events.py --catalogue GWTC-4
+python identify_deglitched_events.py --catalogue GWTC-4.0
 
 # Quiet mode
 python identify_deglitched_events.py --quiet
@@ -141,7 +141,7 @@ List of 150 BBH events across all three catalogs (one per line).
 **Breakdown:**
 - GWTC-2.1 (O3a): 5 events with T1700406_v4 glitch subtraction
 - GWTC-3 (O3b): 4 events with T1700406_v4/P1800169_v4
-- GWTC-4 (O4a): 12 events with BAYESWAVE_S00/AR_BAYESWAVE_S00
+- GWTC-4.0 (O4a): 12 events with BAYESWAVE_S00/AR_BAYESWAVE_S00
 
 ## Technical Reference
 

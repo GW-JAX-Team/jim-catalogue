@@ -3,16 +3,16 @@
 # Download LVK data from Zenodo
 # 
 # Downloads:
-# 1. PE result files -> ../../LVK_PE_results/{GWTC-2.1,GWTC-3,GWTC-4}/
+# 1. PE result files -> ../../LVK_PE_results/{GWTC-2.1,GWTC-3,GWTC-4.0}/
 #    - Only events in event_list.txt (151 BBH events)
 #    - GWTC-2.1/3: *_PEDataRelease_mixed_nocosmo.h5
-#    - GWTC-4: *-combined_PEDataRelease.hdf5
+#    - GWTC-4.0: *-combined_PEDataRelease.hdf5
 #
-# 2. Deglitched .gwf frame files -> ../../data/deglitched_frames/{GWTC-2.1,GWTC-3,GWTC-4}/
+# 2. Deglitched .gwf frame files -> ../../data/deglitched_frames/{GWTC-2.1,GWTC-3,GWTC-4.0}/
 #    - 21 specific .gwf files for 21 BBH deglitched events
 #    - GWTC-2.1: 5 frames (Zenodo 6477076, T1700406_v4 glitch model)
 #    - GWTC-3: 4 frames (Zenodo 5546680, T1700406_v4/P1800169_v4 glitch models)
-#    - GWTC-4: 12 frames (Zenodo 16857060, BAYESWAVE_S00/AR_BAYESWAVE_S00)
+#    - GWTC-4.0: 12 frames (Zenodo 16857060, BAYESWAVE_S00/AR_BAYESWAVE_S00)
 #    - Excludes 6 non-BBH events (2 BNS in GWTC-2.1, 4 BNS/NSBH in GWTC-3)
 #
 # Optimized download: Only downloads needed files (not entire Zenodo datasets)
@@ -45,14 +45,14 @@ echo "Found ${#EVENTS[@]} events in event_list.txt"
 declare -A pe_datasets=(
     ["GWTC-2.1"]="10.5281/zenodo.6513631"
     ["GWTC-3"]="10.5281/zenodo.8177023"
-    ["GWTC-4"]="10.5281/zenodo.17014085"
+    ["GWTC-4.0"]="10.5281/zenodo.17014085"
 )
 
 # Array of Zenodo DOIs for deglitched frame files
 declare -A deglitch_datasets=(
     ["GWTC-2.1"]="10.5281/zenodo.6477076"
     ["GWTC-3"]="10.5281/zenodo.5546680"
-    ["GWTC-4"]="10.5281/zenodo.16857060"
+    ["GWTC-4.0"]="10.5281/zenodo.16857060"
 )
 
 # Function to check if event is in event list
@@ -121,7 +121,7 @@ download_pe_results() {
                 else
                     filename="IGWN-GWTC3p0-v2-${event}_PEDataRelease_mixed_nocosmo.h5"
                 fi
-            elif [ "$label" == "GWTC-4" ]; then
+            elif [ "$label" == "GWTC-4.0" ]; then
                 # Pattern: IGWN-GWTC4p0-*-{event}-combined_PEDataRelease.hdf5
                 filename="IGWN-GWTC4p0-1a206db3d_721-${event}-combined_PEDataRelease.hdf5"
             else
@@ -177,7 +177,7 @@ declare -a GWTC3_FRAMES=(
     "L-L1_HOFT_CLEAN_SUB60HZ_C01_P1800169_v4-1264314068-4096.gwf"  # GW200129_065458 (L1, linear subtraction)
 )
 
-# GWTC-4: 12 frames for 12 O3b BBH events (from Zenodo documentation table)
+# GWTC-4.0: 12 frames for 12 O3b BBH events (from Zenodo documentation table)
 declare -a GWTC4_FRAMES=(
     "H-H1_HOFT_C00_BAYESWAVE_S00-1370046464-4096.gwf"      # GW230606_004305
     "H-H1_HOFT_C00_BAYESWAVE_S00-1372766208-4096.gwf"      # GW230707_124047
@@ -263,7 +263,7 @@ download_deglitched_frames() {
     echo "Downloading specific frames for 22 BBH events (22 total files)"
     echo "  GWTC-2.1:  5 frames (5 events)"
     echo "  GWTC-3:    5 frames (4 events)"
-    echo "  GWTC-4:   12 frames (12 events)"
+    echo "  GWTC-4.0:   12 frames (12 events)"
     echo ""
     echo "Excluding 6 non-BBH events: 2 BNS (GWTC-2.1), 4 BNS/NSBH (GWTC-3)"
     echo ""

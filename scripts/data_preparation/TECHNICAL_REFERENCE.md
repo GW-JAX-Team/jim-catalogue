@@ -9,7 +9,6 @@ This document records the technical specifications and principles for generating
 3. [File Format Support](#file-format-support)
 4. [Data Specifications](#data-specifications)
 5. [Prior Specifications](#prior-specifications)
-6. [Channel Naming Conventions](#channel-naming-conventions)
 
 ---
 
@@ -19,39 +18,11 @@ This document records the technical specifications and principles for generating
 
 The event list (`event_list.txt`) includes all binary black hole (BBH) events from the following LVK population studies:
 
-**GWTC-3 (through O3):**
-```bibtex
-@article{KAGRA:2021duu,
-    author = "Abbott, R. and others",
-    collaboration = "KAGRA, VIRGO, LIGO Scientific",
-    title = "{Population of Merging Compact Binaries Inferred Using Gravitational Waves through GWTC-3}",
-    eprint = "2111.03634",
-    archivePrefix = "arXiv",
-    primaryClass = "astro-ph.HE",
-    reportNumber = "LIGO-P2100239",
-    doi = "10.1103/PhysRevX.13.011048",
-    journal = "Phys. Rev. X",
-    volume = "13",
-    number = "1",
-    pages = "011048",
-    year = "2023"
-}
-```
+**GWTC-3 (through O3):**  
+Abbott, R., et al. (KAGRA, VIRGO, LIGO Scientific Collaboration). "Population of Merging Compact Binaries Inferred Using Gravitational Waves through GWTC-3." *Physical Review X* 13, no. 1 (2023): 011048. [arXiv:2111.03634](https://arxiv.org/abs/2111.03634), [doi:10.1103/PhysRevX.13.011048](https://doi.org/10.1103/PhysRevX.13.011048)
 
-**GWTC-4 (O4a):**
-```bibtex
-@article{LIGOScientific:2025pvj,
-    author = "Abac, A. G. and others",
-    collaboration = "LIGO Scientific, VIRGO, KAGRA",
-    title = "{GWTC-4.0: Population Properties of Merging Compact Binaries}",
-    eprint = "2508.18083",
-    archivePrefix = "arXiv",
-    primaryClass = "astro-ph.HE",
-    reportNumber = "LIGO-P2400004",
-    month = "8",
-    year = "2025"
-}
-```
+**GWTC-4.0 (O4a):**  
+Abac, A. G., et al. (LIGO Scientific, VIRGO, KAGRA Collaboration). "GWTC-4.0: Population Properties of Merging Compact Binaries." *arXiv preprint* arXiv:2508.18083 (August 2025). LIGO-P2400004. [arXiv:2508.18083](https://arxiv.org/abs/2508.18083)
 
 ### Excluded Events (4 total)
 
@@ -222,7 +193,7 @@ This results in:
 
 **Applied universally via `lvk_data_utils.read_h5_config()`:**
 - All parameter names automatically normalized: underscore → dash (e.g., `trigger_time` → `trigger-time`)
-- Handles inconsistencies across LVK data releases (GWTC-2.1, GWTC-3, GWTC-4)
+- Handles inconsistencies across LVK data releases (GWTC-2.1, GWTC-3, GWTC-4.0)
 - Eliminates need for event-specific parameter name mapping
 
 **Examples:**
@@ -294,7 +265,7 @@ This results in:
 - H1/L1: `DCS-CALIB_STRAIN_CLEAN_SUB60HZ_C01`
 - V1: `Hrec_hoft_16384Hz`, `Hrec_hoft_V1O3ARepro1A_16384Hz`
 
-**GWTC-4 (O4a):**
+**GWTC-4.0 (O4a):**
 - H1/L1: `GDS-CALIB_STRAIN_CLEAN_AR`, `GDS-CALIB_STRAIN_CLEAN`
 
 ### Deglitched Events by Catalog
@@ -312,7 +283,7 @@ This results in:
 - GW191127_050227 (H1: T1700406_v4)
 - GW200129_065458 (L1: P1800169_v4)
 
-**GWTC-4 (O4a) - 12 events:**
+**GWTC-4.0 (O4a) - 12 events:**
 - GW230606_004305 (H1: BAYESWAVE_S00)
 - GW230707_124047 (H1: BAYESWAVE_S00)
 - GW230708_053705 (H1: BAYESWAVE_S00)
@@ -471,11 +442,3 @@ Used for multi-detector events analyzed in detector coordinates:
 17. Sky position angle 2:
     - `dec` (declination) if `reference-frame = sky`
     - `azimuth` if detector frame
-
----
-
----
-
-*Last updated: October 21, 2025*
-
-````

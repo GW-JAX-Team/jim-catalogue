@@ -15,7 +15,7 @@ This directory contains the `launch_bilby_runs.sh` script for batch submission o
 # Run a specific event and submit to SLURM
 ./launch_bilby_runs.sh --event GW150914_095045 --submit
 
-# Run all events (156 events from event_list.txt)
+# Run all events (150 events from event_list.txt)
 ./launch_bilby_runs.sh
 
 # Run all events and submit to SLURM
@@ -39,7 +39,7 @@ Options:
 ```
 
 **Features:**
-- Reads event list from `../../data_preparation/event_list.txt` (156 events)
+- Reads event list from `../../data_preparation/event_list.txt` (150 events)
 - Automatically changes to project root for correct path resolution
 - Activates bilby virtual environment (`/home/cng/.venv/bilby`)
 - Supports running a specific event for testing or re-running individual analyses
