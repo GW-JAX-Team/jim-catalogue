@@ -26,10 +26,13 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_global_steps = 1000
     n_training_loops = 20
     n_production_loops = 10
-    
-    # Jim configuration
     n_epochs = 20
-    mala_step_size = 3e-3
+    mala_step_size = 3e-3  # Will be multiplied by identity matrix and scaled based on mala_step_size_scale
+    mala_step_size_scale = {
+        'd_L': 1e2,
+        't_c': 1e-2,
+        't_det': 1e-2,
+    }
     rq_spline_hidden_units = [128, 128]
     rq_spline_n_bins = 10
     rq_spline_n_layers = 8
@@ -54,12 +57,23 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     prior = config['prior']
     sample_transforms = config['sample_transforms']
     likelihood_transforms = config['likelihood_transforms']
-    
-    print("Configuring FlowMC...")
-    
+
+    # Adjust mala step size
+    mala_step_size_matrix = jnp.eye(prior.n_dims)
+
     parameter_names = prior.parameter_names
-    for sample_transform in sample_transforms:
-        sample_transform.propagate_name(parameter_names)
+    for transform in sample_transforms:
+        parameter_names = transform.propagate_name(parameter_names)
+
+    for k, v in mala_step_size_scale.items():
+        try:
+            index = parameter_names.index(k)
+            mala_step_size_matrix = mala_step_size_matrix.at[index, index].set(v)
+        except ValueError:
+            print(f"Skipping MALA step size scaling for parameter '{k}': not found in parameter names.")
+            pass  # Parameter not in the list
+
+    mala_step_size *= mala_step_size_matrix
     
     print(f"Chains: {n_chains}, Local steps: {n_local_steps}")
     print(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
@@ -127,6 +141,8 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     df = pd.DataFrame(samples)
     csv_output_file = os.path.join(output_dir, "samples.csv")
     df.to_csv(csv_output_file, index=False)
+
+    parameter_names = jim.parameter_names
     
     # Save metadata to JSON file
     metadata = {
@@ -141,7 +157,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_production_loops': n_production_loops,
         # Jim configuration
         'n_epochs': n_epochs,
-        'mala_step_size': mala_step_size,
+        'mala_step_size': mala_step_size.diagonal().tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
         'rq_spline_hidden_units': rq_spline_hidden_units,
         'rq_spline_n_bins': rq_spline_n_bins,
         'rq_spline_n_layers': rq_spline_n_layers,
@@ -157,7 +173,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_samples_raw': n_samples,
         'n_samples_downsampled': downsample_size,
         'downsample_seed': downsample_seed,
-        'effective_sample_size': {key: float(az.ess(np.array(chains[:, :, i]))) for i, key in enumerate(jim.parameter_names)},
+        'effective_sample_size': {key: float(az.ess(np.array(chains[:, :, i]))) for i, key in enumerate(parameter_names)},
         'n_likelihood_evaluations': n_chains * (n_local_steps + n_global_steps) * (n_training_loops + n_production_loops)
     }
     
