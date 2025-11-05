@@ -204,22 +204,23 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             plt.plot(step_intervals, rhat_evolution[key], marker='o', label=key)
         plt.axhline(y=1.0, color='k', linestyle='--', alpha=0.3)
         plt.xlabel("Iteration")
-        plt.ylabel("R-hat")
-        plt.title("R-hat Convergence")
-        plt.grid(True, alpha=0.3)
-        rhat_plot_path = os.path.join(output_dir, "rhat.jpg")
+        plt.ylabel(r"$\hat{R}$")
+        plt.title(r"Convergence")
+        plt.tight_layout()
+        rhat_plot_path = os.path.join(output_dir, "convergence.jpg")
         plt.savefig(rhat_plot_path)
         plt.close()
-        print(f"Saved R-hat plot to: {rhat_plot_path}")
+        print(f"Saved convergence plot to: {rhat_plot_path}")
         
         # Plot loss history
         loss_data = jim.sampler.resources["loss_buffer"].data
         plt.figure(figsize=(10, 8))
-        plt.title("NF loss")
+        plt.title("NF Training Loss")
         plt.plot(loss_data)
-        plt.xlabel("iteration")
+        plt.xlabel("Iteration")
         plt.xlim(0, None)
-        plt.ylabel("loss")
+        plt.ylabel("Loss")
+        plt.tight_layout()
         loss_plot_path = os.path.join(output_dir, "loss.jpg")
         plt.savefig(loss_plot_path)
         plt.close()
@@ -228,21 +229,34 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         # Plot acceptance rates
         local_acc = jim.sampler.resources["local_accs_production"].data
         global_acc = jim.sampler.resources["global_accs_production"].data
+        local_acc_mean = np.mean(local_acc, axis=0)
+        global_acc_mean = np.mean(global_acc, axis=0)
 
-        plt.figure(figsize=(10, 8))
-        fig, axs = plt.subplots(2, 1, figsize=(10, 8), sharex=True)
-        fig.suptitle("Acceptance Rates", fontsize=16)
-
-        axs[0].plot(np.mean(local_acc, axis=0))
-        axs[0].set_title("Local acceptance rate", fontsize=12)
-        axs[0].set_ylabel("Acceptance rate")
-
-        axs[1].plot(np.mean(global_acc, axis=0))
-        axs[1].set_title("Global acceptance rate", fontsize=12)
-        axs[1].set_xlabel("Iteration")
-        axs[1].set_ylabel("Acceptance rate")
-
-        plt.tight_layout(rect=(0, 0, 1, 0.96))  # Adjust layout to fit the suptitle
+        fig, ax1 = plt.subplots(figsize=(10, 6))
+        iterations = np.arange(len(local_acc_mean))
+        
+        # Plot local acceptance on left y-axis
+        local_mask = np.isfinite(local_acc_mean)
+        line1 = ax1.plot(iterations[local_mask], local_acc_mean[local_mask], 
+                 color='#0057e7', label='Local')
+        ax1.set_xlabel("Iteration")
+        ax1.set_ylabel("Accepted Fraction (Local)")
+        ax1.tick_params(axis='y', labelcolor='#0057e7')
+        
+        # Create second y-axis for global acceptance
+        ax2 = ax1.twinx()
+        global_mask = np.isfinite(global_acc_mean)
+        line2 = ax2.plot(iterations[global_mask], global_acc_mean[global_mask], 
+                 color='#008744', label='Global')
+        ax2.set_ylabel("Accepted Fraction (Global)")
+        ax2.tick_params(axis='y', labelcolor='#008744')
+        
+        plt.title("Acceptance")
+        
+        # Create combined legend
+        ax1.legend(handles=[line1, line2], labels=['Local', 'Global'], loc='upper right')
+        
+        plt.tight_layout()
         acc_plot_path = os.path.join(output_dir, "acceptance.jpg")
         plt.savefig(acc_plot_path)
         plt.close()
