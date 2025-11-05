@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""
+Configuration loader for jim-catalogue.
+"""
+import os
+import pickle
+import jax
+import jax.numpy as jnp
+
+jax.config.update("jax_enable_x64", True)
+
+from jimgw.core.single_event.detector import get_detector_preset
+from jimgw.core.single_event.likelihood import BaseTransientLikelihoodFD
+from jimgw.core.single_event.waveform import RippleIMRPhenomPv2
+from jimgw.core.single_event.data import Data, PowerSpectrum
+from jimgw.core.prior import (
+    CombinePrior,
+    UniformPrior,
+    CosinePrior,
+    SinePrior,
+    PowerLawPrior,
+    RayleighPrior,
+    SimpleConstrainedPrior,
+)
+from jimgw.core.transforms import (
+    BoundToBound,
+    PeriodicTransform,
+    CosineTransform,
+    PowerLawTransform,
+    reverse_bijective_transform,
+)
+from jimgw.core.single_event.transforms import (
+    MassRatioToSymmetricMassRatioTransform,
+    SkyFrameToDetectorFrameSkyPositionTransform,
+    SpinAnglesToCartesianSpinTransform,
+)
+
+# =============================================================================
+# Path configurations
+# =============================================================================
+
+DEFAULT_OUTPUT_DIR = "/home/tng/projects/jim-catalogue/outdir"
+DEFAULT_WAVEFORM = "IMRPhenomPv2"
+
+# Unit cube bounds for nested sampling
+UNIT_CUBE_MIN, UNIT_CUBE_MAX = 0.0, 1.0
+
+# =============================================================================
+# Setup functions
+# =============================================================================
+
+def setup_waveform(data_dump, waveform_name, f_ref):
+    """Create waveform model."""
+    if waveform_name == "IMRPhenomPv2":
+        return RippleIMRPhenomPv2(f_ref=f_ref)
+    else:
+        raise ValueError(f"Unsupported waveform model: {waveform_name}")
+
+
+def setup_detectors(data_dump):
+    """Setup detector objects with strain and PSD data from bilby dump."""
+    jim_ifos = [get_detector_preset()[ifo.name] for ifo in data_dump.interferometers]
+    
+    print(f"Setting up detectors: {[ifo.name for ifo in jim_ifos]}")
+    
+    for ifo_jim, ifo_bilby in zip(jim_ifos, data_dump.interferometers):
+        # Setup PSD from bilby data
+        ifo_name = ifo_jim.name
+
+        # Trigger the freq_domain_strain calculation which computes window factors
+        _ = ifo_bilby.frequency_domain_strain
+
+        print(f"Using PSD from bilby data dump for {ifo_name}")
+
+        jim_psd = PowerSpectrum(
+            values=ifo_bilby.power_spectral_density_array,
+            frequencies=ifo_bilby.frequency_array,
+            name=ifo_name + "_psd",
+        )
+        ifo_jim.set_psd(jim_psd)
+        
+        # Setup strain data from bilby data
+        print(f"Using strain data from bilby data dump for {ifo_name}")
+        
+        jim_data = Data.from_fd(
+            fd=ifo_bilby.frequency_domain_strain,
+            frequencies=ifo_bilby.frequency_array,
+            epoch=ifo_bilby.start_time,
+            name=ifo_name + "_fd_data",
+        )
+        ifo_jim.set_data(jim_data)
+    
+    return jim_ifos
+
+
+def setup_prior(data_dump, sampler_type):
+    """Create prior distribution from bilby priors_dict."""
+    priors = data_dump.priors_dict
+    trigger_time = data_dump.trigger_time
+    
+    # Extract prior bounds
+    M_c_min = float(priors["chirp_mass"].minimum)
+    M_c_max = float(priors["chirp_mass"].maximum)
+    q_min = float(priors["mass_ratio"].minimum)
+    q_max = float(priors["mass_ratio"].maximum)
+    d_L_min = float(priors["luminosity_distance"].minimum)
+    d_L_max = float(priors["luminosity_distance"].maximum)
+    a_1_max = float(priors["a_1"].maximum)
+    a_2_max = float(priors["a_2"].maximum)
+    t_c_min = float(priors["geocent_time"].minimum - trigger_time)
+    t_c_max = float(priors["geocent_time"].maximum - trigger_time)
+    
+    prior_list = []
+    
+    # Mass parameters
+    Mc_prior = SimpleConstrainedPrior([UniformPrior(M_c_min, M_c_max, parameter_names=["M_c"])])
+    q_prior = SimpleConstrainedPrior([UniformPrior(q_min, q_max, parameter_names=["q"])])
+    prior_list.extend([Mc_prior, q_prior])
+    
+    # Spin parameters
+    a_1_prior = SimpleConstrainedPrior([UniformPrior(0.0, a_1_max, parameter_names=["a_1"])])
+    a_2_prior = SimpleConstrainedPrior([UniformPrior(0.0, a_2_max, parameter_names=["a_2"])])
+    tilt_1_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["tilt_1"])])
+    tilt_2_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["tilt_2"])])
+    phi_jl_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_jl"])])
+    phi_12_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_12"])])
+    theta_jn_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["theta_jn"])])
+    prior_list.extend([a_1_prior, a_2_prior, tilt_1_prior, tilt_2_prior, phi_jl_prior, phi_12_prior, theta_jn_prior])
+    
+    # Extrinsic parameters
+    dL_prior = SimpleConstrainedPrior([PowerLawPrior(
+        d_L_min, d_L_max, 2.0, parameter_names=["d_L"]
+    )])
+    t_c_prior = SimpleConstrainedPrior([UniformPrior(
+        t_c_min, t_c_max, parameter_names=["t_c"]
+    )])
+    phase_c_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phase_c"])])
+    psi_prior = SimpleConstrainedPrior([UniformPrior(0.0, jnp.pi, parameter_names=["psi"])])
+    ra_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["ra"])])
+    dec_prior = SimpleConstrainedPrior([CosinePrior(parameter_names=["dec"])])
+    prior_list.extend([dL_prior, t_c_prior, phase_c_prior, psi_prior, ra_prior, dec_prior])
+
+    if sampler_type == "flowmc":
+        periodic_priors = [
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_1"])]),
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_2"])]),
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_3"])]),
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_4"])]),
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_5"])]),
+        ]
+        prior_list.extend(periodic_priors)
+
+    return CombinePrior(prior_list)
+
+
+def setup_sample_transforms(data_dump, sampler_type, ifos):
+    """Create transforms from prior to sampling space."""
+    priors = data_dump.priors_dict
+    trigger_time = data_dump.trigger_time
+    
+    # Extract prior bounds
+    M_c_min = float(priors["chirp_mass"].minimum)
+    M_c_max = float(priors["chirp_mass"].maximum)
+    q_min = float(priors["mass_ratio"].minimum)
+    q_max = float(priors["mass_ratio"].maximum)
+    d_L_min = float(priors["luminosity_distance"].minimum)
+    d_L_max = float(priors["luminosity_distance"].maximum)
+    a_1_max = float(priors["a_1"].maximum)
+    a_2_max = float(priors["a_2"].maximum)
+    t_c_min = float(priors["geocent_time"].minimum - trigger_time)
+    t_c_max = float(priors["geocent_time"].maximum - trigger_time)
+    
+    if sampler_type == "blackjax-ns-aw":
+        # For nested sampling, we need to transform to unit cube
+        sample_transforms = [
+            BoundToBound(
+                name_mapping=(["M_c"], ["M_c_unit_cube"]),
+                original_lower_bound=M_c_min, original_upper_bound=M_c_max,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            BoundToBound(
+                name_mapping=(["q"], ["q_unit_cube"]),
+                original_lower_bound=q_min, original_upper_bound=q_max,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            BoundToBound(
+                name_mapping=(["a_1"], ["a_1_unit_cube"]),
+                original_lower_bound=0.0, original_upper_bound=a_1_max,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            BoundToBound(
+                name_mapping=(["a_2"], ["a_2_unit_cube"]),
+                original_lower_bound=0.0, original_upper_bound=a_2_max,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            CosineTransform(
+                name_mapping=(["tilt_1"], ["cos_tilt_1"]),
+            ),
+            BoundToBound(
+                name_mapping=(["cos_tilt_1"], ["cos_tilt_1_unit_cube"]),
+                original_lower_bound=-1.0, original_upper_bound=1.0,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            CosineTransform(
+                name_mapping=(["tilt_2"], ["cos_tilt_2"]),
+            ),
+            BoundToBound(
+                name_mapping=(["cos_tilt_2"], ["cos_tilt_2_unit_cube"]),
+                original_lower_bound=-1.0, original_upper_bound=1.0,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            BoundToBound(
+                name_mapping=(["phi_jl"], ["phi_jl_unit_cube"]),
+                original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            BoundToBound(
+                name_mapping=(["phi_12"], ["phi_12_unit_cube"]),
+                original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            CosineTransform(
+                name_mapping=(["theta_jn"], ["cos_theta_jn"]),
+            ),
+            BoundToBound(
+                name_mapping=(["cos_theta_jn"], ["cos_theta_jn_unit_cube"]),
+                original_lower_bound=-1.0, original_upper_bound=1.0,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            reverse_bijective_transform(
+                PowerLawTransform(
+                    name_mapping=(["d_L_unit_cube"], ["d_L"]),
+                    xmin=d_L_min,
+                    xmax=d_L_max,
+                    alpha=2.0
+                )
+            ),
+            BoundToBound(
+                name_mapping=(["t_c"], ["t_c_unit_cube"]),
+                original_lower_bound=t_c_min, original_upper_bound=t_c_max,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            BoundToBound(
+                name_mapping=(["phase_c"], ["phase_c_unit_cube"]),
+                original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            BoundToBound(
+                name_mapping=(["psi"], ["psi_unit_cube"]),
+                original_lower_bound=0.0, original_upper_bound=jnp.pi,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            SkyFrameToDetectorFrameSkyPositionTransform(
+                gps_time=trigger_time,
+                ifos=ifos
+            ),
+            BoundToBound(
+                name_mapping=(["azimuth"], ["azimuth_unit_cube"]),
+                original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+            CosineTransform(
+                name_mapping=(["zenith"], ["cos_zenith"]),
+            ),
+            BoundToBound(
+                name_mapping=(["cos_zenith"], ["cos_zenith_unit_cube"]),
+                original_lower_bound=-1.0, original_upper_bound=1.0,
+                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+            ),
+        ]
+        
+    elif sampler_type == "flowmc" or sampler_type == "smc":
+        # For FlowMC/SMC, we stay in prior space but add periodic transforms
+        sample_transforms = [
+            SkyFrameToDetectorFrameSkyPositionTransform(gps_time=trigger_time, ifos=ifos),
+            PeriodicTransform(name_mapping=(["periodic_1", "phi_jl"], ["phi_jl_x", "phi_jl_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            PeriodicTransform(name_mapping=(["periodic_2", "phi_12"], ["phi_12_x", "phi_12_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            PeriodicTransform(name_mapping=(["periodic_3", "phase_c"], ["phase_c_x", "phase_c_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            PeriodicTransform(name_mapping=(["periodic_4", "psi"], ["psi_x", "psi_y"]), xmin=0.0, xmax=jnp.pi),
+            PeriodicTransform(name_mapping=(["periodic_5", "azimuth"], ["azimuth_x", "azimuth_y"]), xmin=0.0, xmax=2 * jnp.pi),
+        ]
+    else:
+        raise ValueError(f"Unknown sampler_type: {sampler_type}")
+    
+    return sample_transforms
+
+
+def setup_likelihood_transforms(f_ref):
+    """Create transforms from sampling to likelihood space."""
+    return [
+        SpinAnglesToCartesianSpinTransform(freq_ref=f_ref),
+        MassRatioToSymmetricMassRatioTransform,
+    ]
+
+
+def setup_likelihood(data_dump, ifos, waveform):
+    """Create likelihood function."""
+    trigger_time = data_dump.trigger_time
+    f_min = min([ifo.minimum_frequency for ifo in data_dump.interferometers])
+    f_max = max([ifo.maximum_frequency for ifo in data_dump.interferometers])
+    
+    return BaseTransientLikelihoodFD(
+        ifos,
+        waveform=waveform,
+        trigger_time=trigger_time,
+        f_min=f_min,
+        f_max=f_max,
+    )
+
+
+# =============================================================================
+# Utility functions for sampling
+# =============================================================================
+
+def create_logprior_fn(prior, sample_transforms):
+    """Create log prior function in sampling space."""
+    def logprior_fn(u_pytree):
+        transform_jacobian = 0.0
+        for transform in reversed(sample_transforms):
+            u_pytree, jacobian = transform.inverse(u_pytree)
+            transform_jacobian += jacobian
+        return prior.log_prob(u_pytree) + transform_jacobian
+    return logprior_fn
+
+
+def create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms):
+    """Create log likelihood function in sampling space."""
+    def transform_sampling_to_likelihood(parameters):
+        for transform in reversed(sample_transforms):
+            parameters = transform.backward(parameters)
+        for transform in likelihood_transforms:
+            parameters = transform.forward(parameters)
+        return parameters
+    
+    def loglikelihood_fn(u_pytree):
+        x_pytree = transform_sampling_to_likelihood(u_pytree)
+        return likelihood.evaluate(x_pytree, data={})
+    
+    return loglikelihood_fn
+
+
+def create_periodic_mask(prior, sample_transforms):
+    """Create mask for periodic parameters in unit cube."""
+    sampling_param_names = prior.parameter_names
+    for transform in sample_transforms:
+        sampling_param_names = transform.propagate_name(sampling_param_names)
+    
+    periodic_mask = {key: False for key in sampling_param_names}
+    for key in ['s1_phi_unit_cube',
+                's2_phi_unit_cube',
+                'phase_c_unit_cube',
+                'psi_unit_cube',
+                'ra_unit_cube',
+                'azimuth_unit_cube',
+                'phi_jl_unit_cube',
+                'phi_12_unit_cube'
+                ]:
+        if key in periodic_mask:
+            periodic_mask[key] = True
+    
+    return periodic_mask
+
+
+def create_unit_cube_stepper(periodic_mask):
+    """Create stepper function that handles periodic parameters in unit cube."""
+    def unit_cube_stepper(position, direction, step_size):
+        proposed = jax.tree.map(lambda pos, d: pos + step_size * d, position, direction)
+        return jax.tree.map(
+            lambda prop, mask: jnp.where(mask, jnp.mod(prop, 1.0), prop),
+            proposed, periodic_mask
+        )
+    return unit_cube_stepper
+
+
+# =============================================================================
+# Complete setup function
+# =============================================================================
+
+def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw", 
+                                   outdir=None, waveform=None):
+    """
+    Load event configuration from bilby data dump and setup components.
+    
+    Parameters
+    ----------
+    event_name : str
+        Event name (e.g., 'GW150914_095045')
+    sampler_type : str
+        Sampler type: "blackjax-ns-aw" or "flowmc"
+    outdir : str, optional
+        Base output directory
+    waveform : str, optional
+        Waveform model (default: IMRPhenomPv2)
+    
+    Returns
+    -------
+    dict
+        Configuration dictionary with waveform, ifos, prior, likelihood, transforms, and functions
+    """
+    print(f"Loading event configuration for {event_name}...")
+    
+    # Load bilby data dump
+    if outdir is None:
+        outdir = DEFAULT_OUTPUT_DIR
+    if waveform is None:
+        waveform = DEFAULT_WAVEFORM
+    
+    # Find data dump file
+    event_dir = os.path.join(outdir, waveform, "bilby", event_name, "data")
+    if not os.path.exists(event_dir):
+        raise FileNotFoundError(f"Event data directory not found: {event_dir}")
+    
+    import glob
+    pattern = os.path.join(event_dir, f"{event_name}_data0_*_generation_data_dump.pickle")
+    matches = glob.glob(pattern)
+    
+    if not matches:
+        raise FileNotFoundError(f"Data dump file not found in {event_dir}")
+    if len(matches) > 1:
+        print(f"Warning: Found multiple data dumps for {event_name}, using first: {matches[0]}")
+    
+    filepath = matches[0]
+    print(f"Loading data dump from: {filepath}")
+    with open(filepath, 'rb') as f:
+        data_dump = pickle.load(f)
+    
+    print(f"Event: {event_name}")
+    
+    # Setup basic components
+    f_ref = float(data_dump.meta_data['command_line_args']['reference_frequency'])
+    waveform = setup_waveform(data_dump, waveform, f_ref)
+    ifos = setup_detectors(data_dump)
+    prior = setup_prior(data_dump, sampler_type=sampler_type)
+    likelihood = setup_likelihood(data_dump, ifos, waveform)
+    
+    # Update likelihood transforms with event-specific f_ref
+    likelihood_transforms = setup_likelihood_transforms(f_ref)
+    
+    # Setup sampling transforms based on sampler type
+    sample_transforms = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos)
+
+    # Create functions
+    config = {
+        'event_name': event_name,
+        'data_dump': data_dump,
+        'waveform': waveform,
+        'ifos': ifos,
+        'prior': prior,
+        'likelihood': likelihood,
+        'sample_transforms': sample_transforms,
+        'likelihood_transforms': likelihood_transforms,
+    }
+    
+    if sampler_type == "blackjax-ns-aw":
+        config['logprior_fn'] = create_logprior_fn(prior, sample_transforms)
+        config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms)
+        config['periodic_mask'] = create_periodic_mask(prior, sample_transforms)
+        config['unit_cube_stepper'] = create_unit_cube_stepper(config['periodic_mask'])
+    
+    return config

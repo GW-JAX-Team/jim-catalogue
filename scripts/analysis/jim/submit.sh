@@ -1,0 +1,116 @@
+#!/bin/bash
+
+# Submit jobs for jim-catalogue sampler
+# Creates individual job scripts from template and submits them to SLURM
+
+# Define usage
+usage() {
+    echo "Usage: $0 [-s sampler] [-r run_id] [-w waveform] [-t]"
+    echo "  -s sampler    Sampler to use: blackjax-ns-aw or flowmc (default: blackjax-ns-aw)"
+    echo "  -r run_id     Run identifier (default: production_YYYYMMDD)"
+    echo "  -w waveform   Waveform model (default: IMRPhenomPv2)"
+    echo "  -t            Test mode: only run GW150914_095045"
+    exit 1
+}
+
+# Default configuration
+SAMPLER="blackjax-ns-aw"
+RUN_ID="test"
+WAVEFORM="IMRPhenomPv2"
+TEST_MODE=0
+
+# Parse command line arguments
+while getopts "s:r:w:t" opt; do
+    case $opt in
+        s) SAMPLER=$OPTARG ;;
+        r) RUN_ID=$OPTARG ;;
+        w) WAVEFORM=$OPTARG ;;
+        t) TEST_MODE=1 ;;
+        ?) usage ;;
+    esac
+done
+
+# Validate sampler
+if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|flowmc)$ ]]; then
+    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw or flowmc."
+    usage
+fi
+
+# Directory setup
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+cd $SCRIPT_DIR
+
+# Create directories
+mkdir -p slurm_scripts
+
+# Template file
+TEMPLATE_FILE="template.sh"
+if [ ! -f "$TEMPLATE_FILE" ]; then
+    echo "Error: Template file $TEMPLATE_FILE not found!"
+    exit 1
+fi
+
+# Get event list
+if [ "$TEST_MODE" -eq 1 ]; then
+    echo "Test mode: running GW150914_095045 only"
+    EVENT_LIST="GW150914_095045"
+else
+    echo "Getting full event list..."
+    EVENT_LIST=$(python -c "from utils import get_event_list; events = get_event_list(); print(' '.join(events))")
+fi
+
+# Output directory structure (repo root)
+REPO_ROOT="$( cd "$SCRIPT_DIR/../../.." && pwd )"
+OUTDIR="$REPO_ROOT/outdir/$WAVEFORM/$SAMPLER"
+
+echo "=============================="
+echo "Jim Catalogue Job Submission"
+echo "=============================="
+echo "Sampler: $SAMPLER"
+echo "Run ID: $RUN_ID"
+echo "Waveform: $WAVEFORM"
+echo "Output dir: $OUTDIR"
+echo "Test mode: $TEST_MODE"
+echo "=============================="
+
+# Submit jobs for each event
+for EVENT in $EVENT_LIST; do
+    # Create event-specific output directory with new structure: sampler/run_id/event
+    EVENT_DIR="$OUTDIR/$RUN_ID/$EVENT"
+    
+    # Check if already completed
+    if [ -f "$EVENT_DIR/samples.csv" ] || [ -f "$EVENT_DIR/samples.npz" ]; then
+        echo "Skipping $EVENT: output already exists"
+        continue
+    fi
+    
+    # Create output directory
+    mkdir -p "$EVENT_DIR"
+    
+    # Job name
+    JOB_NAME="${EVENT}_${SAMPLER}"
+    
+    # Generate job script from template
+    JOB_SCRIPT="slurm_scripts/submit_${JOB_NAME}_${RUN_ID}.sh"
+    cp "$TEMPLATE_FILE" "$JOB_SCRIPT"
+    
+    # Replace placeholders in template
+    sed -i "s|{{{JOB_NAME}}}|$JOB_NAME|g" "$JOB_SCRIPT"
+    sed -i "s|{{{EVENT}}}|$EVENT|g" "$JOB_SCRIPT"
+    sed -i "s|{{{SAMPLER}}}|$SAMPLER|g" "$JOB_SCRIPT"
+    sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$JOB_SCRIPT"
+    sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$JOB_SCRIPT"
+    sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$JOB_SCRIPT"
+    
+    # Make executable
+    chmod +x "$JOB_SCRIPT"
+    
+    # Submit job
+    sbatch "$JOB_SCRIPT"
+    
+    echo "Submitted job for $EVENT"
+done
+
+echo "=============================="
+echo "All jobs submitted!"
+echo "=============================="
