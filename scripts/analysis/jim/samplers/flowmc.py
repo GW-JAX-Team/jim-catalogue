@@ -133,6 +133,11 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         replace=False,
     )
     samples = {key: samples[key][downsample_indices] for key in samples.keys()}
+
+    samples_logL = samples.copy()
+    for likelihood_transform in likelihood_transforms:
+        samples_logL = jax.vmap(likelihood_transform.forward)(samples_logL)
+    samples['logL'] = jax.vmap(likelihood.evaluate)(samples_logL, {})
     
     # Save samples to CSV file
     os.makedirs(output_dir, exist_ok=True)

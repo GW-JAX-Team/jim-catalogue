@@ -150,9 +150,9 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 ```
 
 **CSV Format:**
-- Columns: 15 parameters in prior space (names depend on reference frames)
-- Time parameter: t_c (geocent) or t_det (detector)
-- Sky parameters: (ra, dec) for sky frame or (azimuth, zenith) for detector frame
+- Columns: 15 parameters in prior space (names depend on reference frames) + log-likelihood
+  - Time parameter: t_c (geocent) or t_det (detector)
+  - Sky parameters: (ra, dec) for sky frame or (azimuth, zenith) for detector frame
 - Rows: Posterior samples
 - Load with: `pd.read_csv('samples.csv')`
 

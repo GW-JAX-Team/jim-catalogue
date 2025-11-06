@@ -55,6 +55,6 @@ python plot_jim.py blackjax-ns-aw
 
 ## Notes
 
-- Plots 15 physical parameters: M_c, q, a_1, a_2, tilt_1, tilt_2, phi_jl, phi_12, theta_jn, d_L, ra, dec, t_c, phase_c, psi
+- Plots 16 parameters: 15 physical parameters (M_c, q, a_1, a_2, tilt_1, tilt_2, phi_jl, phi_12, theta_jn, d_L, ra/azimuth, dec/zenith, t_c/t_det, phase_c, psi) + log-likelihood (logL)
 - Automatically skips events without matching data
 - Fixed settings: 5000 max samples, 150 DPI

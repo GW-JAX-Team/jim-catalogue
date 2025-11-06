@@ -53,6 +53,7 @@ LABELS = {
     'V1_time': r'$t_{V1}$ [s]',
     'phase': r'$\phi_c$ [rad]',
     'psi': r'$\psi$ [rad]',
+    'logL': r'$\log \mathcal{L}$',
 }
 
 # Consistent colors from seaborn colorblind palette
@@ -68,7 +69,7 @@ NAMES = {'flowmc': 'FlowMC', 'blackjax-ns-aw': 'Blackjax NS'}
 def load_jim(path):
     """Load Jim samples."""
     df = pd.read_csv(path)
-    cols = [c for c in df.columns if c not in ['logL', 'logL_birth', 'nlive']]
+    cols = [c for c in df.columns if c not in ['logL_birth', 'nlive']]
     return {col: df[col].values for col in cols}
 
 
@@ -76,6 +77,10 @@ def load_bilby(path):
     """Load Bilby result and adjust for reference frames."""
     res = CBCResult.from_hdf5(str(path))
     df = res.posterior.copy()
+    
+    # Rename log_likelihood to logL for consistency
+    if 'log_likelihood' in df.columns:
+        df['logL'] = df['log_likelihood']
     
     # Get reference frames from metadata
     time_reference = res.meta_data['command_line_args'].get('time_reference', 'geocent')
@@ -126,6 +131,9 @@ def get_param_mapping(time_reference, reference_frame):
         jim_to_bilby['azimuth'] = 'azimuth'
         jim_to_bilby['zenith'] = 'zenith'
     
+    # Add log-likelihood
+    jim_to_bilby['logL'] = 'logL'
+    
     return jim_to_bilby
 
 
@@ -133,7 +141,7 @@ def get_common_params(jim_samples, bilby_samples, jim_to_bilby):
     """Get common parameters in preferred order.
     
     Returns list of Bilby parameter names that exist in both Jim and Bilby samples,
-    in a consistent order: base params (12) + time (1) + sky (2) = 15 total.
+    in a consistent order: base params (12) + time (1) + sky (2) + logL (1) = 16 total.
     
     Args:
         jim_samples: dict of Jim parameter arrays
@@ -157,6 +165,9 @@ def get_common_params(jim_samples, bilby_samples, jim_to_bilby):
         ordered_jim.extend(['ra', 'dec'])
     elif 'azimuth' in jim_to_bilby:
         ordered_jim.extend(['azimuth', 'zenith'])
+    
+    # Add log-likelihood at the end
+    ordered_jim.append('logL')
     
     # Check which params are available and return corresponding Bilby names
     common_bilby = []
