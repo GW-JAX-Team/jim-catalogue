@@ -293,7 +293,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         ax_hist_h_global.tick_params(axis='y', labelcolor='#008744')
         ax_hist_h_global.set_ylim(-0.05, 1.05)
         
-        ax_hist_h_local.set_title("Distribution across Iterations", fontsize=12)
+        ax_hist_h_local.set_title("Acceptance Rate per Iteration", fontsize=12)
         
         # Combined legend
         lines1, labels1 = ax_hist_h_local.get_legend_handles_labels()
@@ -312,7 +312,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         
         ax_hist_v_local.set_xlabel("Local Acceptance Fraction", fontsize=11)
         ax_hist_v_local.set_ylabel("Density", fontsize=11)
-        ax_hist_v_local.set_title("Local: Distribution across Chains", fontsize=12)
+        ax_hist_v_local.set_title("Local: Acceptance Rate per Chain", fontsize=12)
         ax_hist_v_local.legend()
         ax_hist_v_local.grid(alpha=0.3)
         
@@ -328,7 +328,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         
         ax_hist_v_global.set_xlabel("Global Acceptance Fraction", fontsize=11)
         ax_hist_v_global.set_ylabel("Density", fontsize=11)
-        ax_hist_v_global.set_title("Global: Distribution across Chains", fontsize=12)
+        ax_hist_v_global.set_title("Global: Acceptance Rate per Chain", fontsize=12)
         ax_hist_v_global.legend()
         ax_hist_v_global.grid(alpha=0.3)
         
