@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""
+Plot Bilby posteriors against official LVK PE results.
+
+Output: plots/{waveform}/bilby/{event}.jpg
+"""
+
+import argparse
+from pathlib import Path
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+from matplotlib.patches import Patch
+import corner
+from seaborn import color_palette
+import h5py
+from bilby.gw.result import CBCResult
+
+# Fixed settings
+MAX_SAMPLES = 5000
+DPI = 150
+
+# 15 physical parameters in exact order
+PARAMS = ['chirp_mass', 'mass_ratio', 'a_1', 'a_2', 'tilt_1', 'tilt_2',
+          'phi_jl', 'phi_12', 'theta_jn', 'luminosity_distance',
+          'ra', 'dec', 'geocent_time', 'phase', 'psi']
+
+LABELS = {
+    'chirp_mass': r'$\mathcal{M}_c$ [M$_\odot$]',
+    'mass_ratio': r'$q$',
+    'a_1': r'$a_1$',
+    'a_2': r'$a_2$',
+    'tilt_1': r'$\theta_1$ [rad]',
+    'tilt_2': r'$\theta_2$ [rad]',
+    'phi_jl': r'$\phi_{JL}$ [rad]',
+    'phi_12': r'$\phi_{12}$ [rad]',
+    'theta_jn': r'$\theta_{JN}$ [rad]',
+    'luminosity_distance': r'$d_L$ [Mpc]',
+    'ra': r'$\alpha$ [rad]',
+    'dec': r'$\delta$ [rad]',
+    'geocent_time': r'$t_c$ [s]',
+    'phase': r'$\phi_c$ [rad]',
+    'psi': r'$\psi$ [rad]',
+}
+
+# Consistent colors from seaborn colorblind palette
+palette = color_palette("colorblind", n_colors=6)
+COLORS = {
+    'bilby': mcolors.to_hex(palette[1]),  # Orange (same as plot_jim.py)
+    'lvk': mcolors.to_hex(palette[4])     # Purple
+}
+
+
+def load_bilby(path):
+    """Load Bilby result."""
+    res = CBCResult.from_hdf5(str(path))
+    return {col: res.posterior[col].values for col in res.posterior.columns}
+
+
+def load_lvk(event_name, lvk_dir):
+    """Load LVK PE result."""
+    for catalog in ['GWTC-2.1', 'GWTC-3', 'GWTC-4.0']:
+        pattern = f"*{event_name}*_PEDataRelease_mixed_nocosmo.h5"
+        matches = list((lvk_dir / catalog).glob(pattern))
+        if matches:
+            with h5py.File(matches[0], 'r') as f:
+                # Use first key
+                keys = [k for k in f.keys() if 'posterior_samples' in f[k] and 'Mixed' not in k and 'mixed' not in k]
+                if keys:
+                    dataset = f[keys[0]]['posterior_samples']
+                    return {name: dataset[name][()] for name in dataset.dtype.names}
+    return None
+
+
+def get_common_params(samples1, samples2):
+    """Get common parameters in preferred order."""
+    common = set(samples1.keys()) & set(samples2.keys()) & set(PARAMS)
+    return [p for p in PARAMS if p in common]
+
+
+def prepare_data(samples, params):
+    """Prepare data array."""
+    data = np.column_stack([samples[p] for p in params])
+    if len(data) > MAX_SAMPLES:
+        idx = np.random.choice(len(data), MAX_SAMPLES, replace=False)
+        data = data[idx]
+    return data
+
+
+def plot(event, waveform, base_dir):
+    """Generate plot for one event."""
+    base = Path(base_dir)
+    
+    # Load Bilby
+    bilby_dir = base / "outdir" / waveform / "bilby" / event
+    result_file = list(bilby_dir.glob("result/*_result.hdf5"))
+    if not result_file:
+        print(f"✗ {event}: No Bilby result")
+        return False
+    
+    bilby_samples = load_bilby(result_file[0])
+    
+    # Load LVK
+    lvk_samples = load_lvk(event, base / "LVK_PE_results")
+    if not lvk_samples:
+        print(f"✗ {event}: No LVK result")
+        return False
+    
+    # Get common parameters
+    common = get_common_params(bilby_samples, lvk_samples)
+    if not common:
+        print(f"✗ {event}: No common parameters")
+        return False
+    
+    # Prepare data
+    bilby_data = prepare_data(bilby_samples, common)
+    lvk_data = prepare_data(lvk_samples, common)
+    
+    # Plot
+    labels = [LABELS[p] for p in common]
+    
+    fig = corner.corner(
+        bilby_data, labels=labels, color=COLORS['bilby'],
+        show_titles=True, quantiles=[0.16, 0.5, 0.84],
+        levels=(1 - np.exp(-0.5), 1 - np.exp(-2), 1 - np.exp(-4.5)),
+        plot_density=True, plot_datapoints=True, fill_contours=True,
+        hist_kwargs={'alpha': 0.8, 'density': True},
+        contour_kwargs={'alpha': 0.8}
+    )
+    
+    corner.corner(
+        lvk_data, fig=fig, color=COLORS['lvk'], alpha=0.6,
+        plot_density=False, plot_datapoints=False,
+        fill_contours=True, plot_contours=True,
+        levels=(1 - np.exp(-0.5), 1 - np.exp(-2), 1 - np.exp(-4.5)),
+        hist_kwargs={'alpha': 0.6, 'density': True, 'histtype': 'step'},
+        contour_kwargs={'alpha': 0.4}
+    )
+    
+    legend = [
+        Patch(facecolor=COLORS['bilby'], alpha=0.8, label='Bilby'),
+        Patch(facecolor=COLORS['lvk'], alpha=0.6, label='LVK')
+    ]
+    fig.legend(handles=legend, loc='upper right')
+    plt.suptitle(f'{event}: Bilby vs LVK', y=0.98)
+    
+    # Save
+    output = base / "plots" / waveform / "bilby" / f"{event}.jpg"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output, dpi=DPI, bbox_inches='tight')
+    plt.close(fig)
+    
+    print(f"✓ {output}")
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Plot Bilby vs LVK PE results")
+    parser.add_argument('-e', '--event', help='Specific event (default: all)')
+    parser.add_argument('--waveform', default='IMRPhenomPv2')
+    parser.add_argument('--base-dir', default='/home/tng/projects/jim-catalogue')
+    
+    args = parser.parse_args()
+    base = Path(args.base_dir)
+    
+    # Get events
+    if args.event:
+        events = [args.event]
+    else:
+        bilby_dir = base / "outdir" / args.waveform / "bilby"
+        events = [d.name for d in bilby_dir.iterdir() if d.is_dir()]
+    
+    # Process
+    success = 0
+    failed = 0
+    
+    for event in events:
+        try:
+            if plot(event, args.waveform, args.base_dir):
+                success += 1
+            else:
+                failed += 1
+        except Exception as e:
+            print(f"✗ {event}: {e}")
+            failed += 1
+    
+    print(f"\nSummary: {success} success, {failed} failed")
+
+
+if __name__ == "__main__":
+    main()

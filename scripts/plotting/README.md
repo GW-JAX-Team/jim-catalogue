@@ -1,0 +1,60 @@
+# Plotting Scripts
+
+Generate posterior comparison plots for jim-catalogue.
+
+## Scripts
+
+### `plot_bilby.py` - Bilby vs LVK PE
+
+Compare Bilby runs against official LVK parameter estimation results.
+Note that the waveform used in the two analyses are different, which means the results are not directly comparable.
+
+```bash
+# Plot all events
+python plot_bilby.py
+
+# Plot specific event
+python plot_bilby.py -e GW191129_134029
+```
+
+**Output:** `plots/IMRPhenomPv2/bilby/{event}.jpg`
+
+### `plot_jim.py` - Jim samplers vs Bilby
+
+Compare Jim samplers (FlowMC, Blackjax NS) against Bilby runs.
+
+```bash
+# Plot all events with most recent run
+python plot_jim.py flowmc
+
+# Plot specific event
+python plot_jim.py flowmc -e GW150914_095045
+
+# Use specific run ID
+python plot_jim.py flowmc -r test_2
+
+# Blackjax NS
+python plot_jim.py blackjax-ns-aw
+```
+
+**Output:** `plots/IMRPhenomPv2/{sampler}/{run_id}/{event}.jpg`
+
+## Arguments
+
+**plot_bilby.py:**
+- `-e, --event`: Specific event name (default: all available)
+- `--waveform`: Waveform approximant (default: `IMRPhenomPv2`)
+- `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
+
+**plot_jim.py:**
+- `sampler`: `flowmc` or `blackjax-ns-aw` (positional, required)
+- `-e, --event`: Specific event name (default: all available)
+- `-r, --run-id`: Run ID (default: most recent)
+- `--waveform`: Waveform approximant (default: `IMRPhenomPv2`)
+- `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
+
+## Notes
+
+- Plots 15 physical parameters: M_c, q, a_1, a_2, tilt_1, tilt_2, phi_jl, phi_12, theta_jn, d_L, ra, dec, t_c, phase_c, psi
+- Automatically skips events without matching data
+- Fixed settings: 5000 max samples, 150 DPI
