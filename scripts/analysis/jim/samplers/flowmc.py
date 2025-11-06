@@ -149,13 +149,16 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'event_name': event_name,
         'sampler': 'flowmc',
         'seed': seed,
+        # Jim configuration
+        'prior': prior.__repr__(),
+        'sample_transforms': [transform.__repr__() for transform in sample_transforms],
+        'likelihood_transforms': [transform.__repr__() for transform in likelihood_transforms],
         # Sampler configuration
         'n_chains': n_chains,
         'n_local_steps': n_local_steps,
         'n_global_steps': n_global_steps,
         'n_training_loops': n_training_loops,
         'n_production_loops': n_production_loops,
-        # Jim configuration
         'n_epochs': n_epochs,
         'mala_step_size': mala_step_size.diagonal().tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
         'rq_spline_hidden_units': rq_spline_hidden_units,

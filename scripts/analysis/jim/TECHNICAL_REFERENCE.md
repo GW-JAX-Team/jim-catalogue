@@ -37,6 +37,7 @@ Creates:
 - Frequencies: f_min, f_max, f_ref
 - Detectors: names, strain data, PSDs
 - Prior bounds: masses, spins, distance, time, sky location
+- Reference frames: `time_reference` (geocent or detector), `reference_frame` (sky or detector pair)
 
 ## Sampler Implementations
 
@@ -65,25 +66,80 @@ Creates:
 
 ## Parameter Spaces
 
-**Prior Space (15 params):**
-- Masses: M_c, q
-- Spins: a_1, a_2, tilt_1, tilt_2, phi_jl, phi_12
-- Extrinsic: theta_jn, d_L, t_c, phase_c, psi
-- Sky: ra, dec
+### Reference Frames
 
-**Unit Cube (Nested Sampling, 15 params):**
-- All parameters bounded [0, 1]
-- Periodic parameters wrapped
-- Sky coordinates (detector frame): azimuth, cos_zenith
+The configuration supports two reference frame modes, determined by bilby metadata:
 
-**FlowMC (20 params):**
-- Original 15 + 5 periodic helpers
-- Periodic transforms create (x, y) pairs
-- Sky coordinates (detector frame): azimuth, zenith
+**Time Reference:**
+- `geocent`: Geocentric arrival time (t_c) - time at Earth's center
+- `<detector>`: Detector arrival time (t_det) - time at specific detector (e.g., 'H1', 'L1')
 
-**Likelihood Space:**
-- q → eta (symmetric mass ratio)
-- Spin angles → Cartesian components
+**Sky Reference Frame:**
+- `sky`: Equatorial coordinates (ra, dec) - right ascension and declination
+- `<detectors>`: Detector frame (azimuth, zenith) - relative to detector pair (e.g., 'H1L1')
+  - First two characters specify detector ordering for frame definition
+  - IFOs are automatically reordered to match the reference frame
+
+### Prior Space (15 params)
+
+The prior space parameters depend on the reference frames:
+
+**Masses:**
+- M_c: Chirp mass
+- q: Mass ratio
+
+**Spins:**
+- a_1, a_2: Spin magnitudes
+- tilt_1, tilt_2: Tilt angles
+- phi_jl, phi_12: Azimuthal spin angles
+
+**Extrinsic:**
+- theta_jn: Inclination angle
+- d_L: Luminosity distance
+- phase_c: Coalescence phase
+- psi: Polarization angle
+
+**Time (depends on time_reference):**
+- t_c: Geocentric arrival time (if time_reference='geocent')
+- t_det: Detector arrival time (if time_reference='<detector>')
+
+**Sky (depends on reference_frame):**
+- ra, dec: Right ascension, declination (if reference_frame='sky')
+- azimuth, zenith: Detector frame angles (if reference_frame='<detectors>')
+
+### Sampling Space (Nested Sampling)
+
+**Unit Cube (15 params):**
+- All parameters bounded [0, 1] via BoundToBound transforms
+- Periodic wrapping in unit cube for: phi_jl, phi_12, phase_c, psi, ra/azimuth
+
+### Sampling Space (FlowMC/SMC)
+
+**Augmented Space (20 params):**
+- Original 15 prior parameters
+- 5 Rayleigh-distributed periodic helpers
+- PeriodicTransform creates (x, y) pairs for:
+  - periodic_1 + phi_jl → (phi_jl_x, phi_jl_y)
+  - periodic_2 + phi_12 → (phi_12_x, phi_12_y)
+  - periodic_3 + phase_c → (phase_c_x, phase_c_y)
+  - periodic_4 + psi → (psi_x, psi_y)
+  - periodic_5 + ra/azimuth → (ra_x, ra_y) or (azimuth_x, azimuth_y)
+
+### Likelihood Space
+
+**Transforms applied:**
+1. **Spin angles → Cartesian:** SpinAnglesToCartesianSpinTransform
+   - Converts (a_1, a_2, tilt_1, tilt_2, phi_jl, phi_12) to Cartesian spin components
+2. **Mass ratio → Symmetric mass ratio:** MassRatioToSymmetricMassRatioTransform
+   - Converts q → eta
+3. **Sky frame conversion (if reference_frame != 'sky'):**
+   - SkyFrameToDetectorFrameSkyPositionTransform (inverted)
+   - Converts (azimuth, zenith) → (ra, dec)
+   - Uses first two detectors from reference_frame specification
+4. **Time conversion (if time_reference != 'geocent'):**
+   - GeocentricArrivalTimeToDetectorArrivalTimeTransform (inverted)
+   - Converts t_det → t_c
+   - Uses detector specified by time_reference
 
 ## Output Format
 
@@ -94,7 +150,9 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 ```
 
 **CSV Format:**
-- Columns: 15 parameters in prior space
+- Columns: 15 parameters in prior space (names depend on reference frames)
+- Time parameter: t_c (geocent) or t_det (detector)
+- Sky parameters: (ra, dec) for sky frame or (azimuth, zenith) for detector frame
 - Rows: Posterior samples
 - Load with: `pd.read_csv('samples.csv')`
 

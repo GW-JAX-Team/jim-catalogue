@@ -20,16 +20,17 @@ from bilby.gw.result import CBCResult
 MAX_SAMPLES = 5000
 DPI = 150
 
-# 15 physical parameters - Jim names
-PARAMS_JIM = ['M_c', 'q', 'a_1', 'a_2', 'tilt_1', 'tilt_2', 'phi_jl', 'phi_12',
-              'theta_jn', 'd_L', 'ra', 'dec', 't_c', 'phase_c', 'psi']
+# Base physical parameters (12 params) - excludes time and sky which are reference-dependent
+# Jim names
+PARAMS_JIM_BASE = ['M_c', 'q', 'a_1', 'a_2', 'tilt_1', 'tilt_2', 'phi_jl', 'phi_12',
+                   'theta_jn', 'd_L', 'phase_c', 'psi']
 
 # Corresponding Bilby names
-PARAMS_BILBY = ['chirp_mass', 'mass_ratio', 'a_1', 'a_2', 'tilt_1', 'tilt_2',
-                'phi_jl', 'phi_12', 'theta_jn', 'luminosity_distance',
-                'ra', 'dec', 'geocent_time', 'phase', 'psi']
+PARAMS_BILBY_BASE = ['chirp_mass', 'mass_ratio', 'a_1', 'a_2', 'tilt_1', 'tilt_2',
+                     'phi_jl', 'phi_12', 'theta_jn', 'luminosity_distance', 'phase', 'psi']
 
-JIM_TO_BILBY = dict(zip(PARAMS_JIM, PARAMS_BILBY))
+# Base parameter mapping (time and sky params are added dynamically based on reference frames)
+JIM_TO_BILBY_BASE = dict(zip(PARAMS_JIM_BASE, PARAMS_BILBY_BASE))
 
 LABELS = {
     'chirp_mass': r'$\mathcal{M}_c$ [M$_\odot$]',
@@ -44,7 +45,12 @@ LABELS = {
     'luminosity_distance': r'$d_L$ [Mpc]',
     'ra': r'$\alpha$ [rad]',
     'dec': r'$\delta$ [rad]',
+    'azimuth': r'$\epsilon$ [rad]',
+    'zenith': r'$\kappa$ [rad]',
     'geocent_time': r'$t_c$ [s]',
+    'H1_time': r'$t_{H1}$ [s]',
+    'L1_time': r'$t_{L1}$ [s]',
+    'V1_time': r'$t_{V1}$ [s]',
     'phase': r'$\phi_c$ [rad]',
     'psi': r'$\psi$ [rad]',
 }
@@ -67,39 +73,122 @@ def load_jim(path):
 
 
 def load_bilby(path):
-    """Load Bilby result."""
+    """Load Bilby result and adjust for reference frames."""
     res = CBCResult.from_hdf5(str(path))
     df = res.posterior.copy()
     
-    # Adjust geocent_time by subtracting trigger time
-    if "geocent_time" in df.columns:
-        trigger_time = float(res.meta_data['command_line_args']['trigger_time'])
-        df["geocent_time"] -= trigger_time
+    # Get reference frames from metadata
+    time_reference = res.meta_data['command_line_args'].get('time_reference', 'geocent')
+    reference_frame = res.meta_data['command_line_args'].get('reference_frame', 'sky')
+    trigger_time = float(res.meta_data['command_line_args']['trigger_time'])
     
-    return {col: df[col].values for col in df.columns}
+    # Adjust time parameter by subtracting trigger time
+    if time_reference == 'geocent':
+        if "geocent_time" in df.columns:
+            df["geocent_time"] -= trigger_time
+    else:
+        # Detector time
+        time_col = f"{time_reference}_time"
+        if time_col in df.columns:
+            df[time_col] -= trigger_time
+    
+    return df, time_reference, reference_frame
 
 
-def get_common_params(jim_samples, bilby_samples):
-    """Get common parameters in preferred order."""
-    # Check which Jim params have corresponding Bilby params
+def get_param_mapping(time_reference, reference_frame):
+    """Get parameter mapping based on reference frames.
+    
+    Creates a mapping dict from Jim parameter names to Bilby parameter names.
+    Adds time parameter (t_c/t_det) and sky parameters (ra,dec/azimuth,zenith)
+    based on the reference frames used in the analysis.
+    
+    Args:
+        time_reference: 'geocent' or detector name (e.g., 'H1', 'L1')
+        reference_frame: 'sky' or detector pair (e.g., 'H1L1')
+        
+    Returns:
+        dict: Mapping from Jim parameter names to Bilby parameter names
+    """
+    # Start with base parameters
+    jim_to_bilby = JIM_TO_BILBY_BASE.copy()
+    
+    # Add time parameter
+    if time_reference == 'geocent':
+        jim_to_bilby['t_c'] = 'geocent_time'
+    else:
+        jim_to_bilby['t_det'] = f'{time_reference}_time'
+    
+    # Add sky parameters
+    if reference_frame == 'sky':
+        jim_to_bilby['ra'] = 'ra'
+        jim_to_bilby['dec'] = 'dec'
+    else:
+        jim_to_bilby['azimuth'] = 'azimuth'
+        jim_to_bilby['zenith'] = 'zenith'
+    
+    return jim_to_bilby
+
+
+def get_common_params(jim_samples, bilby_samples, jim_to_bilby):
+    """Get common parameters in preferred order.
+    
+    Returns list of Bilby parameter names that exist in both Jim and Bilby samples,
+    in a consistent order: base params (12) + time (1) + sky (2) = 15 total.
+    
+    Args:
+        jim_samples: dict of Jim parameter arrays
+        bilby_samples: dict of Bilby parameter arrays  
+        jim_to_bilby: dict mapping Jim names to Bilby names
+        
+    Returns:
+        list: Bilby parameter names that are common to both samples
+    """
+    # Build ordered list - start with base params, then add time and sky
+    ordered_jim = list(PARAMS_JIM_BASE)
+    
+    # Add time param (t_c or t_det)
+    if 't_c' in jim_to_bilby:
+        ordered_jim.append('t_c')
+    elif 't_det' in jim_to_bilby:
+        ordered_jim.append('t_det')
+    
+    # Add sky params (ra/dec or azimuth/zenith)
+    if 'ra' in jim_to_bilby:
+        ordered_jim.extend(['ra', 'dec'])
+    elif 'azimuth' in jim_to_bilby:
+        ordered_jim.extend(['azimuth', 'zenith'])
+    
+    # Check which params are available and return corresponding Bilby names
     common_bilby = []
-    for jim_p, bilby_p in zip(PARAMS_JIM, PARAMS_BILBY):
-        if jim_p in jim_samples and bilby_p in bilby_samples:
+    for jim_p in ordered_jim:
+        bilby_p = jim_to_bilby.get(jim_p)
+        if bilby_p and jim_p in jim_samples and bilby_p in bilby_samples:
             common_bilby.append(bilby_p)
+    
     return common_bilby
 
 
-def prepare_data(samples, params, is_jim=False):
-    """Prepare data array."""
+def prepare_data(samples, params, jim_to_bilby=None):
+    """Prepare data array.
+    
+    Args:
+        samples: dict of parameter arrays
+        params: list of Bilby parameter names to extract
+        jim_to_bilby: dict mapping Jim names to Bilby names (if samples are from Jim)
+    """
     data = []
-    if is_jim:
+    
+    if jim_to_bilby is not None:
         # Map from Bilby params to Jim params
+        bilby_to_jim = {v: k for k, v in jim_to_bilby.items()}
         for bilby_p in params:
-            for jim_p, b in JIM_TO_BILBY.items():
-                if b == bilby_p:
-                    data.append(samples[jim_p])
-                    break
+            jim_p = bilby_to_jim.get(bilby_p)
+            if jim_p and jim_p in samples:
+                data.append(samples[jim_p])
+            else:
+                raise ValueError(f"Parameter {bilby_p} (Jim: {jim_p}) not found in samples")
     else:
+        # Direct access for Bilby samples
         data = [samples[p] for p in params]
     
     arr = np.column_stack(data)
@@ -128,16 +217,20 @@ def plot(event, sampler, run_id, waveform, base_dir):
         print(f"✗ {event}: No Bilby result")
         return False
     
-    bilby_samples = load_bilby(result_file[0])
+    bilby_df, time_reference, reference_frame = load_bilby(result_file[0])
+    bilby_samples = {col: bilby_df[col].values for col in bilby_df.columns}
+    
+    # Get parameter mapping for this event's reference frames
+    jim_to_bilby = get_param_mapping(time_reference, reference_frame)
     
     # Get common parameters
-    common = get_common_params(jim_samples, bilby_samples)
+    common = get_common_params(jim_samples, bilby_samples, jim_to_bilby)
     if not common:
         print(f"✗ {event}: No common parameters")
         return False
     
     # Prepare data
-    jim_data = prepare_data(jim_samples, common, is_jim=True)
+    jim_data = prepare_data(jim_samples, common, jim_to_bilby=jim_to_bilby)
     bilby_data = prepare_data(bilby_samples, common)
     
     # Plot

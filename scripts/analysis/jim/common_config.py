@@ -25,12 +25,14 @@ from jimgw.core.prior import (
 from jimgw.core.transforms import (
     BoundToBound,
     PeriodicTransform,
+    SineTransform,
     CosineTransform,
     PowerLawTransform,
     reverse_bijective_transform,
 )
 from jimgw.core.single_event.transforms import (
     MassRatioToSymmetricMassRatioTransform,
+    GeocentricArrivalTimeToDetectorArrivalTimeTransform,
     SkyFrameToDetectorFrameSkyPositionTransform,
     SpinAnglesToCartesianSpinTransform,
 )
@@ -49,7 +51,7 @@ UNIT_CUBE_MIN, UNIT_CUBE_MAX = 0.0, 1.0
 # Setup functions
 # =============================================================================
 
-def setup_waveform(data_dump, waveform_name, f_ref):
+def setup_waveform(waveform_name, f_ref):
     """Create waveform model."""
     if waveform_name == "IMRPhenomPv2":
         return RippleIMRPhenomPv2(f_ref=f_ref)
@@ -131,14 +133,22 @@ def setup_prior(data_dump, sampler_type):
     dL_prior = SimpleConstrainedPrior([PowerLawPrior(
         d_L_min, d_L_max, 2.0, parameter_names=["d_L"]
     )])
-    t_c_prior = SimpleConstrainedPrior([UniformPrior(
-        t_c_min, t_c_max, parameter_names=["t_c"]
+    t_prior = SimpleConstrainedPrior([UniformPrior(
+        t_c_min, t_c_max,  # approximately the same for t_det
+        parameter_names=["t_c" if data_dump.meta_data['command_line_args']['time_reference'] == 'geocent' else "t_det"]
     )])
     phase_c_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phase_c"])])
     psi_prior = SimpleConstrainedPrior([UniformPrior(0.0, jnp.pi, parameter_names=["psi"])])
-    ra_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["ra"])])
-    dec_prior = SimpleConstrainedPrior([CosinePrior(parameter_names=["dec"])])
-    prior_list.extend([dL_prior, t_c_prior, phase_c_prior, psi_prior, ra_prior, dec_prior])
+    prior_list.extend([dL_prior, t_prior, phase_c_prior, psi_prior])
+
+    if data_dump.meta_data['command_line_args']['reference_frame'] == 'sky':
+        ra_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["ra"])])
+        dec_prior = SimpleConstrainedPrior([CosinePrior(parameter_names=["dec"])])
+        prior_list.extend([ra_prior, dec_prior])
+    else:
+        azimuth_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["azimuth"])])
+        zenith_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["zenith"])])
+        prior_list.extend([azimuth_prior, zenith_prior])
 
     if sampler_type == "flowmc":
         periodic_priors = [
@@ -169,7 +179,12 @@ def setup_sample_transforms(data_dump, sampler_type, ifos):
     a_2_max = float(priors["a_2"].maximum)
     t_c_min = float(priors["geocent_time"].minimum - trigger_time)
     t_c_max = float(priors["geocent_time"].maximum - trigger_time)
-    
+
+    time_reference = data_dump.meta_data['command_line_args']['time_reference']
+    t_param = "t_c" if time_reference == 'geocent' else "t_det"
+    reference_frame = data_dump.meta_data['command_line_args']['reference_frame']
+    periodic_sky_param = "ra" if reference_frame == 'sky' else "azimuth"
+
     if sampler_type == "blackjax-ns-aw":
         # For nested sampling, we need to transform to unit cube
         sample_transforms = [
@@ -236,11 +251,6 @@ def setup_sample_transforms(data_dump, sampler_type, ifos):
                 )
             ),
             BoundToBound(
-                name_mapping=(["t_c"], ["t_c_unit_cube"]),
-                original_lower_bound=t_c_min, original_upper_bound=t_c_max,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            BoundToBound(
                 name_mapping=(["phase_c"], ["phase_c_unit_cube"]),
                 original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
                 target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
@@ -250,47 +260,93 @@ def setup_sample_transforms(data_dump, sampler_type, ifos):
                 original_lower_bound=0.0, original_upper_bound=jnp.pi,
                 target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
             ),
-            SkyFrameToDetectorFrameSkyPositionTransform(
-                gps_time=trigger_time,
-                ifos=ifos
-            ),
             BoundToBound(
-                name_mapping=(["azimuth"], ["azimuth_unit_cube"]),
-                original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            CosineTransform(
-                name_mapping=(["zenith"], ["cos_zenith"]),
-            ),
-            BoundToBound(
-                name_mapping=(["cos_zenith"], ["cos_zenith_unit_cube"]),
-                original_lower_bound=-1.0, original_upper_bound=1.0,
+                name_mapping=([f"{t_param}"], [f"{t_param}_unit_cube"]),
+                original_lower_bound=t_c_min, original_upper_bound=t_c_max,
                 target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
             ),
         ]
+
+        if reference_frame == 'sky':
+            sample_transforms.extend([
+                BoundToBound(
+                    name_mapping=(["ra"], ["ra_unit_cube"]),
+                    original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
+                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+                ),
+                SineTransform(
+                    name_mapping=(["dec"], ["sin_dec"]),
+                ),
+                BoundToBound(
+                    name_mapping=(["sin_dec"], ["sin_dec_unit_cube"]),
+                    original_lower_bound=-1.0, original_upper_bound=1.0,
+                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+                ),
+            ])
+        else:
+            sample_transforms.extend([
+                BoundToBound(
+                    name_mapping=(["azimuth"], ["azimuth_unit_cube"]),
+                    original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
+                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+                ),
+                CosineTransform(
+                    name_mapping=(["zenith"], ["cos_zenith"]),
+                ),
+                BoundToBound(
+                    name_mapping=(["cos_zenith"], ["cos_zenith_unit_cube"]),
+                    original_lower_bound=-1.0, original_upper_bound=1.0,
+                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+                ),
+            ])
         
     elif sampler_type == "flowmc" or sampler_type == "smc":
         # For FlowMC/SMC, we stay in prior space but add periodic transforms
         sample_transforms = [
-            SkyFrameToDetectorFrameSkyPositionTransform(gps_time=trigger_time, ifos=ifos),
             PeriodicTransform(name_mapping=(["periodic_1", "phi_jl"], ["phi_jl_x", "phi_jl_y"]), xmin=0.0, xmax=2 * jnp.pi),
             PeriodicTransform(name_mapping=(["periodic_2", "phi_12"], ["phi_12_x", "phi_12_y"]), xmin=0.0, xmax=2 * jnp.pi),
             PeriodicTransform(name_mapping=(["periodic_3", "phase_c"], ["phase_c_x", "phase_c_y"]), xmin=0.0, xmax=2 * jnp.pi),
             PeriodicTransform(name_mapping=(["periodic_4", "psi"], ["psi_x", "psi_y"]), xmin=0.0, xmax=jnp.pi),
-            PeriodicTransform(name_mapping=(["periodic_5", "azimuth"], ["azimuth_x", "azimuth_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            PeriodicTransform(name_mapping=(["periodic_5", periodic_sky_param], [f"{periodic_sky_param}_x", f"{periodic_sky_param}_y"]), xmin=0.0, xmax=2 * jnp.pi),
         ]
+
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
     
     return sample_transforms
 
 
-def setup_likelihood_transforms(f_ref):
+def setup_likelihood_transforms(data_dump, f_ref, ifos):
     """Create transforms from sampling to likelihood space."""
-    return [
+
+    trigger_time = data_dump.trigger_time
+    ifos_dict = {ifo.name: ifo for ifo in ifos}
+
+    likelihood_transforms = [
         SpinAnglesToCartesianSpinTransform(freq_ref=f_ref),
         MassRatioToSymmetricMassRatioTransform,
     ]
+
+    reference_frame = data_dump.meta_data['command_line_args']['reference_frame']
+    if reference_frame != 'sky':
+        if ifos[0].name != reference_frame[:2] or ifos[1].name != reference_frame[2:4]:
+            # Reorder ifos to match the reference frame (first two detector codes)
+            ifos = [ifos_dict[reference_frame[:2]], ifos_dict[reference_frame[2:4]]]
+        likelihood_transforms.append(
+            reverse_bijective_transform(
+                SkyFrameToDetectorFrameSkyPositionTransform(gps_time=trigger_time, ifos=ifos)
+            )
+        )
+
+    time_reference = data_dump.meta_data['command_line_args']['time_reference']
+    if time_reference != 'geocent':
+        likelihood_transforms.append(
+            reverse_bijective_transform(
+                GeocentricArrivalTimeToDetectorArrivalTimeTransform(gps_time=trigger_time, ifo=ifos_dict[time_reference])
+            )
+        )
+
+    return likelihood_transforms
 
 
 def setup_likelihood(data_dump, ifos, waveform):
@@ -428,16 +484,14 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     
     # Setup basic components
     f_ref = float(data_dump.meta_data['command_line_args']['reference_frequency'])
-    waveform = setup_waveform(data_dump, waveform, f_ref)
+    waveform = setup_waveform(waveform, f_ref)
     ifos = setup_detectors(data_dump)
+    sample_transforms = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos)
+    likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos)
     prior = setup_prior(data_dump, sampler_type=sampler_type)
     likelihood = setup_likelihood(data_dump, ifos, waveform)
     
-    # Update likelihood transforms with event-specific f_ref
-    likelihood_transforms = setup_likelihood_transforms(f_ref)
     
-    # Setup sampling transforms based on sampler type
-    sample_transforms = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos)
 
     # Create functions
     config = {

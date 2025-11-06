@@ -123,6 +123,10 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         'event_name': event_name,
         'sampler': 'blackjax_ns_aw',
         'seed': seed,
+        # Jim configuration
+        'prior': prior.__repr__(),
+        'sample_transforms': [transform.__repr__() for transform in sample_transforms],
+        'likelihood_transforms': [transform.__repr__() for transform in config['likelihood_transforms']],
         # Sampler configuration
         'n_live': n_live,
         'n_delete': n_delete,
