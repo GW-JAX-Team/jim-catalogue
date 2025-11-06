@@ -59,8 +59,14 @@ def load_bilby(path):
 
 def load_lvk(event_name, lvk_dir):
     """Load LVK PE result."""
-    for catalog in ['GWTC-2.1', 'GWTC-3', 'GWTC-4.0']:
-        pattern = f"*{event_name}*_PEDataRelease_mixed_nocosmo.h5"
+    # Different patterns for different catalogs
+    catalog_patterns = {
+        'GWTC-2.1': f"*{event_name}*_PEDataRelease_mixed_nocosmo.h5",
+        'GWTC-3': f"*{event_name}*_PEDataRelease_mixed_nocosmo.h5",
+        'GWTC-4.0': f"*{event_name}*-combined_PEDataRelease.hdf5"
+    }
+    
+    for catalog, pattern in catalog_patterns.items():
         matches = list((lvk_dir / catalog).glob(pattern))
         if matches:
             with h5py.File(matches[0], 'r') as f:
