@@ -16,18 +16,25 @@ python run_sampler.py flowmc --event GW150914_095045 --run-id test
 
 ```bash
 # Test mode (GW150914_095045 only)
-bash submit.sh -t
+bash submit.sh blackjax-ns-aw -t
 
 # Production (all 150 events)
-bash submit.sh
+bash submit.sh blackjax-ns-aw
 
 # Custom sampler/run
-bash submit.sh -s flowmc -r my_run
+bash submit.sh flowmc -r my_run
+
+# With custom waveform
+bash submit.sh blackjax-ns-aw -w IMRPhenomPv2 -r my_run
 ```
 
+**Usage:** `submit.sh <sampler> [-r run_id] [-w waveform] [-t]`
+
+**Arguments:**
+- `<sampler>`: Sampler to use - `blackjax-ns-aw` or `flowmc` (required)
+
 **Options:**
-- `-s`: Sampler (blackjax-ns-aw or flowmc, default: blackjax-ns-aw)
-- `-r`: Run ID (default: production_YYYYMMDD)
+- `-r`: Run ID (default: test)
 - `-w`: Waveform (default: IMRPhenomPv2)
 - `-t`: Test mode
 

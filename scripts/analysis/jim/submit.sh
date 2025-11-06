@@ -5,36 +5,44 @@
 
 # Define usage
 usage() {
-    echo "Usage: $0 [-s sampler] [-r run_id] [-w waveform] [-t]"
-    echo "  -s sampler    Sampler to use: blackjax-ns-aw or flowmc (default: blackjax-ns-aw)"
-    echo "  -r run_id     Run identifier (default: production_YYYYMMDD)"
+    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t]"
+    echo "  sampler       Sampler to use: blackjax-ns-aw or flowmc (required)"
+    echo "  -r run_id     Run identifier (default: test)"
     echo "  -w waveform   Waveform model (default: IMRPhenomPv2)"
     echo "  -t            Test mode: only run GW150914_095045"
     exit 1
 }
 
-# Default configuration
-SAMPLER="blackjax-ns-aw"
-RUN_ID="test"
-WAVEFORM="IMRPhenomPv2"
-TEST_MODE=0
+# Check for required positional argument
+if [ $# -eq 0 ]; then
+    echo "Error: sampler argument is required"
+    usage
+fi
 
-# Parse command line arguments
-while getopts "s:r:w:t" opt; do
-    case $opt in
-        s) SAMPLER=$OPTARG ;;
-        r) RUN_ID=$OPTARG ;;
-        w) WAVEFORM=$OPTARG ;;
-        t) TEST_MODE=1 ;;
-        ?) usage ;;
-    esac
-done
+# Get sampler from first positional argument
+SAMPLER="$1"
+shift  # Remove first argument so getopts can process the rest
 
 # Validate sampler
 if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|flowmc)$ ]]; then
     echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw or flowmc."
     usage
 fi
+
+# Default configuration
+RUN_ID="test"
+WAVEFORM="IMRPhenomPv2"
+TEST_MODE=0
+
+# Parse command line arguments
+while getopts "r:w:t" opt; do
+    case $opt in
+        r) RUN_ID=$OPTARG ;;
+        w) WAVEFORM=$OPTARG ;;
+        t) TEST_MODE=1 ;;
+        ?) usage ;;
+    esac
+done
 
 # Directory setup
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
