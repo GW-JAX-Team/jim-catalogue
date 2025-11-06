@@ -27,11 +27,11 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_training_loops = 20
     n_production_loops = 10
     n_epochs = 20
-    mala_step_size = 3e-3  # Will be multiplied by identity matrix and scaled based on mala_step_size_scale
+    mala_step_size = 2e-3  # Will be multiplied by identity matrix and scaled based on mala_step_size_scale
     mala_step_size_scale = {
         'd_L': 1e2,
-        't_c': 1e-2,
-        't_det': 1e-2,
+        't_c': 1e-3,
+        't_det': 1e-3,
     }
     rq_spline_hidden_units = [128, 128]
     rq_spline_n_bins = 10
@@ -41,7 +41,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_max_examples = 30000
     n_NFproposal_batch_size = 100
     local_thinning = 1
-    global_thinning = 1
+    global_thinning = 100
     n_temperatures = 0
     
     # Downsampling configuration
