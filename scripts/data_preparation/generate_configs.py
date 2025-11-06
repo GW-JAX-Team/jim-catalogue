@@ -176,16 +176,10 @@ def extract_priors_from_lalinference_engine(h5_file: Path, waveform: str) -> Dic
                     f"alpha=2.0, name='luminosity_distance', latex_label='$d_L$', unit='Mpc')"
                 )
             
-            # geocent_time: use median from posterior samples
-            if 'posterior_samples' in f[waveform]:
-                samples = f[waveform]['posterior_samples']
-                if samples.dtype.names and 'geocent_time' in samples.dtype.names:
-                    data = samples[()]
-                    trigger_time = float(np.median(data['geocent_time']))
-                    priors['geocent_time'] = (
-                        f"Uniform(minimum={trigger_time - 0.1}, maximum={trigger_time + 0.1}, "
-                        f"name='geocent_time', latex_label='$t_c$', unit='$s$')"
-                    )
+            # geocent_time: HARDCODED to trigger_time ± 0.1 (from skymap/meta_data/gps_time)
+            # Note: trigger_time will be extracted from skymap/meta_data/gps_time by extract_lalinference_config
+            # This prior is set in generate_prior_dict with is_lalinference=True flag
+            # We don't set it here since we need trigger_time from config extraction first
             
             if priors:
                 logger.info(f"  Extracted {len(priors)} priors from LALInference config_file/engine")
@@ -194,115 +188,6 @@ def extract_priors_from_lalinference_engine(h5_file: Path, waveform: str) -> Dic
         logger.error(f"  Error extracting priors from engine config: {e}")
     
     return priors
-
-
-def extract_priors_from_lalinference(h5_file: Path, waveform: str) -> Dict[str, Any]:
-    """
-    Extract prior parameters from LALInference command line in h5 file.
-    
-    Args:
-        h5_file: Path to h5 result file
-        waveform: Waveform name to extract priors for
-    
-    Returns:
-        Dictionary with prior parameters (chirp_mass, mass_ratio, etc.)
-    """
-    priors = {}
-    
-    try:
-        with h5py.File(h5_file, 'r') as f:
-            if waveform not in f:
-                logger.warning(f"  Waveform {waveform} not found in h5 file")
-                return priors
-            
-            # Try to get CommandLine from meta_data/other
-            cmdline_str = None
-            if 'meta_data' in f[waveform] and 'other' in f[waveform]['meta_data']:
-                other = f[waveform]['meta_data']['other']
-                
-                # Try different possible keys
-                for key in ['CommandLine', 'command_line_args']:
-                    if key in other:
-                        cmdline_data = other[key][()]
-                        if isinstance(cmdline_data, bytes):
-                            cmdline_str = cmdline_data.decode('utf-8')
-                        elif isinstance(cmdline_data, (list, tuple, np.ndarray)):
-                            # Array of bytes
-                            cmdline_str = cmdline_data[0].decode('utf-8') if isinstance(cmdline_data[0], bytes) else str(cmdline_data[0])
-                        else:
-                            cmdline_str = str(cmdline_data)
-                        break
-            
-            if not cmdline_str:
-                # No CommandLine - try config_file/engine instead
-                logger.info(f"  No CommandLine found, trying config_file/engine...")
-                return extract_priors_from_lalinference_engine(h5_file, waveform)
-            
-            # Extract prior bounds from command line arguments
-            patterns = {
-                'chirpmass_min': r'--chirpmass-min\s+([\d.e+-]+)',
-                'chirpmass_max': r'--chirpmass-max\s+([\d.e+-]+)',
-                'q_min': r'--q-min\s+([\d.e+-]+)',
-                'comp_min': r'--comp-min\s+([\d.e+-]+)',
-                'comp_max': r'--comp-max\s+([\d.e+-]+)',
-                'distance_max': r'--distance-max\s+([\d.e+-]+)',
-            }
-            
-            extracted = {}
-            for key, pattern in patterns.items():
-                match = re.search(pattern, cmdline_str)
-                if match:
-                    extracted[key] = float(match.group(1))
-            
-            # Convert LALInference bounds to bilby prior format strings
-            if 'chirpmass_min' in extracted and 'chirpmass_max' in extracted:
-                priors['chirp_mass'] = (
-                    f"Uniform(minimum={extracted['chirpmass_min']}, "
-                    f"maximum={extracted['chirpmass_max']}, "
-                    f"name='chirp_mass', latex_label='$\\mathcal{{M}}$', unit='$M_{{\\odot}}$')"
-                )
-            
-            if 'q_min' in extracted:
-                priors['mass_ratio'] = (
-                    f"Uniform(minimum={extracted['q_min']}, maximum=1.0, "
-                    f"name='mass_ratio', latex_label='$q$', unit=None)"
-                )
-            
-            if 'comp_min' in extracted and 'comp_max' in extracted:
-                priors['mass_1'] = (
-                    f"Constraint(minimum={extracted['comp_min']}, "
-                    f"maximum={extracted['comp_max']}, "
-                    f"name='mass_1', latex_label='$m_1$', unit='$M_{{\\odot}}$')"
-                )
-                priors['mass_2'] = (
-                    f"Constraint(minimum={extracted['comp_min']}, "
-                    f"maximum={extracted['comp_max']}, "
-                    f"name='mass_2', latex_label='$m_2$', unit='$M_{{\\odot}}$')"
-                )
-            
-            if 'distance_max' in extracted:
-                priors['luminosity_distance'] = (
-                    f"PowerLaw(minimum=10.0, maximum={extracted['distance_max']}, "
-                    f"alpha=2.0, name='luminosity_distance', latex_label='$d_L$', unit='Mpc')"
-                )
-            
-            # geocent_time: use trigger time from posterior samples
-            if 'posterior_samples' in f[waveform]:
-                samples = f[waveform]['posterior_samples']
-                if 'geocent_time' in samples.dtype.names:
-                    trigger_time = float(np.median(samples['geocent_time']))
-                    priors['geocent_time'] = (
-                        f"Uniform(minimum={trigger_time - 0.1}, maximum={trigger_time + 0.1}, "
-                        f"name='geocent_time', latex_label='$t_c$', unit='$s$')"
-                    )
-            
-            logger.info(f"  Extracted {len(priors)} priors from LALInference command line")
-            
-    except Exception as e:
-        logger.error(f"  Error extracting LALInference priors: {e}", exc_info=True)
-    
-    return priors
-
 
 def extract_lalinference_config(h5_file: Path, waveform: str) -> Dict[str, Any]:
     """
@@ -477,12 +362,17 @@ def extract_lalinference_config(h5_file: Path, waveform: str) -> Dict[str, Any]:
             config['post-trigger-duration'] = '2.0'
             logger.info(f"    post-trigger-duration (HARDCODED): 2.0")
             
-            # Calculate reference-frame from first two detectors
+            # Calculate reference-frame from detector list
             if 'detectors' in config:
                 detector_list = extract_detector_list(config['detectors'])
-                if len(detector_list) >= 2:
-                    config['reference-frame'] = f"{detector_list[0]}{detector_list[1]}"
-                    logger.info(f"    reference-frame from first two detectors: {config['reference-frame']}")
+                if len(detector_list) == 1:
+                    # Single detector: use sky frame
+                    config['reference-frame'] = 'sky'
+                    logger.info(f"    reference-frame (single detector): sky")
+                elif len(detector_list) >= 2:
+                    # Multi-detector: concatenate all detector names (e.g., H1L1, H1L1V1)
+                    config['reference-frame'] = ''.join(detector_list)
+                    logger.info(f"    reference-frame from all detectors: {config['reference-frame']}")
             
             # Add format marker
             config['config_format'] = 'lalinference'
@@ -515,10 +405,8 @@ def extract_priors_from_h5(h5_file: Path, waveform: str) -> Dict[str, Any]:
                 return priors
             
             if 'priors' not in f[waveform] or 'analytic' not in f[waveform]['priors']:
-                logger.warning(f"  No priors/analytic found for {waveform}")
-                # Try LALInference format
-                logger.info(f"  Attempting to extract priors from LALInference format...")
-                return extract_priors_from_lalinference(h5_file, waveform)
+                logger.error(f"  No priors/analytic found for {waveform} - this should not happen for Bilby format files")
+                return priors
             
             analytic = f[waveform]['priors']['analytic']
             
@@ -863,7 +751,9 @@ def generate_config_from_h5(
             logger.warning(f"  Missing PSDs for detectors: {missing_psds}")
             return False
         
-        # Generate channel-dict (using deglitched channels, 16kHz, or standard GWOSC)
+        # ==================== Event-specific constants ====================
+        # Consolidate all event-specific configurations in one place
+        
         # Events requiring 16kHz GWOSC data (all detectors)
         EVENTS_16KHZ_ALL = ['GW190725_174728']
         
@@ -874,8 +764,18 @@ def generate_config_from_h5(
             'GW190924_021846': ['H1', 'V1'],  # L1 uses deglitched
         }
         
+        # GPS start times for 16kHz frame files
+        # Format: {event_name: gps_start_time}
+        GPS_16KHZ_FRAMES = {
+            'GW190725_174728': 1248112051,   # 32s duration
+            'GW191105_143521': 1256997692,   # H1, L1 (4096s duration)
+            'GW190924_021846': 1253324697,   # H1, V1 (4096s duration)
+        }
+        
         # Events requiring enforce-signal-duration=False
         EVENTS_NO_DURATION_CHECK = ['GW230729_082317', 'GW230806_204041']
+        
+        # ==================== Generate channel-dict ====================
         
         if event_name in EVENTS_16KHZ_ALL:
             # All detectors use 16kHz
@@ -1019,14 +919,7 @@ def generate_config_from_h5(
         # Add channel-dict (uses deglitched channels if available, otherwise GWOSC)
         config_lines.append(f"channel-dict = {channel_dict_str}")
         
-        # GPS times for 16kHz frame files (calculated from trigger time)
-        # Format: {event_name: gps_start_time}
-        GPS_16KHZ_FRAMES = {
-            'GW190725_174728': 1248112051,
-            'GW191105_143521': 1256997692,  # H1, L1 (4096s duration)
-            'GW190924_021846': 1253324697,  # H1, V1 (4096s duration)
-        }
-        
+        # ==================== Generate data-dict for 16kHz events ====================
         # Generate data-dict for events requiring local frame files
         if event_name in EVENTS_16KHZ_ALL:
             # All detectors use 16kHz GWOSC data
