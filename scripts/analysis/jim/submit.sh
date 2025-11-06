@@ -64,7 +64,8 @@ if [ "$TEST_MODE" -eq 1 ]; then
     EVENT_LIST="GW150914_095045"
 else
     echo "Getting full event list..."
-    EVENT_LIST=$(python -c "from utils import get_event_list; events = get_event_list(); print(' '.join(events))")
+    EVENT_LIST_FILE="$SCRIPT_DIR/../../data_preparation/event_list.txt"
+    EVENT_LIST=$(cat "$EVENT_LIST_FILE" | tr '\n' ' ')
 fi
 
 # Output directory structure (repo root)
