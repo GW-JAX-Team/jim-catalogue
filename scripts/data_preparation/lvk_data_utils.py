@@ -279,6 +279,21 @@ def read_h5_config(h5_file: Union[str, Path],
                     # Normalize parameter names: convert underscores to dashes
                     # This handles inconsistencies in LVK data releases
                     normalized_key = key.replace('_', '-')
+                    
+                    # Clean malformed frequency dictionaries from GWTC-4.0
+                    # GWTC-4.0 h5 files contain malformed frequency dicts with "waveform:" entries
+                    # Example: '{ H1:20,L1:20, waveform: 13.33  }' should be '{ H1:20,L1:20, }'
+                    # Preserves GWTC-4.0 format: no space after colon, no space after comma
+                    if normalized_key in ['minimum-frequency', 'maximum-frequency']:
+                        if isinstance(val, str) and '{' in val and 'waveform:' in val:
+                            import re
+                            # Extract only detector:value pairs (e.g., "H1:20", "L1:448")
+                            # This removes the extraneous "waveform:" entries
+                            detector_pairs = re.findall(r'([A-Z]\d+):\s*(\d+(?:\.\d+)?)', val)
+                            if detector_pairs:
+                                # Reconstruct with GWTC-4.0 format: H1:20,L1:20, (no spaces, trailing comma+space)
+                                val = '{ ' + ','.join([f'{det}:{freq}' for det, freq in detector_pairs]) + ', }'
+                    
                     config[normalized_key] = str(val)
                 except Exception as e:
                     print(f"Warning: Could not read config parameter '{key}': {e}")

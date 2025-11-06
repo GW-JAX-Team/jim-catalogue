@@ -644,26 +644,13 @@ def generate_config_from_h5(
         logger.info(f"  Using waveform: {selected_waveform}")
         
         # Read config from h5 file
+        # Note: Frequency cleaning for GWTC-4.0 is now handled in lvk_data_utils.read_h5_config()
         config_params = read_h5_config(h5_file, waveform=selected_waveform)
         
-        # Special case: GW231123_135430 has malformed frequency dictionaries and detector strings
+        # Special case: GW231123_135430 has malformed detector string format (unique to this event)
+        # Example: '["\'H1\'", "\'L1\'"]' should be "['H1', 'L1']"
         if event_name == 'GW231123_135430':
-            logger.info(f"  Special handling for GW231123_135430 (format cleaning)")
-            
-            # Clean frequency parameters that may contain "waveform:" entries or trailing commas
-            for freq_key in ['minimum-frequency', 'maximum-frequency']:
-                if freq_key in config_params:
-                    val = config_params[freq_key]
-                    if isinstance(val, str) and '{' in val:
-                        import re
-                        # Extract detector entries only, remove "waveform:" entries and clean up
-                        # Match detector:value pairs (e.g., "H1:20", "L1:448")
-                        detector_pairs = re.findall(r'([A-Z]\d+):\s*(\d+(?:\.\d+)?)', val)
-                        if detector_pairs:
-                            # Reconstruct clean format
-                            val = '{ ' + ', '.join([f'{det}:{freq}' for det, freq in detector_pairs]) + ' }'
-                            config_params[freq_key] = val
-                            logger.info(f"    Cleaned {freq_key} format: {val}")
+            logger.info(f"  Special handling for GW231123_135430 (detector format cleaning)")
             
             # Fix malformed detectors string
             if 'detectors' in config_params:

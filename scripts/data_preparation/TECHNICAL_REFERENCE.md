@@ -74,8 +74,8 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `psd-dict` | Paths to extracted PSDs | Paths to extracted PSDs | HARDCODE | |
 | `post-trigger-duration` | From `config_file/config` | Hardcode to `2.0` | FETCH/HARDCODE | |
 | `sampling-frequency` | From `config_file/config` | From `--srate` | FETCH | LAL: verify --srate == sample_rate. |
-| `maximum-frequency` | From `config_file/config` | From `config_file/lalinference/fhigh` | FETCH | Per-detector dict. **Note:** GW231123_135430 requires format cleaning |
-| `minimum-frequency` | From `config_file/config` | From `config_file/lalinference/flow` | FETCH | Per-detector dict. **Note:** GW231123_135430 requires format cleaning |
+| `maximum-frequency` | From `config_file/config` | From `config_file/lalinference/fhigh` | FETCH | Per-detector dict. **Note:** All GWTC-4.0 events require cleaning (handled in lvk_data_utils) |
+| `minimum-frequency` | From `config_file/config` | From `config_file/lalinference/flow` | FETCH | Per-detector dict. **Note:** All GWTC-4.0 events require cleaning (handled in lvk_data_utils) |
 | `tukey-roll-off` | From `config_file/config` | - | FETCH/DEFAULT | Not available in LAL |
 | `resampling-method` | From `config_file/config` | - | FETCH/DEFAULT | Not available in LAL |
 | All others | - | - | DEFAULT | |
@@ -204,21 +204,37 @@ This results in:
 - `reference_frequency` → `reference-frequency`
 - `reference_frame` → `reference-frame`
 
-#### Special Case: GW231123_135430 (Data Format Issues)
+#### Data Format Issues in GWTC-4.0
 
-**Issue:** Contains malformed data formats in h5 file (not parameter naming - that's handled by normalization).
+**Issue:** All GWTC-4.0 events contain malformed frequency dictionaries in the h5 files with extraneous "waveform:" entries.
 
-**Special Handling Required:**
-1. **Frequency format cleaning:** Removes extraneous "waveform:" entries from frequency dictionaries
-2. **Detector string correction:** Fixes malformed detector list format with extra quotes
+**Root Cause:** The data is stored incorrectly in the LVK GWTC-4.0 h5 files themselves - this is not an extraction issue.
+
+**Fix Location:** `lvk_data_utils.read_h5_config()` automatically cleans these malformed dictionaries during extraction for all events.
+
+**Example raw values in h5:**
+- GWTC-4.0: `'{ H1:20,L1:20, waveform: 13.33  }'` (malformed)
+- GWTC-2.1/3: `"{ 'H1': 20, 'L1': 20,  }"` (clean)
+
+**Cleaning applied:**
+- Extracts only detector:value pairs using regex: `([A-Z]\d+):\s*(\d+(?:\.\d+)?)`
+- Removes "waveform:" entries and trailing commas
+- Result: `'{ H1:20, L1:20 }'`
+
+#### Special Case: GW231123_135430 (Additional Detector Format Issue)
+
+**Issue:** In addition to the GWTC-4.0 frequency issue (handled automatically), this event has a uniquely malformed detector string.
+
+**Special Handling in `generate_configs.py`:**
+- Detectors string correction: Fixes malformed detector list format with extra quotes
 
 **Example raw values from h5:**
-- `minimum_frequency`: `"{ H1:20,L1:20, waveform: 10.0  }"` → cleaned to `"{ H1:20, L1:20 }"`
-- `maximum_frequency`: `"{ H1:448,L1:448, }"` → cleaned to `"{ H1:448, L1:448 }"`
-- `detectors`: `"[\"'H1'\", \"'L1'\"]"` → fixed to `"['H1', 'L1']"`
+- `minimum_frequency`: `"{ H1:20,L1:20, waveform: 10.0  }"` → cleaned to `"{ H1:20, L1:20 }"` (handled by lvk_data_utils)
+- `maximum_frequency`: `"{ H1:448,L1:448, }"` → cleaned to `"{ H1:448, L1:448 }"` (handled by lvk_data_utils)
+- `detectors`: `"[\"'H1'\", \"'L1'\"]"` → fixed to `"['H1', 'L1']"` (handled in generate_configs.py)
 - `reference_frame`: `"L1H1"` (extracted correctly after parameter normalization)
 
-**Note:** Parameter names are automatically normalized (e.g., `trigger_time` → `trigger-time`), so no manual mapping needed.
+**Note:** Only the detector string issue is unique to GW231123_135430. The frequency cleaning is applied to all GWTC-4.0 events.
 
 ### LALInference Format (5 events)
 
