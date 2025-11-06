@@ -229,32 +229,108 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         # Plot acceptance rates
         local_acc = jim.sampler.resources["local_accs_production"].data
         global_acc = jim.sampler.resources["global_accs_production"].data
-        local_acc_mean = np.mean(local_acc, axis=0)
-        global_acc_mean = np.mean(global_acc, axis=0)
+        
+        # All chains are synchronized - if one chain has -inf at a step, all do
+        # So we can just check one chain to find valid steps for each move type
+        local_valid_steps = np.isfinite(local_acc[0, :])  # Boolean array of valid local steps
+        global_valid_steps = np.isfinite(global_acc[0, :])  # Boolean array of valid global steps
+        
+        # Calculate mean acceptance across chains for valid steps
+        local_acc_mean = np.mean(local_acc[:, local_valid_steps], axis=0)  # Mean over chains
+        global_acc_mean = np.mean(global_acc[:, global_valid_steps], axis=0)  # Mean over chains
 
-        fig, ax1 = plt.subplots(figsize=(10, 6))
-        iterations = np.arange(len(local_acc_mean))
+        # Create 4-panel figure with gridspec
+        fig = plt.figure(figsize=(14, 10))
+        gs = fig.add_gridspec(2, 2, height_ratios=[1, 1], hspace=0.3, wspace=0.3)
+        
+        # Top left: Scatter plot of acceptance fraction vs iteration
+        ax_scatter_local = fig.add_subplot(gs[0, 0])
+        
+        # Get iteration indices for valid steps
+        local_iterations = np.where(local_valid_steps)[0]
+        global_iterations = np.where(global_valid_steps)[0]
         
         # Plot local acceptance on left y-axis
-        local_mask = np.isfinite(local_acc_mean)
-        line1 = ax1.plot(iterations[local_mask], local_acc_mean[local_mask], 
-                 color='#0057e7', label='Local')
-        ax1.set_xlabel("Iteration")
-        ax1.set_ylabel("Accepted Fraction (Local)")
-        ax1.tick_params(axis='y', labelcolor='#0057e7')
+        ax_scatter_local.scatter(local_iterations, local_acc_mean, 
+                                color='#0057e7', alpha=0.5, s=20, label='Local')
+        ax_scatter_local.set_xlabel("Iteration", fontsize=11)
+        ax_scatter_local.set_ylabel("Local Acceptance Fraction", color='#0057e7', fontsize=11)
+        ax_scatter_local.tick_params(axis='y', labelcolor='#0057e7')
+        ax_scatter_local.grid(alpha=0.3)
         
-        # Create second y-axis for global acceptance
-        ax2 = ax1.twinx()
-        global_mask = np.isfinite(global_acc_mean)
-        line2 = ax2.plot(iterations[global_mask], global_acc_mean[global_mask], 
-                 color='#008744', label='Global')
-        ax2.set_ylabel("Accepted Fraction (Global)")
-        ax2.tick_params(axis='y', labelcolor='#008744')
+        # Plot global acceptance on right y-axis
+        ax_scatter_global = ax_scatter_local.twinx()
+        ax_scatter_global.scatter(global_iterations, global_acc_mean, 
+                                 color='#008744', alpha=0.5, s=20, label='Global')
+        ax_scatter_global.set_ylabel("Global Acceptance Fraction", color='#008744', fontsize=11)
+        ax_scatter_global.tick_params(axis='y', labelcolor='#008744')
         
-        plt.title("Acceptance")
+        ax_scatter_local.set_title("Acceptance vs Iteration", fontsize=12)
         
-        # Create combined legend
-        ax1.legend(handles=[line1, line2], labels=['Local', 'Global'], loc='upper right')
+        # Combined legend
+        lines1, labels1 = ax_scatter_local.get_legend_handles_labels()
+        lines2, labels2 = ax_scatter_global.get_legend_handles_labels()
+        ax_scatter_local.legend(lines1 + lines2, labels1 + labels2, loc='upper left')
+        
+        # Top right: Horizontal histogram of acceptance fraction
+        ax_hist_h_local = fig.add_subplot(gs[0, 1])
+        
+        local_bins = np.linspace(0, 1, 30)
+        ax_hist_h_local.hist(local_acc_mean, bins=local_bins, orientation='horizontal', 
+                            color='#0057e7', alpha=0.6, label='Local', density=True)
+        ax_hist_h_local.set_xlabel("Density", fontsize=11)
+        ax_hist_h_local.set_ylabel("Local Acceptance Fraction", color='#0057e7', fontsize=11)
+        ax_hist_h_local.tick_params(axis='y', labelcolor='#0057e7')
+        ax_hist_h_local.grid(alpha=0.3)
+        ax_hist_h_local.set_ylim(-0.05, 1.05)
+        
+        # Add global histogram on right y-axis
+        ax_hist_h_global = ax_hist_h_local.twinx()
+        global_bins = np.linspace(0, 1, 30)
+        ax_hist_h_global.hist(global_acc_mean, bins=global_bins, orientation='horizontal', 
+                             color='#008744', alpha=0.6, label='Global', density=True)
+        ax_hist_h_global.set_ylabel("Global Acceptance Fraction", color='#008744', fontsize=11)
+        ax_hist_h_global.tick_params(axis='y', labelcolor='#008744')
+        ax_hist_h_global.set_ylim(-0.05, 1.05)
+        
+        ax_hist_h_local.set_title("Distribution across Iterations", fontsize=12)
+        
+        # Combined legend
+        lines1, labels1 = ax_hist_h_local.get_legend_handles_labels()
+        lines2, labels2 = ax_hist_h_global.get_legend_handles_labels()
+        ax_hist_h_local.legend(lines1 + lines2, labels1 + labels2, loc='upper left')
+        
+        # Bottom left: Vertical histogram of per-chain local acceptance
+        ax_hist_v_local = fig.add_subplot(gs[1, 0])
+        
+        # Mean over valid local steps (axis=1) to get per-chain acceptance
+        local_acc_per_chain = np.mean(local_acc[:, local_valid_steps], axis=1)
+        
+        local_bins = np.linspace(0, 1, 30)
+        ax_hist_v_local.hist(local_acc_per_chain, bins=local_bins, 
+                            color='#0057e7', alpha=0.6, label='Local', density=True)
+        
+        ax_hist_v_local.set_xlabel("Local Acceptance Fraction", fontsize=11)
+        ax_hist_v_local.set_ylabel("Density", fontsize=11)
+        ax_hist_v_local.set_title("Local: Distribution across Chains", fontsize=12)
+        ax_hist_v_local.legend()
+        ax_hist_v_local.grid(alpha=0.3)
+        
+        # Bottom right: Vertical histogram of per-chain global acceptance
+        ax_hist_v_global = fig.add_subplot(gs[1, 1])
+        
+        # Mean over valid global steps (axis=1) to get per-chain acceptance
+        global_acc_per_chain = np.mean(global_acc[:, global_valid_steps], axis=1)
+        
+        global_bins = np.linspace(0, 1, 30)
+        ax_hist_v_global.hist(global_acc_per_chain, bins=global_bins, 
+                             color='#008744', alpha=0.6, label='Global', density=True)
+        
+        ax_hist_v_global.set_xlabel("Global Acceptance Fraction", fontsize=11)
+        ax_hist_v_global.set_ylabel("Density", fontsize=11)
+        ax_hist_v_global.set_title("Global: Distribution across Chains", fontsize=12)
+        ax_hist_v_global.legend()
+        ax_hist_v_global.grid(alpha=0.3)
         
         plt.tight_layout()
         acc_plot_path = os.path.join(output_dir, "acceptance.jpg")
