@@ -15,6 +15,7 @@ import corner
 from seaborn import color_palette
 import h5py
 from bilby.gw.result import CBCResult
+from multiprocessing import Pool
 
 # Fixed settings
 MAX_SAMPLES = 5000
@@ -93,8 +94,9 @@ def prepare_data(samples, params):
     return data
 
 
-def plot(event, waveform, base_dir):
+def plot(args_tuple):
     """Generate plot for one event."""
+    event, waveform, base_dir = args_tuple
     base = Path(base_dir)
     
     # Load Bilby
@@ -176,18 +178,25 @@ def main():
         bilby_dir = base / "outdir" / args.waveform / "bilby"
         events = [d.name for d in bilby_dir.iterdir() if d.is_dir()]
     
-    # Process
+    # Prepare arguments for multiprocessing
+    plot_args = [(event, args.waveform, args.base_dir) for event in events]
+    
+    # Determine number of processes
+    n_processes = min(10, len(events))
+    
+    print(f"Processing {len(events)} events with {n_processes} parallel processes...")
+    
+    # Process with multiprocessing
     success = 0
     failed = 0
     
-    for event in events:
-        try:
-            if plot(event, args.waveform, args.base_dir):
-                success += 1
-            else:
-                failed += 1
-        except Exception as e:
-            print(f"✗ {event}: {e}")
+    with Pool(processes=n_processes) as pool:
+        results = pool.map(plot, plot_args)
+    
+    for result in results:
+        if result:
+            success += 1
+        else:
             failed += 1
     
     print(f"\nSummary: {success} success, {failed} failed")
