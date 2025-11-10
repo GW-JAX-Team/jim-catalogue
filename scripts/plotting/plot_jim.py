@@ -20,6 +20,7 @@ from multiprocessing import Pool
 # Fixed settings
 MAX_SAMPLES = 5000
 DPI = 150
+MAX_PROCESSES = 16
 
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
 # Jim names
@@ -318,7 +319,7 @@ def main():
     plot_args = [(event, args.sampler, run_id, args.waveform, args.base_dir) for event in events]
     
     # Determine number of processes
-    n_processes = min(10, len(events))
+    n_processes = min(MAX_PROCESSES, len(events))
     
     print(f"Processing {len(events)} events with {n_processes} parallel processes...")
     
