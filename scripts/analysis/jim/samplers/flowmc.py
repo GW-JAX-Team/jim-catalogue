@@ -7,6 +7,7 @@ import json
 import time
 import jax
 import jax.numpy as jnp
+from jax import lax
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -15,6 +16,12 @@ import arviz as az
 jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.jim import Jim
+from .utils import (
+    extract_xla_memory_info,
+    calculate_reduced_batch_size,
+    print_oom_retry_info,
+    print_oom_failure_info,
+)
 
 
 def run_flowmc(event_name, config, output_dir, seed=42):
@@ -27,6 +34,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_training_loops = 20
     n_production_loops = 10
     n_epochs = 20
+    chain_batch_size = 0  # 0 means full batch
     mala_step_size = 2e-3  # Will be multiplied by identity matrix and scaled based on mala_step_size_scale
     mala_step_size_scale = {
         'd_L': 1e2,
@@ -79,41 +87,85 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     print(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
     print(f"Production loops: {n_production_loops}")
     
-    # Configure and initialize Jim
-    jim = Jim(
-        likelihood,
-        prior,
-        sample_transforms=sample_transforms,
-        likelihood_transforms=likelihood_transforms,
-        n_chains=n_chains,
-        n_local_steps=n_local_steps,
-        n_global_steps=n_global_steps,
-        n_training_loops=n_training_loops,
-        n_production_loops=n_production_loops,
-        n_epochs=n_epochs,
-        mala_step_size=mala_step_size,
-        rq_spline_hidden_units=rq_spline_hidden_units,
-        rq_spline_n_bins=rq_spline_n_bins,
-        rq_spline_n_layers=rq_spline_n_layers,
-        learning_rate=learning_rate,
-        batch_size=batch_size,
-        n_max_examples=n_max_examples,
-        n_NFproposal_batch_size=n_NFproposal_batch_size,
-        local_thinning=local_thinning,
-        global_thinning=global_thinning,
-        n_temperatures=n_temperatures,
-        verbose=True,
-    )
+    max_retries = 5
+    retry_count = 0
     
-    # Run sampling
-    total_time_start = time.time()
-    print("Starting FlowMC sampling...")
+    # Get SLURM job ID for error file reading
+    slurm_job_id = os.environ.get('SLURM_JOB_ID', None)
+    slurm_error_file = None
+    if slurm_job_id:
+        # Construct error file path (assumes SLURM output directory structure)
+        slurm_error_file = os.path.join(output_dir, f"{event_name}_flowmc.err")
     
-    jim.sample()
-    
-    total_time_end = time.time()
-    total_time = total_time_end - total_time_start
-    print(f"Total time: {(total_time)//60:.1f} minutes {(total_time)%60:.1f} seconds")
+    while retry_count <= max_retries:
+        try:
+            # Configure and initialize Jim
+            jim = Jim(
+                likelihood,
+                prior,
+                sample_transforms=sample_transforms,
+                likelihood_transforms=likelihood_transforms,
+                n_chains=n_chains,
+                n_local_steps=n_local_steps,
+                n_global_steps=n_global_steps,
+                n_training_loops=n_training_loops,
+                n_production_loops=n_production_loops,
+                n_epochs=n_epochs,
+                mala_step_size=mala_step_size,
+                chain_batch_size=chain_batch_size,
+                rq_spline_hidden_units=rq_spline_hidden_units,
+                rq_spline_n_bins=rq_spline_n_bins,
+                rq_spline_n_layers=rq_spline_n_layers,
+                learning_rate=learning_rate,
+                batch_size=batch_size,
+                n_max_examples=n_max_examples,
+                n_NFproposal_batch_size=n_NFproposal_batch_size,
+                local_thinning=local_thinning,
+                global_thinning=global_thinning,
+                n_temperatures=n_temperatures,
+                verbose=True,
+            )
+            
+            # Run sampling
+            total_time_start = time.time()
+            print("Starting FlowMC sampling...")
+            
+            jim.sample()
+            
+            total_time_end = time.time()
+            total_time = total_time_end - total_time_start
+            print(f"Total time: {(total_time)//60:.1f} minutes {(total_time)%60:.1f} seconds")
+            break  # Success, exit retry loop
+            
+        except jax.errors.JaxRuntimeError as e:
+            error_msg = str(e)
+            
+            # Check if this is an OOM error
+            if "RESOURCE_EXHAUSTED" in error_msg or "Out of memory" in error_msg:
+                # Extract XLA memory info from SLURM error file (with debug output)
+                memory_info = extract_xla_memory_info(slurm_error_file, debug=True)
+                
+                if memory_info and retry_count < max_retries:
+                    min_required_bytes, attempted_bytes = memory_info
+                    new_batch_size = calculate_reduced_batch_size(
+                        min_required_bytes, attempted_bytes, n_NFproposal_batch_size
+                    )
+                    
+                    print_oom_retry_info(
+                        retry_count, max_retries, min_required_bytes, attempted_bytes,
+                        n_NFproposal_batch_size, new_batch_size
+                    )
+                    
+                    n_NFproposal_batch_size = new_batch_size
+                    retry_count += 1
+                    continue
+                else:
+                    # Could not extract memory info or max retries exceeded
+                    print_oom_failure_info(retry_count, max_retries, slurm_error_file)
+                    raise
+            else:
+                # Not an OOM error, re-raise immediately
+                raise
     
     # Post-process and save results
     chains = jim.sampler.resources["positions_production"].data
@@ -137,7 +189,63 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     samples_logL = samples.copy()
     for likelihood_transform in likelihood_transforms:
         samples_logL = jax.vmap(likelihood_transform.forward)(samples_logL)
-    samples['logL'] = jax.vmap(likelihood.evaluate)(samples_logL, {})
+    
+    # Compute log-likelihoods with OOM protection
+    max_logL_retries = 5
+    logL_retry_count = 0
+    logL_batch_size = downsample_size  # Start with full batch
+    
+    while logL_retry_count <= max_logL_retries:
+        try:
+            if logL_batch_size >= downsample_size:
+                # Process all at once
+                samples['logL'] = jax.vmap(likelihood.evaluate)(samples_logL, {})
+            else:
+                # Process in batches using lax.map with batch_size parameter
+                print(f"Computing log-likelihoods in batches of {logL_batch_size}...")
+                
+                # Define function to evaluate likelihood for a single sample
+                def eval_single(sample_dict):
+                    return likelihood.evaluate(sample_dict, {})
+                
+                # Use lax.map with batch_size to process in memory-efficient batches
+                samples['logL'] = lax.map(eval_single, samples_logL, batch_size=logL_batch_size)
+                
+                n_batches = (downsample_size + logL_batch_size - 1) // logL_batch_size
+                print(f"Completed log-likelihood computation in {n_batches} batches.")
+            
+            break  # Success, exit retry loop
+            
+        except jax.errors.JaxRuntimeError as e:
+            error_msg = str(e)
+            
+            # Check if this is an OOM error
+            if "RESOURCE_EXHAUSTED" in error_msg or "Out of memory" in error_msg:
+                # Extract XLA memory info from SLURM error file (with debug output)
+                memory_info = extract_xla_memory_info(slurm_error_file, debug=True)
+                
+                if memory_info and logL_retry_count < max_logL_retries:
+                    min_required_bytes, attempted_bytes = memory_info
+                    new_batch_size = calculate_reduced_batch_size(
+                        min_required_bytes, attempted_bytes, logL_batch_size
+                    )
+                    
+                    print_oom_retry_info(
+                        logL_retry_count, max_logL_retries, min_required_bytes, attempted_bytes,
+                        logL_batch_size, new_batch_size, context="IN LOG-LIKELIHOOD COMPUTATION"
+                    )
+                    
+                    logL_batch_size = new_batch_size
+                    logL_retry_count += 1
+                    continue
+                else:
+                    # Could not extract memory info or max retries exceeded
+                    print_oom_failure_info(logL_retry_count, max_logL_retries, slurm_error_file, 
+                                          context="(LOG-LIKELIHOOD)")
+                    raise
+            else:
+                # Not an OOM error, re-raise immediately
+                raise
     
     # Save samples to CSV file
     os.makedirs(output_dir, exist_ok=True)
@@ -165,6 +273,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_training_loops': n_training_loops,
         'n_production_loops': n_production_loops,
         'n_epochs': n_epochs,
+        'chain_batch_size': chain_batch_size,
         'mala_step_size': mala_step_size.diagonal().tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
         'rq_spline_hidden_units': rq_spline_hidden_units,
         'rq_spline_n_bins': rq_spline_n_bins,
