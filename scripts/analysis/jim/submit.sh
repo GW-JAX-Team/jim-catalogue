@@ -5,11 +5,14 @@
 
 # Define usage
 usage() {
-    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t]"
+    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode]"
     echo "  sampler       Sampler to use: blackjax-ns-aw or flowmc (required)"
     echo "  -r run_id     Run identifier (default: test)"
     echo "  -w waveform   Waveform model (default: IMRPhenomPv2)"
-    echo "  -t            Test mode: only run GW150914_095045"
+    echo "  -t test_mode  Test mode (default: 0)"
+    echo "                0: Full run (all events)"
+    echo "                1: Quick test with GW150914_095045"
+    echo "                2: GPU memory test with GW230627_015337"
     exit 1
 }
 
@@ -35,14 +38,20 @@ WAVEFORM="IMRPhenomPv2"
 TEST_MODE=0
 
 # Parse command line arguments
-while getopts "r:w:t" opt; do
+while getopts "r:w:t:" opt; do
     case $opt in
         r) RUN_ID=$OPTARG ;;
         w) WAVEFORM=$OPTARG ;;
-        t) TEST_MODE=1 ;;
+        t) TEST_MODE=$OPTARG ;;
         ?) usage ;;
     esac
 done
+
+# Validate test mode
+if ! [[ "$TEST_MODE" =~ ^[0-2]$ ]]; then
+    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0, 1, or 2."
+    usage
+fi
 
 # Directory setup
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -58,10 +67,13 @@ if [ ! -f "$TEMPLATE_FILE" ]; then
     exit 1
 fi
 
-# Get event list
+# Get event list based on test mode
 if [ "$TEST_MODE" -eq 1 ]; then
-    echo "Test mode: running GW150914_095045 only"
+    echo "Test mode 1: running GW150914_095045 only"
     EVENT_LIST="GW150914_095045"
+elif [ "$TEST_MODE" -eq 2 ]; then
+    echo "Test mode 2: GPU memory test with GW230627_015337"
+    EVENT_LIST="GW230627_015337"
 else
     echo "Getting full event list..."
     EVENT_LIST_FILE="$SCRIPT_DIR/../../data_preparation/event_list.txt"
