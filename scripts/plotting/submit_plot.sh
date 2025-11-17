@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=plot_jim
 #SBATCH --partition=rome
-#SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=02:00:00

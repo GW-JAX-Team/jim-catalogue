@@ -39,6 +39,26 @@ python plot_jim.py blackjax-ns-aw
 
 **Output:** `plots/IMRPhenomPv2/{sampler}/{run_id}/{event}.jpg`
 
+**SLURM Submission:**
+
+Use `submit_plot.sh` to submit `plot_jim.py` jobs to SLURM on the "rome" CPU partition with 16 cores:
+
+```bash
+# Plot all events for flowmc
+sbatch submit_plot.sh flowmc
+
+# Plot all events for blackjax-ns-aw
+sbatch submit_plot.sh blackjax-ns-aw
+
+# Plot specific event
+sbatch submit_plot.sh flowmc --event GW150914_095045
+
+# Specify run ID
+sbatch submit_plot.sh flowmc --run-id 20250101_120000
+```
+
+The script uses multiprocessing to parallelize across events, utilizing all 16 allocated cores.
+
 ## Arguments
 
 **plot_bilby.py:**
@@ -58,4 +78,5 @@ python plot_jim.py blackjax-ns-aw
 - Plots 16 parameters: 15 physical parameters (M_c, q, a_1, a_2, tilt_1, tilt_2, phi_jl, phi_12, theta_jn, d_L, ra/azimuth, dec/zenith, t_c/t_det, phase_c, psi) + log-likelihood (logL)
 - Automatically skips events without matching data
 - Fixed settings: 5000 max samples, 150 DPI
-- Parallel processing: Uses multiprocessing with up to 10 concurrent processes
+- Parallel processing: Uses multiprocessing with up to 16 concurrent processes
+- SLURM jobs: Allocate 28GB memory, 2 hour time limit, logs saved to `logs/plot_<job_id>.{out,err}`
