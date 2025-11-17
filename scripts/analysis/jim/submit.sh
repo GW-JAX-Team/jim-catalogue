@@ -100,7 +100,7 @@ for EVENT in $EVENT_LIST; do
     JOB_NAME="${EVENT}_${SAMPLER}"
     
     # Generate job script from template
-    JOB_SCRIPT="slurm_scripts/submit_${JOB_NAME}_${RUN_ID}.sh"
+    JOB_SCRIPT="slurm_scripts/submit_${JOB_NAME}.sh"
     cp "$TEMPLATE_FILE" "$JOB_SCRIPT"
     
     # Replace placeholders in template
