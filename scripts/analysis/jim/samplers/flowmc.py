@@ -137,7 +137,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             print(f"Total time: {(total_time)//60:.1f} minutes {(total_time)%60:.1f} seconds")
             break  # Success, exit retry loop
             
-        except jax.errors.JaxRuntimeError as e:
+        except (jax.errors.JaxRuntimeError, ValueError) as e:
             error_msg = str(e)
             
             # Check if this is an OOM error
@@ -216,7 +216,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             
             break  # Success, exit retry loop
             
-        except jax.errors.JaxRuntimeError as e:
+        except (jax.errors.JaxRuntimeError, ValueError) as e:
             error_msg = str(e)
             
             # Check if this is an OOM error
@@ -328,7 +328,10 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         plt.savefig(rhat_plot_path)
         plt.close()
         print(f"Saved convergence plot to: {rhat_plot_path}")
-        
+    except Exception as e:
+        print(f"Warning: Could not generate R-hat plot: {e}")
+    
+    try:
         # Plot loss history
         loss_data = jim.sampler.resources["loss_buffer"].data
         plt.figure(figsize=(10, 8))
@@ -342,7 +345,10 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         plt.savefig(loss_plot_path)
         plt.close()
         print(f"Saved loss plot to: {loss_plot_path}")
-        
+    except Exception as e:
+        print(f"Warning: Could not generate loss plot: {e}")
+    
+    try:
         # Plot acceptance rates
         local_acc = jim.sampler.resources["local_accs_production"].data
         global_acc = jim.sampler.resources["global_accs_production"].data
@@ -446,7 +452,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         plt.savefig(acc_plot_path)
         plt.close()
         print(f"Saved acceptance plot to: {acc_plot_path}")
-        
     except Exception as e:
         print(f"Warning: Could not generate plots: {e}")
 
