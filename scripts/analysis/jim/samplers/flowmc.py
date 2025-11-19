@@ -97,35 +97,38 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         # Construct error file path (assumes SLURM output directory structure)
         slurm_error_file = os.path.join(output_dir, f"{event_name}_flowmc.err")
     
-    while retry_count <= max_retries:
+    total_time = 0.0
+    jim = None
+    for retry_count in range(max_retries + 1):
+        # Configure and initialize Jim
+        jim = Jim(
+            likelihood,
+            prior,
+            sample_transforms=sample_transforms,
+            likelihood_transforms=likelihood_transforms,
+            n_chains=n_chains,
+            n_local_steps=n_local_steps,
+            n_global_steps=n_global_steps,
+            n_training_loops=n_training_loops,
+            n_production_loops=n_production_loops,
+            n_epochs=n_epochs,
+            mala_step_size=mala_step_size,
+            periodic=periodic,
+            chain_batch_size=chain_batch_size,
+            rq_spline_hidden_units=rq_spline_hidden_units,
+            rq_spline_n_bins=rq_spline_n_bins,
+            rq_spline_n_layers=rq_spline_n_layers,
+            learning_rate=learning_rate,
+            batch_size=batch_size,
+            n_max_examples=n_max_examples,
+            n_NFproposal_batch_size=n_NFproposal_batch_size,
+            local_thinning=local_thinning,
+            global_thinning=global_thinning,
+            n_temperatures=n_temperatures,
+            verbose=True,
+        )
+
         try:
-            # Configure and initialize Jim
-            jim = Jim(
-                likelihood,
-                prior,
-                sample_transforms=sample_transforms,
-                likelihood_transforms=likelihood_transforms,
-                n_chains=n_chains,
-                n_local_steps=n_local_steps,
-                n_global_steps=n_global_steps,
-                n_training_loops=n_training_loops,
-                n_production_loops=n_production_loops,
-                n_epochs=n_epochs,
-                mala_step_size=mala_step_size,
-                chain_batch_size=chain_batch_size,
-                rq_spline_hidden_units=rq_spline_hidden_units,
-                rq_spline_n_bins=rq_spline_n_bins,
-                rq_spline_n_layers=rq_spline_n_layers,
-                learning_rate=learning_rate,
-                batch_size=batch_size,
-                n_max_examples=n_max_examples,
-                n_NFproposal_batch_size=n_NFproposal_batch_size,
-                local_thinning=local_thinning,
-                global_thinning=global_thinning,
-                n_temperatures=n_temperatures,
-                verbose=True,
-            )
-            
             # Run sampling
             total_time_start = time.time()
             print("Starting FlowMC sampling...")
@@ -168,6 +171,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
                 raise
     
     # Post-process and save results
+    assert isinstance(jim, Jim)
     chains = jim.sampler.resources["positions_production"].data
 
     samples = chains.reshape(-1, prior.n_dims)
