@@ -88,7 +88,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     print(f"Production loops: {n_production_loops}")
     
     max_retries = 5
-    retry_count = 0
     
     # Get SLURM job ID for error file reading
     slurm_job_id = os.environ.get('SLURM_JOB_ID', None)
@@ -160,7 +159,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
                     )
                     
                     n_NFproposal_batch_size = new_batch_size
-                    retry_count += 1
                     continue
                 else:
                     # Could not extract memory info or max retries exceeded
@@ -196,10 +194,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     
     # Compute log-likelihoods with OOM protection
     max_logL_retries = 5
-    logL_retry_count = 0
     logL_batch_size = downsample_size  # Start with full batch
     
-    while logL_retry_count <= max_logL_retries:
+    for logL_retry_count in range(max_logL_retries + 1):
         try:
             if logL_batch_size >= downsample_size:
                 # Process all at once
@@ -240,7 +237,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
                     )
                     
                     logL_batch_size = new_batch_size
-                    logL_retry_count += 1
                     continue
                 else:
                     # Could not extract memory info or max retries exceeded
