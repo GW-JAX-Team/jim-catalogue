@@ -34,22 +34,24 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_training_loops = 20
     n_production_loops = 10
     n_epochs = 20
-    chain_batch_size = 0  # 0 means full batch
     mala_step_size = 2e-3  # Will be multiplied by identity matrix and scaled based on mala_step_size_scale
     mala_step_size_scale = {
         'd_L': 1e2,
         't_c': 1e-3,
         't_det': 1e-3,
     }
+    chain_batch_size = 0  # 0 means full batch
+    # periodic = True
     rq_spline_hidden_units = [128, 128]
     rq_spline_n_bins = 10
     rq_spline_n_layers = 8
     learning_rate = 1e-3
     batch_size = 10000
     n_max_examples = 30000
-    n_NFproposal_batch_size = 100
     local_thinning = 1
     global_thinning = 100
+    n_NFproposal_batch_size = 100
+    history_window = 100
     n_temperatures = 0
     
     # Downsampling configuration
@@ -82,6 +84,15 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             pass  # Parameter not in the list
 
     mala_step_size *= mala_step_size_matrix
+
+    # if periodic:
+    #     periodic_dict = {}
+    #     for i, name in enumerate(parameter_names):
+    #         if name in ['phase_c', 'phi_jl', 'phi_12', 'ra', 'azimuth']:
+    #             periodic_dict[i] = (0.0, 2 * jnp.pi)
+    #         elif name == 'psi':
+    #             periodic_dict[i] = (0.0, jnp.pi)
+    #     periodic = periodic_dict
     
     print(f"Chains: {n_chains}, Local steps: {n_local_steps}")
     print(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
@@ -112,7 +123,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             n_production_loops=n_production_loops,
             n_epochs=n_epochs,
             mala_step_size=mala_step_size,
-            periodic=periodic,
+            # periodic=periodic,
             chain_batch_size=chain_batch_size,
             rq_spline_hidden_units=rq_spline_hidden_units,
             rq_spline_n_bins=rq_spline_n_bins,
@@ -120,9 +131,10 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             learning_rate=learning_rate,
             batch_size=batch_size,
             n_max_examples=n_max_examples,
-            n_NFproposal_batch_size=n_NFproposal_batch_size,
             local_thinning=local_thinning,
             global_thinning=global_thinning,
+            n_NFproposal_batch_size=n_NFproposal_batch_size,
+            history_window=history_window,
             n_temperatures=n_temperatures,
             verbose=True,
         )
@@ -273,17 +285,19 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_training_loops': n_training_loops,
         'n_production_loops': n_production_loops,
         'n_epochs': n_epochs,
-        'chain_batch_size': chain_batch_size,
         'mala_step_size': mala_step_size.diagonal().tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
+        'chain_batch_size': chain_batch_size,
+        # 'periodic': periodic,
         'rq_spline_hidden_units': rq_spline_hidden_units,
         'rq_spline_n_bins': rq_spline_n_bins,
         'rq_spline_n_layers': rq_spline_n_layers,
         'learning_rate': learning_rate,
         'batch_size': batch_size,
         'n_max_examples': n_max_examples,
-        'n_NFproposal_batch_size': n_NFproposal_batch_size,
         'local_thinning': local_thinning,
         'global_thinning': global_thinning,
+        'n_NFproposal_batch_size': n_NFproposal_batch_size,
+        'history_window': history_window,
         'n_temperatures': n_temperatures,
         # Sampling results
         'sampling_time_minutes': total_time / 60,

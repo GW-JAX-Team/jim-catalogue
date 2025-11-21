@@ -150,15 +150,15 @@ def setup_prior(data_dump, sampler_type):
         zenith_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["zenith"])])
         prior_list.extend([azimuth_prior, zenith_prior])
 
-    if sampler_type == "flowmc":
-        periodic_priors = [
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_1"])]),
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_2"])]),
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_3"])]),
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_4"])]),
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_5"])]),
-        ]
-        prior_list.extend(periodic_priors)
+    # if sampler_type == "flowmc":
+    #     periodic_priors = [
+    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_1"])]),
+    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_2"])]),
+    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_3"])]),
+    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_4"])]),
+    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_5"])]),
+    #     ]
+    #     prior_list.extend(periodic_priors)
 
     return CombinePrior(prior_list)
 
@@ -303,11 +303,11 @@ def setup_sample_transforms(data_dump, sampler_type, ifos):
     elif sampler_type == "flowmc" or sampler_type == "smc":
         # For FlowMC/SMC, we stay in prior space but add periodic transforms
         sample_transforms = [
-            PeriodicTransform(name_mapping=(["periodic_1", "phi_jl"], ["phi_jl_x", "phi_jl_y"]), xmin=0.0, xmax=2 * jnp.pi),
-            PeriodicTransform(name_mapping=(["periodic_2", "phi_12"], ["phi_12_x", "phi_12_y"]), xmin=0.0, xmax=2 * jnp.pi),
-            PeriodicTransform(name_mapping=(["periodic_3", "phase_c"], ["phase_c_x", "phase_c_y"]), xmin=0.0, xmax=2 * jnp.pi),
-            PeriodicTransform(name_mapping=(["periodic_4", "psi"], ["psi_x", "psi_y"]), xmin=0.0, xmax=jnp.pi),
-            PeriodicTransform(name_mapping=(["periodic_5", periodic_sky_param], [f"{periodic_sky_param}_x", f"{periodic_sky_param}_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            # PeriodicTransform(name_mapping=(["periodic_1", "phi_jl"], ["phi_jl_x", "phi_jl_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            # PeriodicTransform(name_mapping=(["periodic_2", "phi_12"], ["phi_12_x", "phi_12_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            # PeriodicTransform(name_mapping=(["periodic_3", "phase_c"], ["phase_c_x", "phase_c_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            # PeriodicTransform(name_mapping=(["periodic_4", "psi"], ["psi_x", "psi_y"]), xmin=0.0, xmax=jnp.pi),
+            # PeriodicTransform(name_mapping=(["periodic_5", periodic_sky_param], [f"{periodic_sky_param}_x", f"{periodic_sky_param}_y"]), xmin=0.0, xmax=2 * jnp.pi),
         ]
 
     else:
