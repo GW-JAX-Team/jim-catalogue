@@ -37,7 +37,9 @@ python plot_jim.py flowmc -r test_2
 python plot_jim.py blackjax-ns-aw
 ```
 
-**Output:** `plots/IMRPhenomPv2/{sampler}/{run_id}/{event}.jpg`
+**Output:**
+- Corner plots: `plots/IMRPhenomPv2/{sampler}/{run_id}/{event}.jpg`
+- JS distance CSV: `plots/IMRPhenomPv2/{sampler}/{run_id}/js_distances.csv`
 
 **SLURM Submission:**
 
@@ -77,6 +79,6 @@ The script uses multiprocessing to parallelize across events, utilizing all 16 a
 
 - Plots 16 parameters: 15 physical parameters (M_c, q, a_1, a_2, tilt_1, tilt_2, phi_jl, phi_12, theta_jn, d_L, ra/azimuth, dec/zenith, t_c/t_det, phase_c, psi) + log-likelihood (logL)
 - Automatically skips events without matching data
-- Fixed settings: 5000 max samples, 150 DPI
+- Fixed settings: 5000 max samples, 150 DPI, 50 bins for JSD calculation
 - Parallel processing: Uses multiprocessing with up to 16 concurrent processes
 - SLURM jobs: Allocate 28GB memory, 2 hour time limit, logs saved to `logs/plot_<job_id>.{out,err}`

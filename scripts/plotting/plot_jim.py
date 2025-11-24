@@ -16,11 +16,14 @@ import corner
 from seaborn import color_palette
 from bilby.gw.result import CBCResult
 from multiprocessing import Pool
+from scipy.spatial.distance import jensenshannon
 
 # Fixed settings
 MAX_SAMPLES = 5000
 DPI = 150
 MAX_PROCESSES = 16
+N_BINS = 50  # Number of bins for JS distance calculation
+JSD_THRESHOLD = 0.1  # Threshold for flagging significant differences
 
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
 # Jim names
@@ -211,6 +214,60 @@ def prepare_data(samples, params, jim_to_bilby=None):
     return arr
 
 
+def calculate_js_distance(bilby_samples, jim_samples, params, jim_to_bilby, n_bins=N_BINS):
+    """Calculate Jensen-Shannon distance for each parameter's 1D marginal.
+    
+    Args:
+        bilby_samples: dict of Bilby parameter arrays
+        jim_samples: dict of Jim parameter arrays
+        params: list of Bilby parameter names to compare
+        jim_to_bilby: dict mapping Jim names to Bilby names
+        n_bins: number of bins for histograms
+        
+    Returns:
+        dict: JS distance for each parameter
+    """
+    js_distances = {}
+    bilby_to_jim = {v: k for k, v in jim_to_bilby.items()}
+    
+    for bilby_p in params:
+        jim_p = bilby_to_jim.get(bilby_p)
+        if not jim_p or jim_p not in jim_samples:
+            continue
+            
+        # Get samples
+        bilby_data = bilby_samples[bilby_p]
+        jim_data = jim_samples[jim_p]
+        
+        # Define bins based on combined range
+        combined_min = min(bilby_data.min(), jim_data.min())
+        combined_max = max(bilby_data.max(), jim_data.max())
+        bins = np.linspace(combined_min, combined_max, n_bins + 1)
+        
+        # Compute histograms
+        bilby_hist, _ = np.histogram(bilby_data, bins=bins, density=True)
+        jim_hist, _ = np.histogram(jim_data, bins=bins, density=True)
+        
+        # Normalize to probability distributions
+        bilby_hist = bilby_hist / bilby_hist.sum()
+        jim_hist = jim_hist / jim_hist.sum()
+        
+        # Add small epsilon to avoid log(0)
+        epsilon = 1e-10
+        bilby_hist = bilby_hist + epsilon
+        jim_hist = jim_hist + epsilon
+        
+        # Renormalize
+        bilby_hist = bilby_hist / bilby_hist.sum()
+        jim_hist = jim_hist / jim_hist.sum()
+        
+        # Calculate JS distance
+        jsd = jensenshannon(bilby_hist, jim_hist)
+        js_distances[bilby_p] = float(jsd)
+    
+    return js_distances
+
+
 def plot(args_tuple):
     """Generate plot for one event."""
     event, sampler, run_id, waveform, base_dir = args_tuple
@@ -220,7 +277,7 @@ def plot(args_tuple):
     jim_file = base / "outdir" / waveform / sampler / run_id / event / "samples.csv"
     if not jim_file.exists():
         print(f"✗ {event}: No Jim result")
-        return False
+        return (False, None, None)
     
     jim_samples = load_jim(jim_file)
     
@@ -229,7 +286,7 @@ def plot(args_tuple):
     result_file = list(bilby_dir.glob("result/*_result.hdf5"))
     if not result_file:
         print(f"✗ {event}: No Bilby result")
-        return False
+        return (False, None, None)
     
     bilby_df, time_reference, reference_frame = load_bilby(result_file[0])
     bilby_samples = {col: bilby_df[col].values for col in bilby_df.columns}
@@ -241,7 +298,10 @@ def plot(args_tuple):
     common = get_common_params(jim_samples, bilby_samples, jim_to_bilby)
     if not common:
         print(f"✗ {event}: No common parameters")
-        return False
+        return (False, None, None)
+    
+    # Calculate JS distances
+    js_distances = calculate_js_distance(bilby_samples, jim_samples, common, jim_to_bilby)
     
     # Prepare data
     jim_data = prepare_data(jim_samples, common, jim_to_bilby=jim_to_bilby)
@@ -249,6 +309,9 @@ def plot(args_tuple):
     
     # Plot
     labels = [LABELS[p] for p in common]
+    
+    # Create custom titles with JS distance values
+    titles = [f"JSD = {js_distances[p]:.3f}" for p in common]
     
     fig = corner.corner(
         bilby_data, color=COLORS['bilby'], alpha=0.6,
@@ -261,7 +324,7 @@ def plot(args_tuple):
 
     corner.corner(
         jim_data, fig=fig, labels=labels, color=COLORS[sampler],
-        show_titles=True, quantiles=[0.16, 0.5, 0.84],
+        titles=titles, show_titles=True,
         levels=(1 - np.exp(-0.5), 1 - np.exp(-2), 1 - np.exp(-4.5)),
         plot_density=True, plot_datapoints=True, fill_contours=True,
         hist_kwargs={'alpha': 0.8, 'density': True},
@@ -282,7 +345,9 @@ def plot(args_tuple):
     plt.close(fig)
     
     print(f"✓ {output}")
-    return True
+    
+    # Return success status and JS distances
+    return (True, event, js_distances)
 
 
 def main():
@@ -326,17 +391,47 @@ def main():
     # Process with multiprocessing
     success = 0
     failed = 0
+    all_js_distances = []
     
     with Pool(processes=n_processes) as pool:
         results = pool.map(plot, plot_args)
     
     for result in results:
-        if result:
+        status, event_name, js_divs = result
+        if status:
             success += 1
+            if js_divs:
+                # Create row with event name and all parameter JS distances
+                row = {'event': event_name}
+                row.update(js_divs)
+                # Add flag if any parameter exceeds threshold
+                row['flagged'] = any(jsd > JSD_THRESHOLD for jsd in js_divs.values())
+                all_js_distances.append(row)
         else:
             failed += 1
     
     print(f"\nSummary: {success} success, {failed} failed")
+    
+    # Save all JS distances to CSV with flagging column
+    if all_js_distances:
+        plot_dir = base / "plots" / args.waveform / args.sampler / run_id
+        js_csv = plot_dir / "js_distances.csv"
+        
+        # Create DataFrame and reorder columns: flagged, event, then parameters
+        js_df = pd.DataFrame(all_js_distances)
+        param_cols = [col for col in js_df.columns if col not in ['event', 'flagged']]
+        js_df = js_df[['flagged', 'event'] + param_cols]
+        
+        js_df.to_csv(js_csv, index=False)
+        
+        n_flagged = js_df['flagged'].sum()
+        print(f"\nSaved JS distances for {len(all_js_distances)} events to: {js_csv}")
+        if n_flagged > 0:
+            print(f"Flagged {n_flagged} events with at least one parameter JSD > {JSD_THRESHOLD}")
+        else:
+            print(f"No events flagged (all JS distances < {JSD_THRESHOLD})")
+    else:
+        print(f"\nNo JS distances to save.")
 
 
 if __name__ == "__main__":
