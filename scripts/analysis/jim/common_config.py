@@ -41,7 +41,11 @@ from jimgw.core.single_event.transforms import (
 # Path configurations
 # =============================================================================
 
-DEFAULT_OUTPUT_DIR = "/home/tng/projects/jim-catalogue/outdir"
+import os
+# Use relative path from this script to find repo root
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(_SCRIPT_DIR)))
+DEFAULT_OUTPUT_DIR = os.path.join(_REPO_ROOT, "outdir")
 DEFAULT_WAVEFORM = "IMRPhenomPv2"
 
 # Unit cube bounds for nested sampling
@@ -300,7 +304,7 @@ def setup_sample_transforms(data_dump, sampler_type, ifos):
                 ),
             ])
         
-    elif sampler_type == "flowmc" or sampler_type == "smc":
+    elif sampler_type == "flowmc" or sampler_type == "blackjax-smc":
         # For FlowMC/SMC, we stay in prior space but add periodic transforms
         sample_transforms = [
             # PeriodicTransform(name_mapping=(["periodic_1", "phi_jl"], ["phi_jl_x", "phi_jl_y"]), xmin=0.0, xmax=2 * jnp.pi),
@@ -505,10 +509,12 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         'likelihood_transforms': likelihood_transforms,
     }
     
-    if sampler_type == "blackjax-ns-aw":
+    if sampler_type == "blackjax-smc" or sampler_type == "blackjax-ns-aw":
         config['logprior_fn'] = create_logprior_fn(prior, sample_transforms)
         config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms)
-        config['periodic_mask'] = create_periodic_mask(prior, sample_transforms)
-        config['unit_cube_stepper'] = create_unit_cube_stepper(config['periodic_mask'])
+
+        if sampler_type == "blackjax-ns-aw":
+            config['periodic_mask'] = create_periodic_mask(prior, sample_transforms)
+            config['unit_cube_stepper'] = create_unit_cube_stepper(config['periodic_mask'])
     
     return config
