@@ -6,7 +6,7 @@
 # Define usage
 usage() {
     echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode]"
-    echo "  sampler       Sampler to use: blackjax-ns-aw or flowmc (required)"
+    echo "  sampler       Sampler to use: blackjax-ns-aw, flowmc, or blackjax-smc (required)"
     echo "  -r run_id     Run identifier (default: test)"
     echo "  -w waveform   Waveform model (default: IMRPhenomPv2)"
     echo "  -t test_mode  Test mode (default: 0)"
@@ -27,8 +27,8 @@ SAMPLER="$1"
 shift  # Remove first argument so getopts can process the rest
 
 # Validate sampler
-if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|flowmc)$ ]]; then
-    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw or flowmc."
+if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|flowmc|blackjax-smc)$ ]]; then
+    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw, flowmc, or blackjax-smc."
     usage
 fi
 

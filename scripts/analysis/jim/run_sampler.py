@@ -12,8 +12,7 @@ import sys
 SAMPLERS = {
     'blackjax-ns-aw': 'Nested sampling with acceptance walk',
     'flowmc': 'FlowMC with normalizing flows',
-    # Add more as implemented
-    # 'smc': 'Adaptive tempered SMC',
+    'blackjax-smc': 'Sequential Monte Carlo with adaptive tempering',
 }
 
 
@@ -26,6 +25,7 @@ def create_parser():
 Available samplers:
   blackjax-ns-aw  - BlackJAX Nested sampling with acceptance walk
   flowmc          - FlowMC
+  blackjax-smc    - BlackJAX Sequential Monte Carlo with adaptive tempering
 
 Example:
   python run_sampler.py blackjax-ns-aw --event GW150914_095045 --run-id test_run_1
@@ -132,6 +132,14 @@ def main():
         elif args.sampler == 'flowmc':
             from samplers.flowmc import run_flowmc
             run_flowmc(
+                event_name=args.event,
+                config=config,
+                output_dir=output_dir,
+                seed=args.seed
+            )
+        elif args.sampler == 'blackjax-smc':
+            from samplers.blackjax_smc import run_blackjax_smc
+            run_blackjax_smc(
                 event_name=args.event,
                 config=config,
                 output_dir=output_dir,

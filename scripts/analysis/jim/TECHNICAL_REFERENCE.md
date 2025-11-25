@@ -53,6 +53,17 @@ Creates:
 
 **Output:** CSV file with posterior samples
 
+### BlackJAX Sequential Monte Carlo (blackjax-smc)
+
+**Main Parameters:**
+- `n_particles`: Number of SMC particles (default: 1000)
+- `n_mcmc_steps_factor`: MCMC steps = factor × n_dims (default: 5)
+- `target_ess`: Target effective sample size fraction (default: 0.9)
+
+**Termination:** λ reaches 1.0 (full posterior)
+
+**Output:** CSV file with weighted posterior samples
+
 ### FlowMC (flowmc)
 
 **Main Parameters:**
@@ -113,7 +124,14 @@ The prior space parameters depend on the reference frames:
 - All parameters bounded [0, 1] via BoundToBound transforms
 - Periodic wrapping in unit cube for: phi_jl, phi_12, phase_c, psi, ra/azimuth
 
-### Sampling Space (FlowMC/SMC)
+### Sampling Space (BlackJAX SMC)
+
+**Prior Space (15 params):**
+- Same as prior parameters (no unit cube transformation)
+- Internal representation: flat arrays for BlackJAX compatibility
+- Periodic wrapping in unit cube for: phi_jl, phi_12, phase_c, psi, ra/azimuth
+
+### Sampling Space (FlowMC)
 
 **Augmented Space (20 params):**
 - Original 15 prior parameters
@@ -156,14 +174,11 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 - Rows: Posterior samples
 - Load with: `pd.read_csv('samples.csv')`
 
-**Nested Sampling Notes:**
-- Samples are weighted by nested sampling algorithm
-
 **Metadata JSON:**
 ```json
 {
   "event_name": "GW150914_095045",
-  "sampler": "blackjax_ns_aw",
+  "sampler": "blackjax_ns_aw",  // or "blackjax_smc" or "flowmc"
   "seed": 42,
   "sampling_time_seconds": 1234.56,
   "n_live": 1000,           // Nested sampling

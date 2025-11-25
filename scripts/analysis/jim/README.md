@@ -8,6 +8,9 @@
 # Nested sampling
 python run_sampler.py blackjax-ns-aw --event GW150914_095045 --run-id test
 
+# Sequential Monte Carlo
+python run_sampler.py blackjax-smc --event GW150914_095045 --run-id test
+
 # FlowMC
 python run_sampler.py flowmc --event GW150914_095045 --run-id test
 ```
@@ -31,7 +34,7 @@ bash submit.sh blackjax-ns-aw -w IMRPhenomPv2 -r my_run
 **Usage:** `submit.sh <sampler> [-r run_id] [-w waveform] [-t]`
 
 **Arguments:**
-- `<sampler>`: Sampler to use - `blackjax-ns-aw` or `flowmc` (required)
+- `<sampler>`: Sampler to use - `blackjax-ns-aw`, `blackjax-smc`, or `flowmc` (required)
 
 **Options:**
 - `-r`: Run ID (default: test)
@@ -44,6 +47,7 @@ bash submit.sh blackjax-ns-aw -w IMRPhenomPv2 -r my_run
 
 Edit sampler files directly:
 - `samplers/blackjax_ns_aw.py`: `n_live`, `n_delete_frac`
+- `samplers/blackjax_smc.py`: `n_particles`, `n_mcmc_steps_factor`, `target_ess`
 - `samplers/flowmc.py`: `n_chains`, `n_local_steps`, etc.
 
 ### Cluster Resources
@@ -65,6 +69,7 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 ## Available Samplers
 
 - **blackjax-ns-aw**: Nested sampling with acceptance walk
+- **blackjax-smc**: Sequential Monte Carlo with adaptive tempering
 - **flowmc**: FlowMC with normalizing flows
 
 ## More Information
