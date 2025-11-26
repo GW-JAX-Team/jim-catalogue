@@ -195,6 +195,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_samples': len(df),
         'n_annealing_steps': steps,
         'effective_sample_size': float(ess),
+        'n_likelihood_evaluations': n_mcmc_steps * steps * n_particles,
     }
     
     metadata_file = os.path.join(output_dir, "metadata.json")
