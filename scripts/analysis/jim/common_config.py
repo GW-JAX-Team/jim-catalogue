@@ -89,7 +89,7 @@ def setup_detectors(data_dump):
         print(f"Using strain data from bilby data dump for {ifo_name}")
         
         jim_data = Data.from_fd(
-            fd=ifo_bilby.frequency_domain_strain,
+            fd_strain=ifo_bilby.frequency_domain_strain,
             frequencies=ifo_bilby.frequency_array,
             epoch=ifo_bilby.start_time,
             name=ifo_name + "_fd_data",
