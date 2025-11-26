@@ -10,7 +10,6 @@ from jax.flatten_util import ravel_pytree
 from jax.tree_util import tree_map
 import jax.random
 import jax.numpy as jnp
-import tqdm
 from blackjax import inner_kernel_tuning, adaptive_tempered_smc
 from blackjax.smc import extend_params
 from blackjax.smc.tuning.from_particles import particles_covariance_matrix
@@ -115,24 +114,23 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     state = smc_alg.init(initial_position_flat)
     
-    @jax.jit
-    def one_step(carry, xs):
-        state, k = carry
-        k, subk = jax.random.split(k, 2)
-        state, info = smc_alg.step(subk, state)
-        return (state, k), info
+    def cond_fn(carry):
+        state, _, _ = carry
+        return state[0].lmbda < 1
     
-    # Run SMC with progress bar
+    def body_fn(carry):
+        state, key, step_count = carry
+        key, subkey = jax.random.split(key, 2)
+        state, info = smc_alg.step(subkey, state)
+        return (state, key, step_count + 1)
+    
+    # Run SMC with JAX while_loop
     print("Starting SMC sampling...")
     sampling_start_time = time.time()
     
-    steps = 0
-    
-    with tqdm.tqdm(desc="Annealing steps", unit=" step") as pbar:
-        while state[0].lmbda < 1:
-            (state, rng_key), smc_info = one_step((state, rng_key), None)
-            steps += 1
-            pbar.update(1)
+    init_carry = (state, rng_key, 0)
+    state, rng_key, steps = jax.lax.while_loop(cond_fn, body_fn, init_carry)
+    steps = int(steps)
     
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
@@ -197,7 +195,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_samples': len(df),
         'n_annealing_steps': steps,
         'effective_sample_size': float(ess),
-        'ess_fraction': float(ess / n_particles),
     }
     
     metadata_file = os.path.join(output_dir, "metadata.json")
