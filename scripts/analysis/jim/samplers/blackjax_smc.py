@@ -54,7 +54,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         initial_position = jax.vmap(transform.forward)(initial_position)
     
     # Flatten particles to arrays for BlackJAX SMC
-    # Get a single sample to create the unflatten function
+    # NOTE: ravel_pytree uses alphabetical key ordering (deterministic)
+    # We create unflatten_fn ONCE here and reuse it throughout to ensure
+    # consistent parameter mapping between flat arrays and dict structures
     single_sample_dict = jax.tree_util.tree_map(lambda x: x[0], initial_position)
     single_sample_flat, unflatten_fn = jax.flatten_util.ravel_pytree(single_sample_dict)
     
