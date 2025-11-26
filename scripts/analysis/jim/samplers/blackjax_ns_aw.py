@@ -73,7 +73,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     
     step_fn = jax.jit(nested_sampler.step)
     
-    # Run nested sampling with progress bar
+    # Run nested sampling
     print("Starting nested sampling...")
     sampling_start_time = time.time()
     dead = []
