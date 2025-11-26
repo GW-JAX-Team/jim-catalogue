@@ -6,6 +6,8 @@ import os
 import json
 import time
 import jax
+from jax.flatten_util import ravel_pytree
+from jax.tree_util import tree_map
 import jax.random
 import jax.numpy as jnp
 import tqdm
@@ -57,11 +59,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # NOTE: ravel_pytree uses alphabetical key ordering (deterministic)
     # We create unflatten_fn ONCE here and reuse it throughout to ensure
     # consistent parameter mapping between flat arrays and dict structures
-    single_sample_dict = jax.tree_util.tree_map(lambda x: x[0], initial_position)
-    single_sample_flat, unflatten_fn = jax.flatten_util.ravel_pytree(single_sample_dict)
+    single_sample_dict = tree_map(lambda x: x[0], initial_position)
+    single_sample_flat, unflatten_fn = ravel_pytree(single_sample_dict)
     
     # Flatten all particles
-    initial_position_flat = jax.vmap(lambda x: jax.flatten_util.ravel_pytree(x)[0])(initial_position)
+    initial_position_flat = jax.vmap(lambda x: ravel_pytree(x)[0])(initial_position)
     
     # Create logprior and loglikelihood functions that work with flat arrays
     def logprior_fn(x_flat):
