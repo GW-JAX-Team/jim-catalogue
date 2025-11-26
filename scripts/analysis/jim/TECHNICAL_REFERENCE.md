@@ -48,6 +48,8 @@ Creates:
 - `n_delete_frac`: Fraction deleted per batch (default: 0.5)
 - `n_target`: Target accepted steps (60)
 - `max_mcmc`: Max MCMC steps (5000)
+- `max_proposals`: Max attempts for valid unit cube sample (1000)
+- `termination_dlogz`: Termination condition (0.1)
 
 **Termination:** dlogZ < 0.1
 
@@ -180,12 +182,11 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
   "event_name": "GW150914_095045",
   "sampler": "blackjax_ns_aw",  // or "blackjax_smc" or "flowmc"
   "seed": 42,
-  "sampling_time_seconds": 1234.56,
-  "n_live": 1000,           // Nested sampling
-  "logZ": -1234.5,          // Nested sampling
-  "logZ_error": 0.5,        // Nested sampling
-  "n_chains": 1000,         // FlowMC
-  "n_samples": 10000        // FlowMC
+  "sampling_time_minutes": 20.58,
+  "n_live": 1000,                      // Nested sampling
+  "n_particles": 1000,                 // SMC
+  "n_chains": 1000,                    // FlowMC
+  "n_likelihood_evaluations": 500000,  // All samplers
   ...
 }
 ```

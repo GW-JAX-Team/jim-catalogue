@@ -68,7 +68,7 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 
 ## Available Samplers
 
-- **blackjax-ns-aw**: Nested sampling with acceptance walk
+- **blackjax-ns-aw**: Nested sampling with acceptance walk kernel
 - **blackjax-smc**: Sequential Monte Carlo with adaptive tempering
 - **flowmc**: FlowMC with normalizing flows
 
