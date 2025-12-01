@@ -81,7 +81,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         kernel = build_additive_step()
         
         def proposal_distribution(key, position):
-            return jax.random.multivariate_normal(key, position, cov)
+            return jax.random.multivariate_normal(key, jnp.zeros_like(position), cov)
         
         return kernel(
             key,
