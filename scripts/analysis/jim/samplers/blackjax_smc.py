@@ -25,8 +25,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     """Run BlackJAX Sequential Monte Carlo with adaptive tempering for a single event."""
     
     # Sampler configuration (edit these values directly to change settings)
-    n_particles = 1000
-    n_mcmc_steps_factor = 5  # Factor to multiply by number of dimensions to get n_mcmc_steps
+    n_particles = 20000
+    # n_mcmc_steps_factor = 50  # Factor to multiply by number of dimensions to get n_mcmc_steps
+    n_mcmc_steps = 500
     target_ess = 0.9  # Target effective sample size (as fraction)
     
     print("=" * 70)
@@ -41,7 +42,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     loglikelihood_fn_dict = config['loglikelihood_fn']
 
     # Configure SMC sampler
-    n_mcmc_steps = prior.n_dims * n_mcmc_steps_factor
+    # n_mcmc_steps = prior.n_dims * n_mcmc_steps_factor
     
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Target ESS: {target_ess}")
@@ -73,9 +74,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         x_dict = unflatten_fn(x_flat)
         return loglikelihood_fn_dict(x_dict)
     
-    # Compute initial covariance from particles
-    init_params = {"cov": particles_covariance_matrix(initial_position_flat)}
-    
     # Define MCMC step function (Random Walk with normal proposal)
     def step(key, state, logdensity, cov):
         kernel = build_additive_step()
@@ -89,6 +87,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
             logdensity,
             proposal_distribution
         )
+    
+    # Compute initial covariance from particles
+    init_params = {"cov": particles_covariance_matrix(initial_position_flat)}
     
     # Define parameter update function to adapt covariance during tempering
     def mcmc_parameter_update_fn(key, state, info):
