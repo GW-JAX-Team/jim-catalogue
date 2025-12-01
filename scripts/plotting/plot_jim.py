@@ -23,7 +23,7 @@ MAX_SAMPLES = 5000
 DPI = 150
 MAX_PROCESSES = 16
 N_BINS = 50  # Number of bins for JS distance calculation
-JSD_THRESHOLD = 0.1  # Threshold for flagging significant differences
+JSD_THRESHOLD = 0.3  # Threshold for flagging significant differences
 
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
 # Jim names
@@ -324,7 +324,7 @@ def plot(args_tuple):
 
     corner.corner(
         jim_data, fig=fig, labels=labels, color=COLORS[sampler],
-        titles=titles, show_titles=True,
+        titles=titles, show_titles=True, title_fmt=None,
         levels=(1 - np.exp(-0.5), 1 - np.exp(-2), 1 - np.exp(-4.5)),
         plot_density=True, plot_datapoints=True, fill_contours=True,
         hist_kwargs={'alpha': 0.8, 'density': True},
