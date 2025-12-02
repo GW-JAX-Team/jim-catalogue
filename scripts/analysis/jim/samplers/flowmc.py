@@ -68,22 +68,21 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     sample_transforms = config['sample_transforms']
     likelihood_transforms = config['likelihood_transforms']
 
-    # Adjust mala step size
-    mala_step_size_matrix = jnp.eye(prior.n_dims)
-
+    # Get parameter names after transforms
     parameter_names = prior.parameter_names
     for transform in sample_transforms:
         parameter_names = transform.propagate_name(parameter_names)
 
+    mala_step_size_array = jnp.ones(prior.n_dims)
     for k, v in mala_step_size_scale.items():
         try:
             index = parameter_names.index(k)
-            mala_step_size_matrix = mala_step_size_matrix.at[index, index].set(v)
+            mala_step_size_array = mala_step_size_array.at[index].set(v)
         except ValueError:
             print(f"Skipping MALA step size scaling for parameter '{k}': not found in parameter names.")
             pass  # Parameter not in the list
 
-    mala_step_size *= mala_step_size_matrix
+    mala_step_size *= mala_step_size_array
 
     # if periodic:
     #     periodic_dict = {}
@@ -285,7 +284,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_training_loops': n_training_loops,
         'n_production_loops': n_production_loops,
         'n_epochs': n_epochs,
-        'mala_step_size': mala_step_size.diagonal().tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
+        'mala_step_size': mala_step_size.tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
         'chain_batch_size': chain_batch_size,
         # 'periodic': periodic,
         'rq_spline_hidden_units': rq_spline_hidden_units,
