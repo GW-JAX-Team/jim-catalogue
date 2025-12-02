@@ -514,7 +514,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms)
 
         if sampler_type == "blackjax-ns-aw":
-            config['periodic_mask'] = create_periodic_mask(prior, sample_transforms)
-            config['unit_cube_stepper'] = create_unit_cube_stepper(config['periodic_mask'])
+            periodic_mask = create_periodic_mask(prior, sample_transforms)
+            config['unit_cube_stepper'] = create_unit_cube_stepper(periodic_mask)
     
     return config
