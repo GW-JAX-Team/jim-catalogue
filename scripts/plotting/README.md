@@ -39,7 +39,7 @@ python plot_jim.py blackjax-ns-aw
 
 **Output:**
 - Corner plots: `plots/IMRPhenomPv2/{sampler}/{run_id}/{event}.jpg`
-- JS distance CSV: `plots/IMRPhenomPv2/{sampler}/{run_id}/js_distances.csv`
+- JS divergence CSV: `plots/IMRPhenomPv2/{sampler}/{run_id}/js_divergences.csv`
 
 **SLURM Submission:**
 

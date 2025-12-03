@@ -22,8 +22,8 @@ from scipy.spatial.distance import jensenshannon
 MAX_SAMPLES = 5000
 DPI = 150
 MAX_PROCESSES = 16
-N_BINS = 50  # Number of bins for JS distance calculation
-JSD_THRESHOLD = 0.3  # Threshold for flagging significant differences
+N_BINS = 50  # Number of bins for JS divergence calculation
+JSD_THRESHOLD = 0.1  # Threshold for flagging significant differences
 
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
 # Jim names
@@ -69,7 +69,7 @@ COLORS = {
     'blackjax-smc': mcolors.to_hex(palette[4]),   # Pink
     'bilby': mcolors.to_hex(palette[1])        # Orange
 }
-NAMES = {'flowmc': 'FlowMC', 'blackjax-ns-aw': 'Blackjax NS', 'blackjax-smc': 'Blackjax SMC'}
+NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS', 'blackjax-smc': 'BlackJAX SMC'}
 
 
 def load_jim(path):
@@ -215,8 +215,8 @@ def prepare_data(samples, params, jim_to_bilby=None):
     return arr
 
 
-def calculate_js_distance(bilby_samples, jim_samples, params, jim_to_bilby, n_bins=N_BINS):
-    """Calculate Jensen-Shannon distance for each parameter's 1D marginal.
+def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby, n_bins=N_BINS):
+    """Calculate Jensen-Shannon divergence for each parameter's 1D marginal.
     
     Args:
         bilby_samples: dict of Bilby parameter arrays
@@ -226,9 +226,9 @@ def calculate_js_distance(bilby_samples, jim_samples, params, jim_to_bilby, n_bi
         n_bins: number of bins for histograms
         
     Returns:
-        dict: JS distance for each parameter
+        dict: JS divergence for each parameter
     """
-    js_distances = {}
+    js_divergences = {}
     bilby_to_jim = {v: k for k, v in jim_to_bilby.items()}
     
     for bilby_p in params:
@@ -262,11 +262,11 @@ def calculate_js_distance(bilby_samples, jim_samples, params, jim_to_bilby, n_bi
         bilby_hist = bilby_hist / bilby_hist.sum()
         jim_hist = jim_hist / jim_hist.sum()
         
-        # Calculate JS distance
-        jsd = jensenshannon(bilby_hist, jim_hist)
-        js_distances[bilby_p] = float(jsd)
+        # Calculate JS divergence
+        jsd = jensenshannon(bilby_hist, jim_hist, base=2) ** 2
+        js_divergences[bilby_p] = float(jsd)
     
-    return js_distances
+    return js_divergences
 
 
 def plot(args_tuple):
@@ -301,8 +301,8 @@ def plot(args_tuple):
         print(f"✗ {event}: No common parameters")
         return (False, None, None)
     
-    # Calculate JS distances
-    js_distances = calculate_js_distance(bilby_samples, jim_samples, common, jim_to_bilby)
+    # Calculate JS divergences
+    js_divergences = calculate_js_divergence(bilby_samples, jim_samples, common, jim_to_bilby)
     
     # Prepare data
     jim_data = prepare_data(jim_samples, common, jim_to_bilby=jim_to_bilby)
@@ -311,8 +311,8 @@ def plot(args_tuple):
     # Plot
     labels = [LABELS[p] for p in common]
     
-    # Create custom titles with JS distance values
-    titles = [f"JSD = {js_distances[p]:.3f}" for p in common]
+    # Create custom titles with JS divergence values
+    titles = [f"JSD = {js_divergences[p]:.3f}" for p in common]
     
     fig = corner.corner(
         bilby_data, color=COLORS['bilby'], alpha=0.6,
@@ -347,8 +347,8 @@ def plot(args_tuple):
     
     print(f"✓ {output}")
     
-    # Return success status and JS distances
-    return (True, event, js_distances)
+    # Return success status and JS divergences
+    return (True, event, js_divergences)
 
 
 def main():
@@ -392,7 +392,7 @@ def main():
     # Process with multiprocessing
     success = 0
     failed = 0
-    all_js_distances = []
+    all_js_divergences = []
     
     with Pool(processes=n_processes) as pool:
         results = pool.map(plot, plot_args)
@@ -402,37 +402,37 @@ def main():
         if status:
             success += 1
             if js_divs:
-                # Create row with event name and all parameter JS distances
+                # Create row with event name and all parameter JS divergences
                 row = {'event': event_name}
                 row.update(js_divs)
                 # Add flag if any parameter exceeds threshold
                 row['flagged'] = any(jsd > JSD_THRESHOLD for jsd in js_divs.values())
-                all_js_distances.append(row)
+                all_js_divergences.append(row)
         else:
             failed += 1
     
     print(f"\nSummary: {success} success, {failed} failed")
     
-    # Save all JS distances to CSV with flagging column
-    if all_js_distances:
+    # Save all JS divergences to CSV with flagging column
+    if all_js_divergences:
         plot_dir = base / "plots" / args.waveform / args.sampler / run_id
-        js_csv = plot_dir / "js_distances.csv"
+        js_csv = plot_dir / "js_divergences.csv"
         
         # Create DataFrame and reorder columns: flagged, event, then parameters
-        js_df = pd.DataFrame(all_js_distances)
+        js_df = pd.DataFrame(all_js_divergences)
         param_cols = [col for col in js_df.columns if col not in ['event', 'flagged']]
         js_df = js_df[['flagged', 'event'] + param_cols]
         
         js_df.to_csv(js_csv, index=False)
         
         n_flagged = js_df['flagged'].sum()
-        print(f"\nSaved JS distances for {len(all_js_distances)} events to: {js_csv}")
+        print(f"\nSaved JS divergences for {len(all_js_divergences)} events to: {js_csv}")
         if n_flagged > 0:
             print(f"Flagged {n_flagged} events with at least one parameter JSD > {JSD_THRESHOLD}")
         else:
-            print(f"No events flagged (all JS distances < {JSD_THRESHOLD})")
+            print(f"No events flagged (all JS divergences < {JSD_THRESHOLD})")
     else:
-        print(f"\nNo JS distances to save.")
+        print(f"\nNo JS divergences to save.")
 
 
 if __name__ == "__main__":
