@@ -69,6 +69,22 @@ For batch processing, use submit.sh instead.
         help='Waveform model name (default: IMRPhenomPv2)'
     )
     
+    # FlowMC-specific options
+    parser.add_argument(
+        '--periodic',
+        action='store_true',
+        default=False,
+        help='FlowMC only: enable periodic boundary conditions (default: off)'
+    )
+    
+    parser.add_argument(
+        '--local-sampler',
+        type=str,
+        default='MALA',
+        choices=['MALA', 'HMC', 'GRW'],
+        help='FlowMC only: local MCMC kernel (default: MALA)'
+    )
+    
     return parser
 
 
@@ -101,7 +117,9 @@ def main():
         config = setup_complete_configuration(
             event_name=args.event,
             sampler_type=args.sampler,
-            waveform=args.waveform
+            waveform=args.waveform,
+            use_periodic=args.periodic,
+            local_sampler_type=args.local_sampler,
         )
         print("Configuration complete!")
         print()
@@ -135,7 +153,8 @@ def main():
                 event_name=args.event,
                 config=config,
                 output_dir=output_dir,
-                seed=args.seed
+                seed=args.seed,
+                local_sampler_type=args.local_sampler,
             )
         elif args.sampler == 'blackjax-smc':
             from samplers.blackjax_smc import run_blackjax_smc

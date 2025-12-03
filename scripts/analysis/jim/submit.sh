@@ -5,7 +5,7 @@
 
 # Define usage
 usage() {
-    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode]"
+    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-p] [-k kernel]"
     echo "  sampler       Sampler to use: blackjax-ns-aw, flowmc, or blackjax-smc (required)"
     echo "  -r run_id     Run identifier (default: test)"
     echo "  -w waveform   Waveform model (default: IMRPhenomPv2)"
@@ -13,6 +13,8 @@ usage() {
     echo "                0: Full run (all events)"
     echo "                1: Quick test with GW150914_095045"
     echo "                2: GPU memory test with GW230627_015337"
+    echo "  -p            FlowMC only: enable periodic boundary conditions (default: off)"
+    echo "  -k kernel     FlowMC only: local MCMC kernel (MALA, HMC, GRW, default: MALA)"
     exit 1
 }
 
@@ -36,13 +38,17 @@ fi
 RUN_ID="test"
 WAVEFORM="IMRPhenomPv2"
 TEST_MODE=0
+PERIODIC=0
+KERNEL="MALA"
 
 # Parse command line arguments
-while getopts "r:w:t:" opt; do
+while getopts "r:w:t:pk:" opt; do
     case $opt in
         r) RUN_ID=$OPTARG ;;
         w) WAVEFORM=$OPTARG ;;
         t) TEST_MODE=$OPTARG ;;
+        p) PERIODIC=1 ;;
+        k) KERNEL=$OPTARG ;;
         ?) usage ;;
     esac
 done
@@ -50,6 +56,12 @@ done
 # Validate test mode
 if ! [[ "$TEST_MODE" =~ ^[0-2]$ ]]; then
     echo "Error: Invalid test mode '$TEST_MODE'. Must be 0, 1, or 2."
+    usage
+fi
+
+# Validate kernel (only relevant for flowmc)
+if ! [[ "$KERNEL" =~ ^(MALA|HMC|GRW)$ ]]; then
+    echo "Error: Invalid kernel '$KERNEL'. Must be MALA, HMC, or GRW."
     usage
 fi
 
@@ -107,6 +119,10 @@ echo "Run ID: $RUN_ID"
 echo "Waveform: $WAVEFORM"
 echo "Output dir: $OUTDIR"
 echo "Test mode: $TEST_MODE"
+if [ "$SAMPLER" = "flowmc" ]; then
+    echo "Periodic: $PERIODIC"
+    echo "Kernel: $KERNEL"
+fi
 echo "=============================="
 
 # Submit jobs for each event
@@ -137,6 +153,8 @@ for EVENT in $EVENT_LIST; do
     sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$JOB_SCRIPT"
     sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$JOB_SCRIPT"
     sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$JOB_SCRIPT"
+    sed -i "s|{{{PERIODIC}}}|$PERIODIC|g" "$JOB_SCRIPT"
+    sed -i "s|{{{KERNEL}}}|$KERNEL|g" "$JOB_SCRIPT"
     
     # Make executable
     chmod +x "$JOB_SCRIPT"

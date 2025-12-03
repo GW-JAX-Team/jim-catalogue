@@ -99,7 +99,7 @@ def setup_detectors(data_dump):
     return jim_ifos
 
 
-def setup_prior(data_dump, sampler_type):
+def setup_prior(data_dump, sampler_type, use_periodic=True):
     """Create prior distribution from bilby priors_dict."""
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
@@ -154,20 +154,20 @@ def setup_prior(data_dump, sampler_type):
         zenith_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["zenith"])])
         prior_list.extend([azimuth_prior, zenith_prior])
 
-    # if sampler_type == "flowmc":
-    #     periodic_priors = [
-    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_1"])]),
-    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_2"])]),
-    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_3"])]),
-    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_4"])]),
-    #         SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_5"])]),
-    #     ]
-    #     prior_list.extend(periodic_priors)
+    if sampler_type == "flowmc" and use_periodic:
+        periodic_priors = [
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_1"])]),
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_2"])]),
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_3"])]),
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_4"])]),
+            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_5"])]),
+        ]
+        prior_list.extend(periodic_priors)
 
     return CombinePrior(prior_list)
 
 
-def setup_sample_transforms(data_dump, sampler_type, ifos):
+def setup_sample_transforms(data_dump, sampler_type, ifos, use_periodic=True):
     """Create transforms from prior to sampling space."""
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
@@ -305,14 +305,17 @@ def setup_sample_transforms(data_dump, sampler_type, ifos):
             ])
         
     elif sampler_type == "flowmc" or sampler_type == "blackjax-smc":
-        # For FlowMC/SMC, we stay in prior space but add periodic transforms
-        sample_transforms = [
-            # PeriodicTransform(name_mapping=(["periodic_1", "phi_jl"], ["phi_jl_x", "phi_jl_y"]), xmin=0.0, xmax=2 * jnp.pi),
-            # PeriodicTransform(name_mapping=(["periodic_2", "phi_12"], ["phi_12_x", "phi_12_y"]), xmin=0.0, xmax=2 * jnp.pi),
-            # PeriodicTransform(name_mapping=(["periodic_3", "phase_c"], ["phase_c_x", "phase_c_y"]), xmin=0.0, xmax=2 * jnp.pi),
-            # PeriodicTransform(name_mapping=(["periodic_4", "psi"], ["psi_x", "psi_y"]), xmin=0.0, xmax=jnp.pi),
-            # PeriodicTransform(name_mapping=(["periodic_5", periodic_sky_param], [f"{periodic_sky_param}_x", f"{periodic_sky_param}_y"]), xmin=0.0, xmax=2 * jnp.pi),
-        ]
+        # For FlowMC/SMC, we stay in prior space but optionally add periodic transforms
+        if use_periodic:
+            sample_transforms = [
+                PeriodicTransform(name_mapping=(["periodic_1", "phi_jl"], ["phi_jl_x", "phi_jl_y"]), xmin=0.0, xmax=2 * jnp.pi),
+                PeriodicTransform(name_mapping=(["periodic_2", "phi_12"], ["phi_12_x", "phi_12_y"]), xmin=0.0, xmax=2 * jnp.pi),
+                PeriodicTransform(name_mapping=(["periodic_3", "phase_c"], ["phase_c_x", "phase_c_y"]), xmin=0.0, xmax=2 * jnp.pi),
+                PeriodicTransform(name_mapping=(["periodic_4", "psi"], ["psi_x", "psi_y"]), xmin=0.0, xmax=jnp.pi),
+                PeriodicTransform(name_mapping=(["periodic_5", periodic_sky_param], [f"{periodic_sky_param}_x", f"{periodic_sky_param}_y"]), xmin=0.0, xmax=2 * jnp.pi),
+            ]
+        else:
+            sample_transforms = []
 
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
@@ -437,7 +440,8 @@ def create_unit_cube_stepper(periodic_mask):
 # =============================================================================
 
 def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw", 
-                                   outdir=None, waveform=None):
+                                   outdir=None, waveform=None,
+                                   use_periodic=True, local_sampler_type="MALA"):
     """
     Load event configuration from bilby data dump and setup components.
     
@@ -446,11 +450,15 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     event_name : str
         Event name (e.g., 'GW150914_095045')
     sampler_type : str
-        Sampler type: "blackjax-ns-aw" or "flowmc"
+        Sampler type: "blackjax-ns-aw", "flowmc", or "blackjax-smc"
     outdir : str, optional
         Base output directory
     waveform : str, optional
         Waveform model (default: IMRPhenomPv2)
+    use_periodic : bool, optional
+        FlowMC only: whether to use periodic boundary conditions (default: True)
+    local_sampler_type : str, optional
+        FlowMC only: local MCMC kernel type - "MALA", "HMC", or "GRW" (default: "MALA")
     
     Returns
     -------
@@ -490,9 +498,9 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     f_ref = float(data_dump.meta_data['command_line_args']['reference_frequency'])
     waveform = setup_waveform(waveform, f_ref)
     ifos = setup_detectors(data_dump)
-    sample_transforms = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos)
+    sample_transforms = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, use_periodic=use_periodic)
     likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos)
-    prior = setup_prior(data_dump, sampler_type=sampler_type)
+    prior = setup_prior(data_dump, sampler_type=sampler_type, use_periodic=use_periodic)
     likelihood = setup_likelihood(data_dump, ifos, waveform)
     
     

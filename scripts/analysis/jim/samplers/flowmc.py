@@ -28,8 +28,22 @@ from .utils import (
 )
 
 
-def run_flowmc(event_name, config, output_dir, seed=42):
-    """Run FlowMC sampling on a single event."""
+def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA"):
+    """Run FlowMC sampling on a single event.
+    
+    Parameters
+    ----------
+    event_name : str
+        Name of the event to analyze
+    config : dict
+        Configuration dictionary from setup_complete_configuration
+    output_dir : str
+        Directory to save outputs
+    seed : int
+        Random seed (default: 42)
+    local_sampler_type : str
+        Local MCMC kernel type: "MALA", "HMC", or "GRW" (default: "MALA")
+    """
     
     # Sampler configuration (edit these values directly to change settings)
     n_chains = 1000
@@ -38,12 +52,25 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_training_loops = 20
     n_production_loops = 10
     n_epochs = 20
-    mala_step_size = 2e-3  # Will be multiplied by identity matrix and scaled based on mala_step_size_scale
-    mala_step_size_scale = {
+    
+    # Step size scaling for all local samplers (applied per-parameter)
+    step_size_scale = {
         'd_L': 1e2,
         't_c': 1e-3,
         't_det': 1e-3,
     }
+    
+    # MALA-specific settings (used when local_sampler_type="MALA")
+    mala_step_size = 2e-3  # Global factor, multiplied by step_size_scale
+    
+    # HMC-specific settings (used when local_sampler_type="HMC")
+    hmc_step_size = 0.1
+    hmc_n_leapfrog = 10
+    hmc_condition_matrix = 2e-3  # Global factor, multiplied by step_size_scale
+    
+    # GRW-specific settings (used when local_sampler_type="GRW")
+    grw_step_size = 2e-3  # Global factor, multiplied by step_size_scale
+    
     chain_batch_size = 0  # 0 means full batch
     # periodic = True
     rq_spline_hidden_units = [128, 128]
@@ -77,20 +104,25 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     for transform in sample_transforms:
         parameter_names = transform.propagate_name(parameter_names)
 
-    mala_step_size_array = jnp.ones(prior.n_dims)
-    for k, v in mala_step_size_scale.items():
+    # Build step size scaling array from step_size_scale dict
+    step_size_scale_array = jnp.ones(prior.n_dims)
+    for k, v in step_size_scale.items():
         try:
             index = parameter_names.index(k)
-            mala_step_size_array = mala_step_size_array.at[index].set(v)
+            step_size_scale_array = step_size_scale_array.at[index].set(v)
         except ValueError:
-            print(f"Skipping MALA step size scaling for parameter '{k}': not found in parameter names.")
+            print(f"Skipping step size scaling for parameter '{k}': not found in parameter names.")
             pass  # Parameter not in the list
 
-    mala_step_size *= mala_step_size_array
+    # Apply scaling to all local sampler step sizes
+    mala_step_size *= step_size_scale_array
+    hmc_condition_matrix *= step_size_scale_array
+    grw_step_size *= step_size_scale_array
     
     print(f"Chains: {n_chains}, Local steps: {n_local_steps}")
     print(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
     print(f"Production loops: {n_production_loops}")
+    print(f"Local sampler: {local_sampler_type}")
     
     max_retries = 5
     
@@ -116,7 +148,12 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             n_training_loops=n_training_loops,
             n_production_loops=n_production_loops,
             n_epochs=n_epochs,
+            local_sampler_type=local_sampler_type,
             mala_step_size=mala_step_size,
+            hmc_step_size=hmc_step_size,
+            hmc_n_leapfrog=hmc_n_leapfrog,
+            hmc_condition_matrix=hmc_condition_matrix,
+            grw_step_size=grw_step_size,
             chain_batch_size=chain_batch_size,
             rq_spline_hidden_units=rq_spline_hidden_units,
             rq_spline_n_bins=rq_spline_n_bins,
@@ -278,7 +315,12 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_training_loops': n_training_loops,
         'n_production_loops': n_production_loops,
         'n_epochs': n_epochs,
+        'local_sampler_type': local_sampler_type,
         'mala_step_size': mala_step_size.tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
+        'hmc_step_size': hmc_step_size,
+        'hmc_n_leapfrog': hmc_n_leapfrog,
+        'hmc_condition_matrix': hmc_condition_matrix.tolist() if isinstance(hmc_condition_matrix, jnp.ndarray) else hmc_condition_matrix,
+        'grw_step_size': grw_step_size.tolist() if isinstance(grw_step_size, jnp.ndarray) else grw_step_size,
         'chain_batch_size': chain_batch_size,
         'rq_spline_hidden_units': rq_spline_hidden_units,
         'rq_spline_n_bins': rq_spline_n_bins,
