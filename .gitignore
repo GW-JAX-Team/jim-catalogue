@@ -44,5 +44,5 @@ logs/
 
 # Output files
 *outdir/
-plots/
+*plots/
 results/
