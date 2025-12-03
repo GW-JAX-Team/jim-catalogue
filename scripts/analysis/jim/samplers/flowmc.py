@@ -12,6 +12,10 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import arviz as az
+import corner
+from seaborn import color_palette
+import matplotlib.colors as mcolors
+from matplotlib.patches import Patch
 
 jax.config.update("jax_enable_x64", True)
 
@@ -83,15 +87,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             pass  # Parameter not in the list
 
     mala_step_size *= mala_step_size_array
-
-    # if periodic:
-    #     periodic_dict = {}
-    #     for i, name in enumerate(parameter_names):
-    #         if name in ['phase_c', 'phi_jl', 'phi_12', 'ra', 'azimuth']:
-    #             periodic_dict[i] = (0.0, 2 * jnp.pi)
-    #         elif name == 'psi':
-    #             periodic_dict[i] = (0.0, jnp.pi)
-    #     periodic = periodic_dict
     
     print(f"Chains: {n_chains}, Local steps: {n_local_steps}")
     print(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
@@ -122,7 +117,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             n_production_loops=n_production_loops,
             n_epochs=n_epochs,
             mala_step_size=mala_step_size,
-            # periodic=periodic,
             chain_batch_size=chain_batch_size,
             rq_spline_hidden_units=rq_spline_hidden_units,
             rq_spline_n_bins=rq_spline_n_bins,
@@ -286,7 +280,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_epochs': n_epochs,
         'mala_step_size': mala_step_size.tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
         'chain_batch_size': chain_batch_size,
-        # 'periodic': periodic,
         'rq_spline_hidden_units': rq_spline_hidden_units,
         'rq_spline_n_bins': rq_spline_n_bins,
         'rq_spline_n_layers': rq_spline_n_layers,
@@ -467,5 +460,73 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         print(f"Saved acceptance plot to: {acc_plot_path}")
     except Exception as e:
         print(f"Warning: Could not generate plots: {e}")
+
+    try:
+        # Plot chain samples vs NF model samples in sampling space
+        
+        # Get final chain samples (in sampling space, no transforms applied)
+        chain_samples = chains.reshape(-1, prior.n_dims)
+        
+        # Sample from the trained NF model
+        nf_model = jim.sampler.resources["model"]
+        n_nf_samples = min(chain_samples.shape[0], 10000)  # Limit for plotting
+        nf_samples = nf_model.sample(jax.random.PRNGKey(42), n_nf_samples)
+        
+        # Subsample chain samples for plotting if needed
+        if chain_samples.shape[0] > n_nf_samples:
+            subsample_idx = jax.random.choice(
+                jax.random.PRNGKey(43), 
+                jnp.arange(chain_samples.shape[0]), 
+                shape=(n_nf_samples,), 
+                replace=False
+            )
+            chain_samples_plot = chain_samples[subsample_idx]
+        else:
+            chain_samples_plot = chain_samples
+        
+        # Create corner plot comparing chain samples and NF samples
+        palette = color_palette("colorblind", n_colors=6)
+        color_chain = mcolors.to_hex(palette[0])  # Blue - same as flowmc in plot_jim.py
+        color_nf = mcolors.to_hex(palette[3])     # Red - unused in plot_jim.py
+
+        # NF samples plotted first (background), then chain samples (foreground)
+        fig = corner.corner(
+            np.array(nf_samples),
+            color=color_nf,
+            alpha=0.6,
+            plot_density=False,
+            plot_datapoints=False,
+            fill_contours=True,
+            plot_contours=True,
+            levels=(1 - np.exp(-0.5), 1 - np.exp(-2), 1 - np.exp(-4.5)),
+            hist_kwargs={'alpha': 0.6, 'density': True, 'histtype': 'step'},
+            contour_kwargs={'alpha': 0.4},
+        )
+        corner.corner(
+            np.array(chain_samples_plot),
+            fig=fig,
+            labels=parameter_names,
+            color=color_chain,
+            levels=(1 - np.exp(-0.5), 1 - np.exp(-2), 1 - np.exp(-4.5)),
+            plot_density=True,
+            plot_datapoints=True,
+            fill_contours=True,
+            hist_kwargs={'alpha': 0.8, 'density': True},
+            contour_kwargs={'alpha': 0.8},
+        )
+        
+        # Add legend
+        legend = [
+            Patch(facecolor=color_chain, alpha=0.8, label='Production'),
+            Patch(facecolor=color_nf, alpha=0.6, label='Normalizing Flow'),
+        ]
+        fig.legend(handles=legend, loc='upper right')
+        
+        nf_comparison_path = os.path.join(output_dir, "nf_comparison.jpg")
+        fig.savefig(nf_comparison_path, dpi=150)
+        plt.close(fig)
+        print(f"Saved NF comparison plot to: {nf_comparison_path}")
+    except Exception as e:
+        print(f"Warning: Could not generate NF comparison plot: {e}")
 
     return
