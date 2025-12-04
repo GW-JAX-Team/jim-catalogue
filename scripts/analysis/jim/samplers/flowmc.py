@@ -236,7 +236,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     
     # Compute log-likelihoods with OOM protection
     max_logL_retries = 5
-    logL_batch_size = downsample_size  # Start with full batch
+    logL_batch_size = n_chains * n_NFproposal_batch_size
     
     for logL_retry_count in range(max_logL_retries + 1):
         try:
