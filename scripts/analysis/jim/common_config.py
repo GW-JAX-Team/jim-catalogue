@@ -356,8 +356,8 @@ def setup_likelihood_transforms(data_dump, f_ref, ifos):
 def setup_likelihood(data_dump, ifos, waveform):
     """Create likelihood function."""
     trigger_time = data_dump.trigger_time
-    f_min = min([ifo.minimum_frequency for ifo in data_dump.interferometers])
-    f_max = max([ifo.maximum_frequency for ifo in data_dump.interferometers])
+    f_min = {ifo.name: ifo.minimum_frequency for ifo in data_dump.interferometers}
+    f_max = {ifo.name: ifo.maximum_frequency for ifo in data_dump.interferometers}
     
     return BaseTransientLikelihoodFD(
         ifos,
