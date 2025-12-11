@@ -90,6 +90,7 @@ else
     echo "Getting full event list..."
     EVENT_LIST_FILE="$SCRIPT_DIR/../../data_preparation/event_list.txt"
     ALL_EVENTS=$(cat "$EVENT_LIST_FILE")
+    EVENT_LIST=$(echo "$ALL_EVENTS" | tr '\n' ' ')
 fi
 
 # Output directory structure (repo root)
