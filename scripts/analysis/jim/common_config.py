@@ -20,7 +20,6 @@ from jimgw.core.prior import (
     SinePrior,
     PowerLawPrior,
     RayleighPrior,
-    SimpleConstrainedPrior,
 )
 from jimgw.core.transforms import (
     BoundToBound,
@@ -119,48 +118,46 @@ def setup_prior(data_dump, sampler_type, use_periodic=True):
     prior_list = []
     
     # Mass parameters
-    Mc_prior = SimpleConstrainedPrior([UniformPrior(M_c_min, M_c_max, parameter_names=["M_c"])])
-    q_prior = SimpleConstrainedPrior([UniformPrior(q_min, q_max, parameter_names=["q"])])
+    Mc_prior = UniformPrior(M_c_min, M_c_max, parameter_names=["M_c"])
+    q_prior = UniformPrior(q_min, q_max, parameter_names=["q"])
     prior_list.extend([Mc_prior, q_prior])
     
     # Spin parameters
-    a_1_prior = SimpleConstrainedPrior([UniformPrior(0.0, a_1_max, parameter_names=["a_1"])])
-    a_2_prior = SimpleConstrainedPrior([UniformPrior(0.0, a_2_max, parameter_names=["a_2"])])
-    tilt_1_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["tilt_1"])])
-    tilt_2_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["tilt_2"])])
-    phi_jl_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_jl"])])
-    phi_12_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_12"])])
-    theta_jn_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["theta_jn"])])
+    a_1_prior = UniformPrior(0.0, a_1_max, parameter_names=["a_1"])
+    a_2_prior = UniformPrior(0.0, a_2_max, parameter_names=["a_2"])
+    tilt_1_prior = SinePrior(parameter_names=["tilt_1"])
+    tilt_2_prior = SinePrior(parameter_names=["tilt_2"])
+    phi_jl_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_jl"])
+    phi_12_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_12"])
+    theta_jn_prior = SinePrior(parameter_names=["theta_jn"])
     prior_list.extend([a_1_prior, a_2_prior, tilt_1_prior, tilt_2_prior, phi_jl_prior, phi_12_prior, theta_jn_prior])
     
     # Extrinsic parameters
-    dL_prior = SimpleConstrainedPrior([PowerLawPrior(
-        d_L_min, d_L_max, 2.0, parameter_names=["d_L"]
-    )])
-    t_prior = SimpleConstrainedPrior([UniformPrior(
+    dL_prior = PowerLawPrior(d_L_min, d_L_max, 2.0, parameter_names=["d_L"])
+    t_prior = UniformPrior(
         t_c_min, t_c_max,  # approximately the same for t_det
         parameter_names=["t_c" if data_dump.meta_data['command_line_args']['time_reference'] == 'geocent' else "t_det"]
-    )])
-    phase_c_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phase_c"])])
-    psi_prior = SimpleConstrainedPrior([UniformPrior(0.0, jnp.pi, parameter_names=["psi"])])
+    )
+    phase_c_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phase_c"])
+    psi_prior = UniformPrior(0.0, jnp.pi, parameter_names=["psi"])
     prior_list.extend([dL_prior, t_prior, phase_c_prior, psi_prior])
 
     if data_dump.meta_data['command_line_args']['reference_frame'] == 'sky':
-        ra_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["ra"])])
-        dec_prior = SimpleConstrainedPrior([CosinePrior(parameter_names=["dec"])])
+        ra_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["ra"])
+        dec_prior = CosinePrior(parameter_names=["dec"])
         prior_list.extend([ra_prior, dec_prior])
     else:
-        azimuth_prior = SimpleConstrainedPrior([UniformPrior(0.0, 2 * jnp.pi, parameter_names=["azimuth"])])
-        zenith_prior = SimpleConstrainedPrior([SinePrior(parameter_names=["zenith"])])
+        azimuth_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["azimuth"])
+        zenith_prior = SinePrior(parameter_names=["zenith"])
         prior_list.extend([azimuth_prior, zenith_prior])
 
     if sampler_type == "flowmc" and use_periodic:
         periodic_priors = [
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_1"])]),
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_2"])]),
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_3"])]),
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_4"])]),
-            SimpleConstrainedPrior([RayleighPrior(1.0, parameter_names=["periodic_5"])]),
+            RayleighPrior(1.0, parameter_names=["periodic_1"]),
+            RayleighPrior(1.0, parameter_names=["periodic_2"]),
+            RayleighPrior(1.0, parameter_names=["periodic_3"]),
+            RayleighPrior(1.0, parameter_names=["periodic_4"]),
+            RayleighPrior(1.0, parameter_names=["periodic_5"]),
         ]
         prior_list.extend(periodic_priors)
 
