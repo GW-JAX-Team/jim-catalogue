@@ -71,10 +71,10 @@ For batch processing, use submit.sh instead.
     
     # FlowMC-specific options
     parser.add_argument(
-        '--periodic',
-        action='store_true',
-        default=False,
-        help='FlowMC only: enable periodic boundary conditions (default: off)'
+        '--transform-mode',
+        type=int,
+        default=0,
+        help='FlowMC only: transform mode (default: 0)'
     )
     
     parser.add_argument(
@@ -118,7 +118,7 @@ def main():
             event_name=args.event,
             sampler_type=args.sampler,
             waveform=args.waveform,
-            use_periodic=args.periodic,
+            transform_mode=args.transform_mode,
             local_sampler_type=args.local_sampler,
         )
         print("Configuration complete!")

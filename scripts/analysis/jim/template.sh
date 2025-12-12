@@ -16,17 +16,9 @@ source ~/.venv/jim/bin/activate
 nvidia-smi
 
 # Run the sampler
-if [ "{{{PERIODIC}}}" = "1" ]; then
-    python run_sampler.py {{{SAMPLER}}} \
-        --event {{{EVENT}}} \
-        --run-id {{{RUN_ID}}} \
-        --waveform {{{WAVEFORM}}} \
-        --periodic \
-        --local-sampler {{{KERNEL}}}
-else
-    python run_sampler.py {{{SAMPLER}}} \
-        --event {{{EVENT}}} \
-        --run-id {{{RUN_ID}}} \
-        --waveform {{{WAVEFORM}}} \
-        --local-sampler {{{KERNEL}}}
-fi
+python run_sampler.py {{{SAMPLER}}} \
+--event {{{EVENT}}} \
+--run-id {{{RUN_ID}}} \
+--waveform {{{WAVEFORM}}} \
+--transform-mode {{{TRANSFORM_MODE}}} \
+--local-sampler {{{KERNEL}}}

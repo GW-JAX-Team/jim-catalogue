@@ -99,8 +99,17 @@ def setup_detectors(data_dump):
     return jim_ifos
 
 
-def setup_prior(data_dump, sampler_type, use_periodic=True):
-    """Create prior distribution from bilby priors_dict."""
+def setup_prior(data_dump, sampler_type, transform_mode=0):
+    """Create prior distribution from bilby priors_dict.
+    
+    Parameters
+    ----------
+    transform_mode : int
+        Transform mode for FlowMC:
+        0 = BoundToUnbound transforms
+        1 = Standard transform set with auxiliary variables
+        2+ = Reserved for future transform sets
+    """
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
     
@@ -152,20 +161,10 @@ def setup_prior(data_dump, sampler_type, use_periodic=True):
         zenith_prior = SinePrior(parameter_names=["zenith"])
         prior_list.extend([azimuth_prior, zenith_prior])
 
-    if sampler_type == "flowmc" and use_periodic:
-        periodic_priors = [
-            RayleighPrior(1.0, parameter_names=["periodic_1"]),
-            RayleighPrior(1.0, parameter_names=["periodic_2"]),
-            RayleighPrior(1.0, parameter_names=["periodic_3"]),
-            RayleighPrior(1.0, parameter_names=["periodic_4"]),
-            RayleighPrior(1.0, parameter_names=["periodic_5"]),
-        ]
-        prior_list.extend(periodic_priors)
-
     return CombinePrior(prior_list)
 
 
-def setup_sample_transforms(data_dump, sampler_type, ifos, use_periodic=True):
+def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
     """Create transforms from prior to sampling space."""
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
@@ -187,8 +186,10 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, use_periodic=True):
     reference_frame = data_dump.meta_data['command_line_args']['reference_frame']
     periodic_sky_param = "ra" if reference_frame == 'sky' else "azimuth"
 
+    sample_transforms = []
+
     if sampler_type == "blackjax-ns-aw":
-        # For nested sampling, we need to transform to unit cube
+        # For BlackJAX NS, we need to transform to unit cube
         sample_transforms = [
             BoundToBound(
                 name_mapping=(["M_c"], ["M_c_unit_cube"]),
@@ -302,34 +303,47 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, use_periodic=True):
                 ),
             ])
         
-    elif sampler_type == "flowmc" or sampler_type == "blackjax-smc":
-        # For FlowMC/SMC, we stay in prior space but optionally add periodic transforms
-        if use_periodic:
-            sample_transforms = [
-                PeriodicTransform(name_mapping=(["periodic_1", "phi_jl"], ["phi_jl_x", "phi_jl_y"]), xmin=0.0, xmax=2 * jnp.pi),
-                PeriodicTransform(name_mapping=(["periodic_2", "phi_12"], ["phi_12_x", "phi_12_y"]), xmin=0.0, xmax=2 * jnp.pi),
-                PeriodicTransform(name_mapping=(["periodic_3", "phase_c"], ["phase_c_x", "phase_c_y"]), xmin=0.0, xmax=2 * jnp.pi),
-                PeriodicTransform(name_mapping=(["periodic_4", "psi"], ["psi_x", "psi_y"]), xmin=0.0, xmax=jnp.pi),
-                PeriodicTransform(name_mapping=(["periodic_5", periodic_sky_param], [f"{periodic_sky_param}_x", f"{periodic_sky_param}_y"]), xmin=0.0, xmax=2 * jnp.pi),
-            ]
-        else:
-            sample_transforms = [
-                BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-                BoundToUnbound(name_mapping=(["phi_12"], ["phi_12_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-                BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-                BoundToUnbound(name_mapping=(["psi"], ["psi_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
-                BoundToUnbound(name_mapping=([periodic_sky_param], [f"{periodic_sky_param}_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-
+    elif sampler_type == "flowmc":
+        # For flowMC, we stay in prior space with different transform options
+        if transform_mode >= 11:
+            sample_transforms.extend([
                 BoundToUnbound(name_mapping=(["M_c"], ["M_c_unbound"]), original_lower_bound=M_c_min, original_upper_bound=M_c_max),
                 BoundToUnbound(name_mapping=(["tilt_1"], ["tilt_1_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
                 BoundToUnbound(name_mapping=(["tilt_2"], ["tilt_2_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
+                BoundToUnbound(name_mapping=(["phi_12"], ["phi_12_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
                 BoundToUnbound(name_mapping=(["theta_jn"], ["theta_jn_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
                 BoundToUnbound(name_mapping=(["d_L"], ["d_L_unbound"]), original_lower_bound=d_L_min, original_upper_bound=d_L_max),
-            ]
+                BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
+                BoundToUnbound(name_mapping=(["psi"], ["psi_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                BoundToUnbound(name_mapping=([periodic_sky_param], [f"{periodic_sky_param}_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
+            ])
+
             if reference_frame == 'sky':
                 sample_transforms.append(BoundToUnbound(name_mapping=(["dec"], ["dec_unbound"]), original_lower_bound=-jnp.pi/2, original_upper_bound=jnp.pi/2))
             else:
                 sample_transforms.append(BoundToUnbound(name_mapping=(["zenith"], ["zenith_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi))
+    
+        if transform_mode == 12 or transform_mode >= 14:
+            if time_reference == 'geocent':
+                sample_transforms.append(BoundToUnbound(name_mapping=(["t_c"], ["t_c_unbound"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max))
+            else:
+                sample_transforms.append(BoundToUnbound(name_mapping=(["t_det"], ["t_det_unbound"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max))
+
+        if transform_mode == 13 or transform_mode >= 14:
+            sample_transforms.extend([
+                BoundToUnbound(name_mapping=(["a_1"], ["a_1_unbound"]), original_lower_bound=0.0, original_upper_bound=a_1_max),
+                BoundToUnbound(name_mapping=(["a_2"], ["a_2_unbound"]), original_lower_bound=0.0, original_upper_bound=a_2_max),
+            ])
+
+        if transform_mode >= 15:
+            sample_transforms.append(
+                BoundToUnbound(name_mapping=(["q"], ["q_unbound"]), original_lower_bound=q_min, original_upper_bound=q_max),
+            )
+
+    elif sampler_type == "blackjax-smc":
+        # For BlackJAX SMC, we stay in prior space without transforms
+        pass
 
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
@@ -455,7 +469,7 @@ def create_unit_cube_stepper(periodic_mask):
 
 def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw", 
                                    outdir=None, waveform=None,
-                                   use_periodic=True, local_sampler_type="MALA"):
+                                   transform_mode=0, local_sampler_type="MALA"):
     """
     Load event configuration from bilby data dump and setup components.
     
@@ -469,8 +483,11 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         Base output directory
     waveform : str, optional
         Waveform model (default: IMRPhenomPv2)
-    use_periodic : bool, optional
-        FlowMC only: whether to use periodic boundary conditions (default: True)
+    transform_mode : int, optional
+        FlowMC only: transform mode selection (default: 0)
+        0 = BoundToUnbound transforms
+        1 = Standard transform set with auxiliary variables
+        2 = Alternative transform set (reserved)
     local_sampler_type : str, optional
         FlowMC only: local MCMC kernel type - "MALA", "HMC", or "GRW" (default: "MALA")
     
@@ -512,9 +529,9 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     f_ref = float(data_dump.meta_data['command_line_args']['reference_frequency'])
     waveform = setup_waveform(waveform, f_ref)
     ifos = setup_detectors(data_dump)
-    sample_transforms = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, use_periodic=use_periodic)
+    sample_transform_list = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, transform_mode=transform_mode)
     likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos)
-    prior = setup_prior(data_dump, sampler_type=sampler_type, use_periodic=use_periodic)
+    prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode)
     likelihood = setup_likelihood(data_dump, ifos, waveform)
     
     
@@ -527,16 +544,16 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         'ifos': ifos,
         'prior': prior,
         'likelihood': likelihood,
-        'sample_transforms': sample_transforms,
+        'sample_transforms': sample_transform_list,
         'likelihood_transforms': likelihood_transforms,
     }
     
     if sampler_type == "blackjax-smc" or sampler_type == "blackjax-ns-aw":
-        config['logprior_fn'] = create_logprior_fn(prior, sample_transforms)
-        config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms)
+        config['logprior_fn'] = create_logprior_fn(prior, sample_transform_list)
+        config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transform_list, likelihood_transforms)
 
         if sampler_type == "blackjax-ns-aw":
-            periodic_mask = create_periodic_mask(prior, sample_transforms)
+            periodic_mask = create_periodic_mask(prior, sample_transform_list)
             config['unit_cube_stepper'] = create_unit_cube_stepper(periodic_mask)
     
     return config
