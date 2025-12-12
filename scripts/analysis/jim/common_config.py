@@ -336,7 +336,7 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
                 BoundToUnbound(name_mapping=(["a_2"], ["a_2_unbound"]), original_lower_bound=0.0, original_upper_bound=a_2_max),
             ])
 
-        if transform_mode >= 15:
+        if transform_mode == 15:
             sample_transforms.append(
                 BoundToUnbound(name_mapping=(["q"], ["q_unbound"]), original_lower_bound=q_min, original_upper_bound=q_max),
             )
