@@ -13,7 +13,7 @@ usage() {
     echo "                        0: Full run (all events)"
     echo "                        1: Quick test with GW150914_095045"
     echo "                        2: GPU memory test with GW230627_015337"
-    echo "                        3: Periodic boundary test (16 events)"
+    echo "                        3: Periodic boundary test (14 events)"
     echo "  -m transform_mode     FlowMC only: transform mode (default: 0)"
     echo "  -k kernel             FlowMC only: local MCMC kernel (MALA, HMC, GRW, default: MALA)"
     exit 1
@@ -94,8 +94,8 @@ elif [ "$TEST_MODE" -eq 2 ]; then
     echo "Test mode 2: GPU memory test with GW230627_015337"
     EVENT_LIST="GW230627_015337"
 elif [ "$TEST_MODE" -eq 3 ]; then
-    echo "Test mode 3: periodic boundary test (16 events)"
-    EVENT_LIST="GW170818_022509 GW170823_131358 GW190513_205428 GW190519_153544 GW190620_030421 GW190630_185205 GW190706_222641 GW191129_134029 GW200128_022011 GW200219_094415 GW200311_115853 GW230606_004305 GW230704_021211 GW230824_033047 GW230922_040658 GW231110_040320"
+    echo "Test mode 3: periodic boundary test (14 events)"
+    EVENT_LIST="GW170818_022509 GW170823_131358 GW190513_205428 GW190519_153544 GW190620_030421 GW190630_185205 GW190706_222641 GW200128_022011 GW200219_094415 GW200311_115853 GW230606_004305 GW230704_021211 GW230824_033047 GW230922_040658"
 else
     echo "Getting full event list..."
     EVENT_LIST_FILE="$SCRIPT_DIR/../../data_preparation/event_list.txt"
