@@ -305,20 +305,23 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
         
     elif sampler_type == "flowmc":
         # For flowMC, we stay in prior space with different transform options
-        if transform_mode >= 11:
+        if transform_mode >= 5:
             sample_transforms.extend([
-                BoundToUnbound(name_mapping=(["M_c"], ["M_c_unbound"]), original_lower_bound=M_c_min, original_upper_bound=M_c_max),
-                BoundToUnbound(name_mapping=(["tilt_1"], ["tilt_1_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
-                BoundToUnbound(name_mapping=(["tilt_2"], ["tilt_2_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
                 BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
                 BoundToUnbound(name_mapping=(["phi_12"], ["phi_12_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-                BoundToUnbound(name_mapping=(["theta_jn"], ["theta_jn_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
-                BoundToUnbound(name_mapping=(["d_L"], ["d_L_unbound"]), original_lower_bound=d_L_min, original_upper_bound=d_L_max),
                 BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
                 BoundToUnbound(name_mapping=(["psi"], ["psi_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
                 BoundToUnbound(name_mapping=([periodic_sky_param], [f"{periodic_sky_param}_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
             ])
 
+        if transform_mode >= 11:
+            sample_transforms.extend([
+                BoundToUnbound(name_mapping=(["M_c"], ["M_c_unbound"]), original_lower_bound=M_c_min, original_upper_bound=M_c_max),
+                BoundToUnbound(name_mapping=(["tilt_1"], ["tilt_1_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                BoundToUnbound(name_mapping=(["tilt_2"], ["tilt_2_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                BoundToUnbound(name_mapping=(["theta_jn"], ["theta_jn_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                BoundToUnbound(name_mapping=(["d_L"], ["d_L_unbound"]), original_lower_bound=d_L_min, original_upper_bound=d_L_max),
+            ])
             if reference_frame == 'sky':
                 sample_transforms.append(BoundToUnbound(name_mapping=(["dec"], ["dec_unbound"]), original_lower_bound=-jnp.pi/2, original_upper_bound=jnp.pi/2))
             else:
