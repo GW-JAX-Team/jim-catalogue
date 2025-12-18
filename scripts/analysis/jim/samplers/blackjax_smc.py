@@ -12,10 +12,8 @@ import jax.random
 import jax.numpy as jnp
 from blackjax import inner_kernel_tuning, adaptive_tempered_smc
 from blackjax.smc import extend_params
-from blackjax.smc.tuning.from_particles import particles_covariance_matrix
 from blackjax.smc.resampling import systematic
-from blackjax.mcmc.random_walk import build_additive_step
-from blackjax import rmh
+from blackjax import nuts
 import pandas as pd
 
 jax.config.update("jax_enable_x64", True)
@@ -25,10 +23,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     """Run BlackJAX Sequential Monte Carlo with adaptive tempering for a single event."""
     
     # Sampler configuration (edit these values directly to change settings)
-    n_particles = 20000
+    n_particles = 10000
     # n_mcmc_steps_factor = 50  # Factor to multiply by number of dimensions to get n_mcmc_steps
-    n_mcmc_steps = 500
+    n_mcmc_steps = 1
     target_ess = 0.9  # Target effective sample size (as fraction)
+    init_step_size = 1e-1  # Initial step size for NUTS (will be adapted)
     
     print("=" * 70)
     print(f"RUNNING: BlackJAX Sequential Monte Carlo (Adaptive Tempering) - {event_name}")
@@ -46,6 +45,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Target ESS: {target_ess}")
+    print(f"MCMC Kernel: NUTS with init_step_size={init_step_size}")
     
     rng_key = jax.random.PRNGKey(seed)
     rng_key, subkey = jax.random.split(rng_key)
@@ -73,39 +73,111 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     def loglikelihood_fn(x_flat):
         x_dict = unflatten_fn(x_flat)
         return loglikelihood_fn_dict(x_dict)
+
+    logposterior_fn = lambda x: logprior_fn(x) + loglikelihood_fn(x)
+    hessian_fn = jax.jit(jax.hessian(logposterior_fn))
     
-    # Define MCMC step function (Random Walk with normal proposal)
-    def step(key, state, logdensity, cov):
-        kernel = build_additive_step()
-        
-        def proposal_distribution(key, position):
-            return jax.random.multivariate_normal(key, jnp.zeros_like(position), cov)
-        
-        return kernel(
-            key,
-            state,
-            logdensity,
-            proposal_distribution
-        )
+    # Get parameter names after transforms
+    parameter_names = prior.parameter_names
+    for transform in sample_transforms:
+        parameter_names = transform.propagate_name(parameter_names)
     
-    # Compute initial covariance from particles
-    init_params = {"cov": particles_covariance_matrix(initial_position_flat)}
+    # Per-parameter step size scaling
+    step_size_scale = {
+        'd_L': 1e2,
+        't_c': 1e-3,
+        't_det': 1e-3,
+    }
     
-    # Define parameter update function to adapt covariance during tempering
+    # Build step size scaling array
+    base_step_size = 2e-2
+    step_size_scale_array = jnp.ones(prior.n_dims)
+    for k, v in step_size_scale.items():
+        try:
+            idx = parameter_names.index(k)
+            step_size_scale_array = step_size_scale_array.at[idx].set(v)
+        except ValueError:
+            pass  # Parameter not in list after transforms
+    
+    # Mass matrix diagonal = (base_step_size * scale)^2
+    mass_matrix_diag = (base_step_size * step_size_scale_array) ** 2
+    init_inverse_mass_matrix = jnp.diag(mass_matrix_diag)
+    
+    # Initial parameters for NUTS
+    init_params = {
+        "step_size": init_step_size,
+        "inverse_mass_matrix": init_inverse_mass_matrix
+    }
+    
+    # Track current step size for adaptation during tempering (use closure)
+    current_step_size = {"value": init_step_size}
+    
+    # Define parameter update function to adapt mass matrix and step size during tempering
     def mcmc_parameter_update_fn(key, state, info):
-        cov = particles_covariance_matrix(state.particles)
-        dimension = cov.shape[0]
-        scale = 2.38 / jnp.sqrt(dimension)
-        cov *= scale**2
-        return extend_params({"cov": cov})
+        # Extract log posteriors from both trajectory endpoints
+        # leftmost and rightmost are the endpoints of the NUTS trajectory tree
+        last_step_info = jax.tree.map(lambda x: x[-1], info.update_info)
+        log_posteriors_left = last_step_info.trajectory_leftmost_state.logdensity
+        log_posteriors_right = last_step_info.trajectory_rightmost_state.logdensity
+        
+        # Take the maximum logdensity between left and right endpoints for each particle
+        log_posteriors = jnp.maximum(log_posteriors_left, log_posteriors_right)
+        
+        # Find particle with highest log posterior
+        best_idx = jnp.argmax(log_posteriors)
+        
+        # Get the position from whichever endpoint had the max logdensity
+        best_particle = jnp.where(
+            log_posteriors_left[best_idx] > log_posteriors_right[best_idx],
+            last_step_info.trajectory_leftmost_state.position[best_idx],
+            last_step_info.trajectory_rightmost_state.position[best_idx]
+        )
+        
+        # The following parts are adapted from https://github.com/gabrieledemasi/sharpy/blob/main/sharpy/utils.py#L9-L77
+        # Compute Hessian at best particle using pre-compiled hessian_fn
+        hessian = hessian_fn(best_particle)
+
+        # Eigen decomposition of the Hessian
+        lambdas, V = jnp.linalg.eigh(-hessian)  # H = V D V^T, where D is diagonal of eigenvalues
+
+        # Apply SoftAbs function to eigenvalues
+        soft_lambdas = lambdas / jnp.tanh(5e-3 * lambdas)
+
+        # Reconstruct metric: g(q) = V Λ_soft V^T
+        G = V @ jnp.diag(soft_lambdas) @ V.T
+        
+        adapted_inverse_mass_matrix = jnp.linalg.inv(G)
+        
+        # Adapt step size based on acceptance rate
+        # Target acceptance rate: 0.65-0.8 (optimal for NUTS)
+        mean_acceptance = last_step_info.acceptance_rate.mean()
+        target_acceptance = 0.7
+        
+        # Dual averaging-style adaptation
+        # If acceptance too low, decrease step size; if too high, increase it
+        adaptation_rate = 0.3
+        log_step_size = jnp.log(current_step_size["value"])
+        log_step_size += adaptation_rate * (mean_acceptance - target_acceptance)
+        adapted_step_size = jnp.exp(log_step_size)
+        
+        # Clip step size to reasonable bounds
+        adapted_step_size = jnp.clip(adapted_step_size, 1e-10, 1e0)
+        
+        # Update tracked step size
+        current_step_size["value"] = adapted_step_size
+        
+        return extend_params({
+            "step_size": adapted_step_size,
+            "inverse_mass_matrix": adapted_inverse_mass_matrix
+        })
     
     # Initialize SMC algorithm
     smc_alg = inner_kernel_tuning(
         smc_algorithm=adaptive_tempered_smc,
         logprior_fn=logprior_fn,
         loglikelihood_fn=loglikelihood_fn,
-        mcmc_step_fn=step,
-        mcmc_init_fn=rmh.init,
+        mcmc_step_fn=nuts.build_kernel(),
+        mcmc_init_fn=nuts.init,
         resampling_fn=systematic,
         mcmc_parameter_update_fn=mcmc_parameter_update_fn,
         initial_parameter_value=extend_params(init_params),
@@ -113,25 +185,55 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         num_mcmc_steps=n_mcmc_steps,
     )
     
-    state = smc_alg.init(initial_position_flat)
+    state = smc_alg.init(initial_position_flat)  # type: ignore
     
     def cond_fn(carry):
-        state, _, _ = carry
-        return state[0].lmbda < 1
+        state, _, _, _, _, _ = carry
+        # state is StateWithParameterOverride, state[0] is the first element (sampler_state)
+        # state.sampler_state is TemperedSMCState
+        return state.sampler_state.lmbda < 1
     
     def body_fn(carry):
-        state, key, step_count = carry
+        state, key, step_count, lmbda_history, ess_history, acceptance_history = carry
         key, subkey = jax.random.split(key, 2)
         state, info = smc_alg.step(subkey, state)
-        return (state, key, step_count + 1)
+        
+        # Compute ESS for this step
+        # state.sampler_state is TemperedSMCState with .particles, .weights, .lmbda
+        weights = state.sampler_state.weights  # type: ignore
+        ess_value = jnp.sum(weights) ** 2 / jnp.sum(weights**2) / n_particles
+        
+        # Extract acceptance rate from info
+        # info is SMCInfo with .update_info containing MCMC kernel info (NUTSInfo array)
+        # The update_info has shape (n_mcmc_steps, n_particles) for NUTS
+        # We take the mean across all particles and MCMC steps
+        acceptance_rate = info.update_info.acceptance_rate.mean()  # type: ignore
+        
+        # Update histories
+        lmbda_history = lmbda_history.at[step_count].set(state.sampler_state.lmbda)  # type: ignore
+        ess_history = ess_history.at[step_count].set(ess_value)
+        acceptance_history = acceptance_history.at[step_count].set(acceptance_rate)
+        
+        return (state, key, step_count + 1, lmbda_history, ess_history, acceptance_history)
     
     # Run SMC with JAX while_loop
     print("Starting SMC sampling...")
     sampling_start_time = time.time()
     
-    init_carry = (state, rng_key, 0)
-    state, rng_key, steps = jax.lax.while_loop(cond_fn, body_fn, init_carry)
+    # Pre-allocate arrays for tracking (max 1000 steps should be more than enough)
+    max_steps = 1000
+    lmbda_history = jnp.zeros(max_steps)
+    ess_history = jnp.zeros(max_steps)
+    acceptance_history = jnp.zeros(max_steps)
+    
+    init_carry = (state, rng_key, 0, lmbda_history, ess_history, acceptance_history)
+    state, rng_key, steps, lmbda_history, ess_history, acceptance_history = jax.lax.while_loop(cond_fn, body_fn, init_carry)
     steps = int(steps)
+    
+    # Trim histories to actual number of steps
+    lmbda_history = lmbda_history[:steps]
+    ess_history = ess_history[:steps]
+    acceptance_history = acceptance_history[:steps]
     
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
@@ -139,8 +241,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
     
     # Extract final particles and weights
-    final_particles_flat = state[0].particles
-    final_weights = state[0].weights
+    final_particles_flat = state.sampler_state.particles  # type: ignore
+    final_weights = state.sampler_state.weights  # type: ignore
     
     # Compute and ESS
     ess = jnp.sum(final_weights) ** 2 / jnp.sum(final_weights**2)
@@ -191,6 +293,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_particles': n_particles,
         'n_mcmc_steps': n_mcmc_steps,
         'target_ess': target_ess,
+        'init_step_size': float(init_step_size),
+        'init_inverse_mass_matrix_diagonal': init_inverse_mass_matrix.diagonal().tolist(),
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
@@ -204,5 +308,53 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         json.dump(metadata, f, indent=4)
     
     print(f"Saved results to: {output_file}")
+    
+    # Generate diagnostic plots
+    print("\nGenerating diagnostic plots...")
+    try:
+        import matplotlib.pyplot as plt
+        import numpy as np
+        
+        # Convert JAX arrays to numpy for plotting
+        lmbda_np = np.array(lmbda_history)
+        ess_np = np.array(ess_history)
+        acceptance_np = np.array(acceptance_history)
+        steps_arr = np.arange(steps)
+        
+        # Create a 3-panel figure
+        fig, axes = plt.subplots(3, 1, figsize=(10, 12))
+        
+        # Panel 1: Lambda (tempering parameter) vs step
+        axes[0].plot(steps_arr, lmbda_np, color='#d62728', linewidth=2, marker='o', markersize=4)
+        axes[0].set_xlabel('Annealing Step', fontsize=11)
+        axes[0].set_ylabel(r'Temperature $\lambda$', fontsize=11)
+        axes[0].set_title('SMC Tempering Schedule', fontsize=12)
+        axes[0].grid(alpha=0.3)
+        axes[0].set_ylim([0, 1.05])
+        
+        # Panel 2: ESS (as fraction) vs step
+        axes[1].plot(steps_arr, ess_np, color='#2ca02c', linewidth=2, marker='s', markersize=4)
+        axes[1].axhline(y=target_ess, color='k', linestyle='--', alpha=0.5, label=f'Target ESS = {target_ess}')
+        axes[1].set_xlabel('Annealing Step', fontsize=11)
+        axes[1].set_ylabel('ESS (fraction)', fontsize=11)
+        axes[1].set_title('Effective Sample Size Evolution', fontsize=12)
+        axes[1].grid(alpha=0.3)
+        axes[1].legend()
+        
+        # Panel 3: NUTS acceptance rate vs step
+        axes[2].plot(steps_arr, acceptance_np, color='#1f77b4', linewidth=2, marker='^', markersize=4)
+        axes[2].set_xlabel('Annealing Step', fontsize=11)
+        axes[2].set_ylabel('Mean Acceptance Rate', fontsize=11)
+        axes[2].set_title('NUTS Acceptance Rate per Annealing Step', fontsize=12)
+        axes[2].grid(alpha=0.3)
+        axes[2].set_ylim([0, 1.05])
+        
+        plt.tight_layout()
+        plot_file = os.path.join(output_dir, "smc_diagnostics.jpg")
+        plt.savefig(plot_file, dpi=150)
+        plt.close()
+        print(f"Saved diagnostic plot to: {plot_file}")
+    except Exception as e:
+        print(f"Warning: Could not generate diagnostic plots: {e}")
     
     return
