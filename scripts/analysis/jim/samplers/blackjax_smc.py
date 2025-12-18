@@ -27,7 +27,16 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # n_mcmc_steps_factor = 50  # Factor to multiply by number of dimensions to get n_mcmc_steps
     n_mcmc_steps = 1
     target_ess = 0.9  # Target effective sample size (as fraction)
-    init_step_size = 1e-1  # Initial step size for NUTS (will be adapted)
+    init_step_size = 1e-2  # Initial step size for NUTS (will be adapted)
+
+    # Initial mass matrix configuration (will be adapted)
+    base_step_size = 2e-1
+    # Per-parameter step size scaling
+    step_size_scale = {
+        'd_L': 1e2,
+        't_c': 1e-3,
+        't_det': 1e-3,
+    }
     
     print("=" * 70)
     print(f"RUNNING: BlackJAX Sequential Monte Carlo (Adaptive Tempering) - {event_name}")
@@ -82,15 +91,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     for transform in sample_transforms:
         parameter_names = transform.propagate_name(parameter_names)
     
-    # Per-parameter step size scaling
-    step_size_scale = {
-        'd_L': 1e2,
-        't_c': 1e-3,
-        't_det': 1e-3,
-    }
-    
     # Build step size scaling array
-    base_step_size = 2e-2
     step_size_scale_array = jnp.ones(prior.n_dims)
     for k, v in step_size_scale.items():
         try:
@@ -155,7 +156,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         
         # Dual averaging-style adaptation
         # If acceptance too low, decrease step size; if too high, increase it
-        adaptation_rate = 0.3
+        adaptation_rate = 0.1
         log_step_size = jnp.log(current_step_size["value"])
         log_step_size += adaptation_rate * (mean_acceptance - target_acceptance)
         adapted_step_size = jnp.exp(log_step_size)
