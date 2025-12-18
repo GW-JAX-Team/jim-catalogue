@@ -99,22 +99,8 @@ elif [ "$TEST_MODE" -eq 3 ]; then
 else
     echo "Getting full event list..."
     EVENT_LIST_FILE="$SCRIPT_DIR/../../data_preparation/event_list.txt"
-    EXCLUDED_FILE="$SCRIPT_DIR/temp_excluded_events.txt"
-    
-    # Get all events
     ALL_EVENTS=$(cat "$EVENT_LIST_FILE")
-    
-    # Get excluded events if file exists
-    if [ -f "$EXCLUDED_FILE" ]; then
-        EXCLUDED_EVENTS=$(cat "$EXCLUDED_FILE" | grep -v '^#' | grep -v '^$')
-        echo "Found excluded events file. Excluding events:"
-        echo "$EXCLUDED_EVENTS" | sed 's/^/  - /'
-        
-        # Filter out excluded events
-        EVENT_LIST=$(echo "$ALL_EVENTS" | grep -v -F -f "$EXCLUDED_FILE" | tr '\n' ' ')
-    else
-        EVENT_LIST=$(echo "$ALL_EVENTS" | tr '\n' ' ')
-    fi
+    EVENT_LIST=$(echo "$ALL_EVENTS" | tr '\n' ' ')
 fi
 
 # Output directory structure (repo root)
