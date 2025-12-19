@@ -30,13 +30,16 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     init_step_size = 1e-2  # Initial step size for NUTS (will be adapted)
 
     # Initial mass matrix configuration (will be adapted)
-    base_step_size = 2e-1
-    # Per-parameter step size scaling
-    step_size_scale = {
+    mass_matrix_base = 2e-1
+    # Per-parameter mass matrix scaling
+    mass_matrix_param_scales = {
         'd_L': 1e2,
         't_c': 1e-3,
         't_det': 1e-3,
     }
+
+    target_acceptance = 0.7  # Target acceptance rate for step size adaptation
+    adaptation_rate = 0.3  # Adaptation rate for step size tuning
     
     print("=" * 70)
     print(f"RUNNING: BlackJAX Sequential Monte Carlo (Adaptive Tempering) - {event_name}")
@@ -49,9 +52,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     logprior_fn_dict = config['logprior_fn']
     loglikelihood_fn_dict = config['loglikelihood_fn']
 
-    # Configure SMC sampler
-    # n_mcmc_steps = prior.n_dims * n_mcmc_steps_factor
-    
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Target ESS: {target_ess}")
     print(f"MCMC Kernel: NUTS with init_step_size={init_step_size}")
@@ -91,17 +91,17 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     for transform in sample_transforms:
         parameter_names = transform.propagate_name(parameter_names)
     
-    # Build step size scaling array
-    step_size_scale_array = jnp.ones(prior.n_dims)
-    for k, v in step_size_scale.items():
+    # Build mass matrix scaling array
+    mass_matrix_scale_array = jnp.ones(prior.n_dims)
+    for k, v in mass_matrix_param_scales.items():
         try:
             idx = parameter_names.index(k)
-            step_size_scale_array = step_size_scale_array.at[idx].set(v)
+            mass_matrix_scale_array = mass_matrix_scale_array.at[idx].set(v)
         except ValueError:
             pass  # Parameter not in list after transforms
     
-    # Mass matrix diagonal = (base_step_size * scale)^2
-    mass_matrix_diag = (base_step_size * step_size_scale_array) ** 2
+    # Mass matrix diagonal = (mass_matrix_base * scale)^2
+    mass_matrix_diag = (mass_matrix_base * mass_matrix_scale_array) ** 2
     init_inverse_mass_matrix = jnp.diag(mass_matrix_diag)
     
     # Initial parameters for NUTS
@@ -152,11 +152,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Adapt step size based on acceptance rate
         # Target acceptance rate: 0.65-0.8 (optimal for NUTS)
         mean_acceptance = last_step_info.acceptance_rate.mean()
-        target_acceptance = 0.7
         
         # Dual averaging-style adaptation
         # If acceptance too low, decrease step size; if too high, increase it
-        adaptation_rate = 0.1
         log_step_size = jnp.log(current_step_size["value"])
         log_step_size += adaptation_rate * (mean_acceptance - target_acceptance)
         adapted_step_size = jnp.exp(log_step_size)
@@ -200,15 +198,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         state, info = smc_alg.step(subkey, state)
         
         # Compute ESS for this step
-        # state.sampler_state is TemperedSMCState with .particles, .weights, .lmbda
-        weights = state.sampler_state.weights  # type: ignore
+        weights = state.sampler_state.weights
         ess_value = jnp.sum(weights) ** 2 / jnp.sum(weights**2) / n_particles
         
         # Extract acceptance rate from info
-        # info is SMCInfo with .update_info containing MCMC kernel info (NUTSInfo array)
-        # The update_info has shape (n_mcmc_steps, n_particles) for NUTS
-        # We take the mean across all particles and MCMC steps
-        acceptance_rate = info.update_info.acceptance_rate.mean()  # type: ignore
+        acceptance_rate = info.update_info.acceptance_rate.mean()
         
         # Update histories
         lmbda_history = lmbda_history.at[step_count].set(state.sampler_state.lmbda)  # type: ignore
@@ -295,7 +289,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_mcmc_steps': n_mcmc_steps,
         'target_ess': target_ess,
         'init_step_size': float(init_step_size),
+        'mass_matrix_base': float(mass_matrix_base),
+        'mass_matrix_param_scales': mass_matrix_param_scales,
         'init_inverse_mass_matrix_diagonal': init_inverse_mass_matrix.diagonal().tolist(),
+        'target_acceptance': float(target_acceptance),
+        'adaptation_rate': float(adaptation_rate),
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
