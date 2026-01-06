@@ -177,8 +177,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     state = smc_alg.init(initial_position_flat)  # type: ignore
     
     # Create temperature ladder
-    # temperature_ladder = (jnp.exp(jnp.linspace(0, jnp.log(n_temps+1), n_temps)) - 1) / n_temps
-    temperature_ladder = jnp.linspace(0.0, 1.0, n_temps)
+    temperature_ladder = (jnp.exp(jnp.linspace(0, jnp.log(n_temps+1), n_temps)) - 1) / n_temps
+    # temperature_ladder = jnp.linspace(0.0, 1.0, n_temps)
     
     # Run SMC sampling using jax.lax.scan
     print("Starting SMC sampling with fixed temperature ladder...")
