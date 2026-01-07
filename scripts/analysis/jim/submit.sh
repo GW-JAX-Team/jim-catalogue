@@ -14,7 +14,7 @@ usage() {
     echo "                        1: Quick test with GW150914_095045"
     echo "                        2: GPU memory test with GW230627_015337"
     echo "                        3: Periodic boundary test (14 events)"
-    echo "  -m transform_mode     FlowMC only: transform mode (default: 0)"
+    echo "  -m transform_mode     FlowMC/BlackJAX SMC: transform mode (default: 0 for FlowMC, 15 for BlackJAX SMC)"
     echo "  -k kernel             FlowMC only: local MCMC kernel (MALA, HMC, GRW, default: MALA)"
     exit 1
 }
@@ -39,8 +39,16 @@ fi
 RUN_ID="test"
 WAVEFORM="IMRPhenomPv2"
 TEST_MODE=0
-TRANSFORM_MODE=0
 KERNEL="MALA"
+
+# Set transform mode default based on sampler
+# BlackJAX SMC: default is 15
+# FlowMC and others: default is 0
+if [ "$SAMPLER" = "blackjax-smc" ]; then
+    TRANSFORM_MODE=15
+else
+    TRANSFORM_MODE=0
+fi
 
 # Parse command line arguments
 while getopts "r:w:t:m:k:" opt; do
@@ -115,11 +123,13 @@ echo "Run ID: $RUN_ID"
 echo "Waveform: $WAVEFORM"
 echo "Output dir: $OUTDIR"
 echo "Test mode: $TEST_MODE"
-if [ "$SAMPLER" = "flowmc" ]; then
+if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
+fi
+if [ "$SAMPLER" = "flowmc" ]; then
     echo "Kernel: $KERNEL"
 fi
-echo "=============================="
+echo "============================="
 
 # Submit jobs for each event
 for EVENT in $EVENT_LIST; do

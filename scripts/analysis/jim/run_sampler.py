@@ -69,12 +69,12 @@ For batch processing, use submit.sh instead.
         help='Waveform model name (default: IMRPhenomPv2)'
     )
     
-    # FlowMC-specific options
+    # FlowMC and BlackJAX SMC options
     parser.add_argument(
         '--transform-mode',
         type=int,
         default=0,
-        help='FlowMC only: transform mode (default: 0)'
+        help='FlowMC/BlackJAX SMC: transform mode (default: 0)'
     )
     
     parser.add_argument(

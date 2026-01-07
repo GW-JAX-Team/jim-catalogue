@@ -105,7 +105,7 @@ def setup_prior(data_dump, sampler_type, transform_mode=0):
     Parameters
     ----------
     transform_mode : int
-        Transform mode for FlowMC:
+        Transform mode for FlowMC and BlackJAX SMC:
         0 = BoundToUnbound transforms
         1 = Standard transform set with auxiliary variables
         2+ = Reserved for future transform sets
@@ -303,8 +303,8 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
                 ),
             ])
         
-    elif sampler_type == "flowmc":
-        # For flowMC, we stay in prior space with different transform options
+    elif sampler_type == "flowmc" or sampler_type == "blackjax-smc":
+        # For flowMC and BlackJAX SMC, we stay in prior space with different transform options
         if transform_mode >= 5:
             sample_transforms.extend([
                 BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
@@ -343,10 +343,6 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
             sample_transforms.append(
                 BoundToUnbound(name_mapping=(["q"], ["q_unbound"]), original_lower_bound=q_min, original_upper_bound=q_max),
             )
-
-    elif sampler_type == "blackjax-smc":
-        # For BlackJAX SMC, we stay in prior space without transforms
-        pass
 
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
