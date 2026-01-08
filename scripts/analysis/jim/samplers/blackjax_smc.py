@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-BlackJAX Sequential Monte Carlo (SMC) with fixed temperature ladder.
+BlackJAX Sequential Monte Carlo (SMC) with adaptive tempering.
 """
 import os
 import json
@@ -10,7 +10,7 @@ from jax.flatten_util import ravel_pytree
 from jax.tree_util import tree_map
 import jax.random
 import jax.numpy as jnp
-from blackjax import inner_kernel_tuning, tempered_smc
+from blackjax import inner_kernel_tuning, adaptive_tempered_smc
 from blackjax.smc.inner_kernel_tuning import StateWithParameterOverride
 from blackjax.smc import extend_params
 from blackjax.smc.resampling import systematic
@@ -21,13 +21,13 @@ jax.config.update("jax_enable_x64", True)
 
 
 def run_blackjax_smc(event_name, config, output_dir, seed=42):
-    """Run BlackJAX Sequential Monte Carlo with fixed temperature ladder for a single event."""
+    """Run BlackJAX Sequential Monte Carlo with adaptive tempering for a single event."""
     
     # Sampler configuration (edit these values directly to change settings)
-    n_particles = 10000
+    n_particles = 1000
     n_mcmc_steps = 1
-    n_temps = 50  # Number of temperature steps (fixed ladder)
-    init_step_size = 2e-3  # Initial step size for NUTS (will be adapted)
+    target_ess = 0.9  # Target effective sample size (as fraction)
+    init_step_size = 3e-2  # Initial step size for NUTS (will be adapted)
 
     # Initial mass matrix configuration (will be adapted)
     mass_matrix_base = 1
@@ -38,11 +38,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         't_det': 1e-3,
     }
 
-    target_acceptance = 0.7  # Target acceptance rate for step size adaptation
-    adaptation_rate = 0.4  # Adaptation rate for step size tuning
+    target_acceptance = 0.5  # Target acceptance rate for step size adaptation
+    adaptation_rate = 0.3  # Adaptation rate for step size tuning
     
     print("=" * 70)
-    print(f"RUNNING: BlackJAX Sequential Monte Carlo (Fixed Temperature Ladder) - {event_name}")
+    print(f"RUNNING: BlackJAX Sequential Monte Carlo (Adaptive Tempering) - {event_name}")
     print("=" * 70)
     
     # Extract configuration
@@ -53,7 +53,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     loglikelihood_fn_dict = config['loglikelihood_fn']
 
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
-    print(f"Fixed temperature ladder with {n_temps} steps")
+    print(f"Target ESS: {target_ess}")
     print(f"MCMC Kernel: NUTS with init_step_size={init_step_size}")
     
     rng_key = jax.random.PRNGKey(seed)
@@ -163,7 +163,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     # Initialize SMC algorithm
     smc_alg = inner_kernel_tuning(
-        smc_algorithm=tempered_smc,
+        smc_algorithm=adaptive_tempered_smc,
         logprior_fn=logprior_fn,
         loglikelihood_fn=loglikelihood_fn,
         mcmc_step_fn=nuts.build_kernel(),
@@ -171,28 +171,26 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         resampling_fn=systematic,
         mcmc_parameter_update_fn=mcmc_parameter_update_fn,
         initial_parameter_value=extend_params(init_params),
+        target_ess=target_ess,
         num_mcmc_steps=n_mcmc_steps,
     )
     
     state = smc_alg.init(initial_position_flat)  # type: ignore
     
-    # Create temperature ladder
-    temperature_ladder = (jnp.exp(jnp.linspace(0, jnp.log(n_temps+1), n_temps)) - 1) / n_temps
-    # temperature_ladder = jnp.linspace(0.0, 1.0, n_temps)
+    def cond_fn(carry):
+        state, _, _, _, _, _, _ = carry
+        # state is StateWithParameterOverride, state[0] is the first element (sampler_state)
+        # state.sampler_state is TemperedSMCState
+        return state.sampler_state.lmbda < 1
     
-    # Run SMC sampling using jax.lax.scan
-    print("Starting SMC sampling with fixed temperature ladder...")
-    sampling_start_time = time.time()
-    
-    def scan_body(carry, lmbda):
-        state, key = carry
-        key, subkey = jax.random.split(key)
+    def body_fn(carry):
+        state, key, step_count, lmbda_history, ess_history, acceptance_history, step_size_history = carry
+        key, subkey = jax.random.split(key, 2)
         
         # Extract current step size from state
         current_step_size = state.parameter_override["step_size"]
         
-        # Step the SMC algorithm
-        state, info = smc_alg.step(subkey, state, lmbda=lmbda)  # type: ignore
+        state, info = smc_alg.step(subkey, state)
         
         # Compute ESS for this step
         weights = state.sampler_state.weights
@@ -214,14 +212,34 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         }
         state = StateWithParameterOverride(state.sampler_state, updated_params)
         
-        return (state, key), (lmbda, ess_value, acceptance_rate, current_step_size)
+        # Update histories
+        lmbda_history = lmbda_history.at[step_count].set(state.sampler_state.lmbda)  # type: ignore
+        ess_history = ess_history.at[step_count].set(ess_value)
+        acceptance_history = acceptance_history.at[step_count].set(acceptance_rate)
+        step_size_history = step_size_history.at[step_count].set(jnp.squeeze(current_step_size))
+        
+        return (state, key, step_count + 1, lmbda_history, ess_history, acceptance_history, step_size_history)
     
-    # Run scan over temperature ladder
-    (state, rng_key), (lmbda_history, ess_history, acceptance_history, step_size_history) = jax.lax.scan(
-        scan_body, (state, rng_key), temperature_ladder
-    )
+    # Run SMC with JAX while_loop
+    print("Starting SMC sampling with adaptive tempering...")
+    sampling_start_time = time.time()
     
-    steps = n_temps
+    # Pre-allocate arrays for tracking (max 1000 steps should be more than enough)
+    max_steps = 1000
+    lmbda_history = jnp.zeros(max_steps)
+    ess_history = jnp.zeros(max_steps)
+    acceptance_history = jnp.zeros(max_steps)
+    step_size_history = jnp.zeros(max_steps)
+    
+    init_carry = (state, rng_key, 0, lmbda_history, ess_history, acceptance_history, step_size_history)
+    state, rng_key, steps, lmbda_history, ess_history, acceptance_history, step_size_history = jax.lax.while_loop(cond_fn, body_fn, init_carry)
+    steps = int(steps)
+    
+    # Trim histories to actual number of steps
+    lmbda_history = lmbda_history[:steps]
+    ess_history = ess_history[:steps]
+    acceptance_history = acceptance_history[:steps]
+    step_size_history = step_size_history[:steps]
     
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
@@ -280,7 +298,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Sampler configuration
         'n_particles': n_particles,
         'n_mcmc_steps': n_mcmc_steps,
-        'n_temps': n_temps,
+        'target_ess': float(target_ess),
         'init_step_size': float(init_step_size),
         'mass_matrix_base': float(mass_matrix_base),
         'mass_matrix_param_scales': mass_matrix_param_scales,
@@ -327,9 +345,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         
         # Panel 2: ESS (as fraction) vs step
         axes[1].plot(steps_arr, ess_np, color='#2ca02c', linewidth=2, marker='s', markersize=4)
+        axes[1].axhline(y=target_ess, color='k', linestyle='--', alpha=0.5, label=f'Target ESS = {target_ess}')
         axes[1].set_xlabel('Annealing Step', fontsize=11)
         axes[1].set_ylabel('ESS (fraction)', fontsize=11)
         axes[1].set_title('Effective Sample Size Evolution', fontsize=12)
+        axes[1].legend()
         axes[1].grid(alpha=0.3)
         
         # Panel 3: NUTS acceptance rate vs step
