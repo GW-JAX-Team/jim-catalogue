@@ -7,7 +7,6 @@ import json
 import time
 import jax
 from jax.flatten_util import ravel_pytree
-from jax.tree_util import tree_map
 import jax.random
 import jax.numpy as jnp
 from blackjax import inner_kernel_tuning, adaptive_tempered_smc
@@ -26,7 +25,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     # Sampler configuration (edit these values directly to change settings)
     n_particles = 1000
-    n_mcmc_steps = 1
+    n_mcmc_steps = 100
     target_ess = 0.9  # Target effective sample size (as fraction)
     
     print("=" * 70)
@@ -37,8 +36,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     prior = config['prior']
     sample_transforms = config['sample_transforms']
     likelihood_transforms = config['likelihood_transforms']
-    logprior_fn_dict = config['logprior_fn']
-    loglikelihood_fn_dict = config['loglikelihood_fn']
+    logprior_fn = config['logprior_fn']
+    loglikelihood_fn = config['loglikelihood_fn']
 
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Target ESS: {target_ess}")
@@ -51,25 +50,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     initial_position = prior.sample(subkey, n_particles)
     for transform in sample_transforms:
         initial_position = jax.vmap(transform.forward)(initial_position)
-    
-    # Flatten particles to arrays for BlackJAX SMC
-    # NOTE: ravel_pytree uses alphabetical key ordering (deterministic)
-    # We create unflatten_fn ONCE here and reuse it throughout to ensure
-    # consistent parameter mapping between flat arrays and dict structures
-    single_sample_dict = tree_map(lambda x: x[0], initial_position)
-    single_sample_flat, unflatten_fn = ravel_pytree(single_sample_dict)
-    
-    # Flatten all particles
-    initial_position_flat = jax.vmap(lambda x: ravel_pytree(x)[0])(initial_position)
-    
-    # Create logprior and loglikelihood functions that work with flat arrays
-    def logprior_fn(x_flat):
-        x_dict = unflatten_fn(x_flat)
-        return logprior_fn_dict(x_dict)
-    
-    def loglikelihood_fn(x_flat):
-        x_dict = unflatten_fn(x_flat)
-        return loglikelihood_fn_dict(x_dict)
     
     # Build random walk kernel
     kernel = random_walk.build_additive_step()
@@ -88,7 +68,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         )
     
     # Compute initial covariance matrix from particles
-    cov = particles_covariance_matrix(initial_position_flat)
+    cov = particles_covariance_matrix(initial_position)
     init_params = {"cov": cov}
     
     def mcmc_parameter_update_fn(key, state, info):
@@ -110,7 +90,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         num_mcmc_steps=n_mcmc_steps,
     )
     
-    state = smc_alg.init(initial_position_flat)  # type: ignore
+    state = smc_alg.init(initial_position)  # type: ignore
     
     def cond_fn(carry):
         state, _, _, _, _, _ = carry
@@ -163,7 +143,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
     
     # Extract final particles and weights
-    final_particles_flat = state.sampler_state.particles  # type: ignore
+    final_particles = state.sampler_state.particles  # type: ignore
     final_weights = state.sampler_state.weights  # type: ignore
     
     # Compute and ESS
@@ -171,10 +151,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     print(f"Effective sample size: {ess:.1f} ({ess/n_particles*100:.1f}%)")
     
-    # Transform particles back to structured format and prior space
+    # Transform particles back to prior space
     print("\nTransforming samples back to prior space...")
-    final_particles = jax.vmap(unflatten_fn)(final_particles_flat)
-    
     physical_particles = final_particles
     for transform in reversed(sample_transforms):
         physical_particles = jax.vmap(transform.backward)(physical_particles)
