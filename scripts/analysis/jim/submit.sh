@@ -5,7 +5,7 @@
 
 # Define usage
 usage() {
-    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-k kernel]"
+    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode]"
     echo "  sampler               Sampler to use: blackjax-ns-aw, flowmc, or blackjax-smc (required)"
     echo "  -r run_id             Run identifier (default: test)"
     echo "  -w waveform           Waveform model (default: IMRPhenomPv2)"
@@ -15,7 +15,6 @@ usage() {
     echo "                        2: GPU memory test with GW230627_015337"
     echo "                        3: Periodic boundary test (14 events)"
     echo "  -m transform_mode     FlowMC/BlackJAX SMC: transform mode (default: 0 for FlowMC, 15 for BlackJAX SMC)"
-    echo "  -k kernel             FlowMC only: local MCMC kernel (MALA, HMC, GRW, default: MALA)"
     exit 1
 }
 
@@ -39,7 +38,6 @@ fi
 RUN_ID="test"
 WAVEFORM="IMRPhenomPv2"
 TEST_MODE=0
-KERNEL="MALA"
 
 # Set transform mode default based on sampler
 # BlackJAX SMC: default is 15
@@ -51,13 +49,12 @@ else
 fi
 
 # Parse command line arguments
-while getopts "r:w:t:m:k:" opt; do
+while getopts "r:w:t:m:" opt; do
     case $opt in
         r) RUN_ID=$OPTARG ;;
         w) WAVEFORM=$OPTARG ;;
         t) TEST_MODE=$OPTARG ;;
         m) TRANSFORM_MODE=$OPTARG ;;
-        k) KERNEL=$OPTARG ;;
         ?) usage ;;
     esac
 done
@@ -71,12 +68,6 @@ fi
 # Validate transform mode
 if ! [[ "$TRANSFORM_MODE" =~ ^[0-9]+$ ]]; then
     echo "Error: Invalid transform mode '$TRANSFORM_MODE'. Must be an integer."
-    usage
-fi
-
-# Validate kernel (only relevant for flowmc)
-if ! [[ "$KERNEL" =~ ^(MALA|HMC|GRW)$ ]]; then
-    echo "Error: Invalid kernel '$KERNEL'. Must be MALA, HMC, or GRW."
     usage
 fi
 
@@ -126,9 +117,6 @@ echo "Test mode: $TEST_MODE"
 if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
 fi
-if [ "$SAMPLER" = "flowmc" ]; then
-    echo "Kernel: $KERNEL"
-fi
 echo "============================="
 
 # Submit jobs for each event
@@ -160,7 +148,6 @@ for EVENT in $EVENT_LIST; do
     sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$JOB_SCRIPT"
     sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$JOB_SCRIPT"
     sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$JOB_SCRIPT"
-    sed -i "s|{{{KERNEL}}}|$KERNEL|g" "$JOB_SCRIPT"
     
     # Make executable
     chmod +x "$JOB_SCRIPT"

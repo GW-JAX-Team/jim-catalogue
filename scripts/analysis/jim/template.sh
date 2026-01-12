@@ -5,7 +5,7 @@
 #SBATCH --time=24:00:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=64G
+#SBATCH --mem=128G
 #SBATCH --partition=gpu_h100
 #SBATCH --gpus=1
 
@@ -20,5 +20,4 @@ python run_sampler.py {{{SAMPLER}}} \
 --event {{{EVENT}}} \
 --run-id {{{RUN_ID}}} \
 --waveform {{{WAVEFORM}}} \
---transform-mode {{{TRANSFORM_MODE}}} \
---local-sampler {{{KERNEL}}}
+--transform-mode {{{TRANSFORM_MODE}}}
