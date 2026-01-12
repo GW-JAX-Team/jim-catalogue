@@ -24,9 +24,10 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     """Run BlackJAX Sequential Monte Carlo with adaptive tempering for a single event."""
     
     # Sampler configuration (edit these values directly to change settings)
-    n_particles = 1000
-    n_mcmc_steps = 100
+    n_particles = 10_000
+    n_mcmc_steps = 1000
     target_ess = 0.9  # Target effective sample size (as fraction)
+    scale_proposal = 0.01
     
     print("=" * 70)
     print(f"RUNNING: BlackJAX Sequential Monte Carlo (Adaptive Tempering) - {event_name}")
@@ -74,7 +75,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     def mcmc_parameter_update_fn(key, state, info):
         """Update covariance matrix based on current particles."""
         cov = particles_covariance_matrix(state.particles)
-        return extend_params({"cov": cov})
+        return extend_params({"cov": cov * scale_proposal})
     
     # Initialize SMC algorithm
     smc_alg = inner_kernel_tuning(
