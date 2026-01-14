@@ -303,8 +303,8 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
                 ),
             ])
         
-    elif sampler_type == "flowmc" or sampler_type == "blackjax-smc":
-        # For flowMC and BlackJAX SMC, we stay in prior space with different transform options
+    elif sampler_type == "flowmc" or sampler_type == "blackjax-smc" or sampler_type == "blackjax-nss":
+        # For flowMC, BlackJAX SMC, and BlackJAX NSS, we stay in prior space with different transform options
         if transform_mode >= 5:
             sample_transforms.extend([
                 BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
@@ -429,37 +429,102 @@ def create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms
     return loglikelihood_fn
 
 
-def create_periodic_mask(prior, sample_transforms):
-    """Create mask for periodic parameters in unit cube."""
-    sampling_param_names = prior.parameter_names
-    for transform in sample_transforms:
-        sampling_param_names = transform.propagate_name(sampling_param_names)
+def create_periodic_handler(prior, sample_transforms, sampler_type):
+    """Create periodic parameter handler based on sampler type.
     
-    periodic_mask = {key: False for key in sampling_param_names}
-    for key in ['s1_phi_unit_cube',
-                's2_phi_unit_cube',
-                'phase_c_unit_cube',
-                'psi_unit_cube',
-                'ra_unit_cube',
-                'azimuth_unit_cube',
-                'phi_jl_unit_cube',
-                'phi_12_unit_cube'
-                ]:
-        if key in periodic_mask:
-            periodic_mask[key] = True
+    For blackjax-ns-aw: Returns unit_cube_stepper function
+    For blackjax-smc: Returns proposal_wrapper function
+    For blackjax-nss: Returns stepper function
     
-    return periodic_mask
-
-
-def create_unit_cube_stepper(periodic_mask):
-    """Create stepper function that handles periodic parameters in unit cube."""
-    def unit_cube_stepper(position, direction, step_size):
-        proposed = jax.tree.map(lambda pos, d: pos + step_size * d, position, direction)
-        return jax.tree.map(
-            lambda prop, mask: jnp.where(mask, jnp.mod(prop, 1.0), prop),
-            proposed, periodic_mask
-        )
-    return unit_cube_stepper
+    Returns None if no periodic handling is needed.
+    """
+    if sampler_type == "blackjax-ns-aw":
+        # For NS-AW: Create periodic mask for unit cube parameters
+        sampling_param_names = prior.parameter_names
+        for transform in sample_transforms:
+            sampling_param_names = transform.propagate_name(sampling_param_names)
+        
+        periodic_mask = {key: False for key in sampling_param_names}
+        for key in ['s1_phi_unit_cube',
+                    's2_phi_unit_cube',
+                    'phase_c_unit_cube',
+                    'psi_unit_cube',
+                    'ra_unit_cube',
+                    'azimuth_unit_cube',
+                    'phi_jl_unit_cube',
+                    'phi_12_unit_cube'
+                    ]:
+            if key in periodic_mask:
+                periodic_mask[key] = True
+        
+        # Create unit cube stepper
+        def unit_cube_stepper(position, direction, step_size):
+            proposed = jax.tree.map(lambda pos, d: pos + step_size * d, position, direction)
+            return jax.tree.map(
+                lambda prop, mask: jnp.where(mask, jnp.mod(prop, 1.0), prop),
+                proposed, periodic_mask
+            )
+        return unit_cube_stepper
+    
+    elif sampler_type in ["blackjax-smc", "blackjax-nss"]:
+        # For SMC and NSS: Create periodic mask for prior-space parameters
+        sampling_param_names = prior.parameter_names
+        for transform in sample_transforms:
+            sampling_param_names = transform.propagate_name(sampling_param_names)
+        
+        # Check which parameters have BoundToUnbound transforms
+        has_unbound = {key: '_unbound' in key for key in sampling_param_names}
+        
+        # Create periodic mask and period values
+        periodic_mask = {key: False for key in sampling_param_names}
+        period_values = {key: 1.0 for key in sampling_param_names}  # Default value (unused if mask is False)
+        
+        # Parameters with period 2π (only if NOT using BoundToUnbound)
+        for key in ['phi_jl', 'phi_12', 'phase_c', 'ra', 'azimuth']:
+            if key in sampling_param_names and not has_unbound.get(key, False):
+                periodic_mask[key] = True
+                period_values[key] = 2.0 * jnp.pi
+        
+        # Parameters with period π (only if NOT using BoundToUnbound)
+        for key in ['psi']:
+            if key in sampling_param_names and not has_unbound.get(key, False):
+                periodic_mask[key] = True
+                period_values[key] = jnp.pi
+        
+        if sampler_type == "blackjax-smc":
+            # Create proposal wrapper for SMC
+            def periodic_proposal_wrapper(proposal, position):
+                """Wrap periodic parameters in proposal using JAX-compatible operations."""
+                return jax.tree.map(
+                    lambda prop, pos, mask, period: jnp.where(
+                        mask,
+                        pos + jnp.mod(prop - pos, period),
+                        prop
+                    ),
+                    proposal, position, periodic_mask, period_values
+                )
+            
+            return periodic_proposal_wrapper
+        
+        else:  # blackjax-nss
+            # Create stepper for NSS
+            def periodic_stepper(position, direction, step_size):
+                """Stepper with periodic wrapping using JAX-compatible operations."""
+                proposed = jax.tree.map(lambda pos, d: pos + step_size * d, position, direction)
+                wrapped = jax.tree.map(
+                    lambda prop, pos, mask, period: jnp.where(
+                        mask,
+                        pos + jnp.mod(prop - pos, period),
+                        prop
+                    ),
+                    proposed, position, periodic_mask, period_values
+                )
+                return wrapped, True
+            
+            return periodic_stepper
+    
+    else:
+        raise ValueError(f"Unknown sampler_type: {sampler_type}")
 
 
 # =============================================================================
@@ -547,12 +612,9 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         'likelihood_transforms': likelihood_transforms,
     }
     
-    if sampler_type == "blackjax-smc" or sampler_type == "blackjax-ns-aw":
+    if sampler_type == "blackjax-smc" or sampler_type == "blackjax-ns-aw" or sampler_type == "blackjax-nss":
         config['logprior_fn'] = create_logprior_fn(prior, sample_transform_list)
         config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transform_list, likelihood_transforms)
-
-        if sampler_type == "blackjax-ns-aw":
-            periodic_mask = create_periodic_mask(prior, sample_transform_list)
-            config['unit_cube_stepper'] = create_unit_cube_stepper(periodic_mask)
+        config['periodic_handler'] = create_periodic_handler(prior, sample_transform_list, sampler_type)
     
     return config

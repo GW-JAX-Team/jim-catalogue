@@ -11,6 +11,7 @@ import sys
 # Map sampler names to their descriptions
 SAMPLERS = {
     'blackjax-ns-aw': 'Nested sampling with acceptance walk',
+    'blackjax-nss': 'Nested sampling with SMC kernel',
     'flowmc': 'FlowMC with normalizing flows',
     'blackjax-smc': 'Sequential Monte Carlo with adaptive tempering',
 }
@@ -24,6 +25,7 @@ def create_parser():
         epilog="""
 Available samplers:
   blackjax-ns-aw  - BlackJAX Nested sampling with acceptance walk
+  blackjax-nss    - BlackJAX Nested sampling with SMC kernel
   flowmc          - FlowMC
   blackjax-smc    - BlackJAX Sequential Monte Carlo with adaptive tempering
 
@@ -159,6 +161,14 @@ def main():
         elif args.sampler == 'blackjax-smc':
             from samplers.blackjax_smc import run_blackjax_smc
             run_blackjax_smc(
+                event_name=args.event,
+                config=config,
+                output_dir=output_dir,
+                seed=args.seed
+            )
+        elif args.sampler == 'blackjax-nss':
+            from samplers.blackjax_nss import run_blackjax_nss
+            run_blackjax_nss(
                 event_name=args.event,
                 config=config,
                 output_dir=output_dir,

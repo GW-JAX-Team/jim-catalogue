@@ -9,7 +9,7 @@ import jax
 import jax.random
 import jax.numpy as jnp
 import tqdm
-from blackjax.ns.utils import finalise
+from blackjax.ns.utils import finalise, ess as ns_ess
 from anesthetic.samples import NestedSamples
 
 jax.config.update("jax_enable_x64", True)
@@ -37,7 +37,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     sample_transforms = config['sample_transforms']
     logprior_fn = config['logprior_fn']
     loglikelihood_fn = config['loglikelihood_fn']
-    unit_cube_stepper = config['unit_cube_stepper']
+    periodic_handler = config['periodic_handler']
     
     # Configure nested sampler
     n_delete = int(n_live * n_delete_frac)
@@ -60,7 +60,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         n_target=n_target,
         max_mcmc=max_mcmc,
         num_delete=n_delete,
-        stepper_fn=unit_cube_stepper,
+        stepper_fn=periodic_handler,
         max_proposals=max_proposals
     )
     
@@ -92,6 +92,11 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     # Finalize results
     print("\nFinalizing nested sampling results...")
     final_state = finalise(state, dead)
+    
+    # Compute ESS using BlackJAX (Kish ESS, beta=2)
+    rng_key, ess_key = jax.random.split(rng_key)
+    kish_ess = float(ns_ess(ess_key, final_state))
+    print(f"Kish ESS = {kish_ess:.1f}")
 
     # Transform all particles back to prior space
     print("\nTransforming samples back to prior space...")
@@ -109,6 +114,12 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         logzero=jnp.nan,
         dtype=jnp.float64,
     )
+    
+    # Compute log evidence from anesthetic with bootstrap error
+    logZ_samples = df.logZ(nsamples=1000)
+    logZ = float(logZ_samples.mean())
+    logZ_err = float(logZ_samples.std())
+    print(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
     
     # Save samples to CSV file
     samples = df.posterior_points()
@@ -138,7 +149,10 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(samples),
-        'effective_sample_size': df.neff(),
+        'logZ': logZ,
+        'logZ_err': logZ_err,
+        'kish_ess': kish_ess,  # ESS metrics (Kish ESS from BlackJAX, beta=2 formula)
+        'entropy_ess': df.neff(),  # Entropy ESS from anesthetic (beta=1, channel capacity)
         'n_likelihood_evaluations': int(sum(final_state.inner_kernel_info.n_likelihood_evals))
     }
     

@@ -39,6 +39,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     likelihood_transforms = config['likelihood_transforms']
     logprior_fn = config['logprior_fn']
     loglikelihood_fn = config['loglikelihood_fn']
+    periodic_handler = config['periodic_handler']
 
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Target ESS: {target_ess}")
@@ -56,10 +57,13 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     kernel = random_walk.build_additive_step()
     
     def step(key, state, logdensity, cov):
-        """Random walk Metropolis-Hastings step with Gaussian proposal."""
+        """Random walk Metropolis-Hastings step with Gaussian proposal and periodic wrapping."""
         def proposal_distribution(key, position):
             x, ravel_fn = ravel_pytree(position)
-            return ravel_fn(jax.random.multivariate_normal(key, jnp.zeros_like(x), cov))
+            raw_proposal = ravel_fn(jax.random.multivariate_normal(key, jnp.zeros_like(x), cov))
+            # Apply periodic wrapping using the wrapper from config
+            proposal = periodic_handler(raw_proposal, position)
+            return proposal
         
         return kernel(
             key,
@@ -94,13 +98,13 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     state = smc_alg.init(initial_position)  # type: ignore
     
     def cond_fn(carry):
-        state, _, _, _, _, _ = carry
+        state, _, _, _, _, _, _ = carry
         # state is StateWithParameterOverride, state[0] is the first element (sampler_state)
         # state.sampler_state is TemperedSMCState
         return state.sampler_state.lmbda < 1
     
     def body_fn(carry):
-        state, key, step_count, lmbda_history, ess_history, acceptance_history = carry
+        state, key, step_count, lmbda_history, ess_history, acceptance_history, logz_increments = carry
         key, subkey = jax.random.split(key, 2)
         
         state, info = smc_alg.step(subkey, state)
@@ -112,12 +116,16 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Extract acceptance rate from info
         acceptance_rate = info.update_info.acceptance_rate.mean()  # type: ignore
         
+        # Extract log evidence increment
+        log_evidence_increment = info.log_likelihood_increment  # type: ignore
+        
         # Update histories
         lmbda_history = lmbda_history.at[step_count].set(state.sampler_state.lmbda)  # type: ignore
         ess_history = ess_history.at[step_count].set(ess_value)
         acceptance_history = acceptance_history.at[step_count].set(acceptance_rate)
+        logz_increments = logz_increments.at[step_count].set(log_evidence_increment)
         
-        return (state, key, step_count + 1, lmbda_history, ess_history, acceptance_history)
+        return (state, key, step_count + 1, lmbda_history, ess_history, acceptance_history, logz_increments)
     
     # Run SMC with JAX while_loop
     print("Starting SMC sampling with adaptive tempering...")
@@ -128,15 +136,20 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     lmbda_history = jnp.zeros(max_steps)
     ess_history = jnp.zeros(max_steps)
     acceptance_history = jnp.zeros(max_steps)
+    logz_increments = jnp.zeros(max_steps)
     
-    init_carry = (state, rng_key, 0, lmbda_history, ess_history, acceptance_history)
-    state, rng_key, steps, lmbda_history, ess_history, acceptance_history = jax.lax.while_loop(cond_fn, body_fn, init_carry)
+    init_carry = (state, rng_key, 0, lmbda_history, ess_history, acceptance_history, logz_increments)
+    state, rng_key, steps, lmbda_history, ess_history, acceptance_history, logz_increments = jax.lax.while_loop(cond_fn, body_fn, init_carry)
     steps = int(steps)
     
     # Trim histories to actual number of steps
     lmbda_history = lmbda_history[:steps]
     ess_history = ess_history[:steps]
     acceptance_history = acceptance_history[:steps]
+    logz_increments = logz_increments[:steps]
+    
+    # Compute log evidence
+    logZ = float(jnp.sum(logz_increments))
     
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
@@ -150,6 +163,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # Compute and ESS
     ess = jnp.sum(final_weights) ** 2 / jnp.sum(final_weights**2)
     
+    print(f"\nEvidence: log(Z) = {logZ:.2f}")
     print(f"Effective sample size: {ess:.1f} ({ess/n_particles*100:.1f}%)")
     
     # Transform particles back to prior space
@@ -198,6 +212,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
         'n_annealing_steps': steps,
+        'logZ': logZ,
         'effective_sample_size': float(ess),
         'n_likelihood_evaluations': n_mcmc_steps * steps * n_particles,
     }

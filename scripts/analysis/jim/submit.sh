@@ -6,7 +6,7 @@
 # Define usage
 usage() {
     echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode]"
-    echo "  sampler               Sampler to use: blackjax-ns-aw, flowmc, or blackjax-smc (required)"
+    echo "  sampler               Sampler to use: blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc (required)"
     echo "  -r run_id             Run identifier (default: test)"
     echo "  -w waveform           Waveform model (default: IMRPhenomPv2)"
     echo "  -t test_mode          Test mode (default: 0)"
@@ -29,8 +29,8 @@ SAMPLER="$1"
 shift  # Remove first argument so getopts can process the rest
 
 # Validate sampler
-if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|flowmc|blackjax-smc)$ ]]; then
-    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw, flowmc, or blackjax-smc."
+if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|blackjax-nss|flowmc|blackjax-smc)$ ]]; then
+    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc."
     usage
 fi
 
@@ -41,7 +41,7 @@ TEST_MODE=0
 
 # Set transform mode default based on sampler
 # BlackJAX SMC: default is 15
-# FlowMC and others: default is 0
+# FlowMC, BlackJAX NSS, and others: default is 0
 if [ "$SAMPLER" = "blackjax-smc" ]; then
     TRANSFORM_MODE=15
 else
@@ -114,7 +114,7 @@ echo "Run ID: $RUN_ID"
 echo "Waveform: $WAVEFORM"
 echo "Output dir: $OUTDIR"
 echo "Test mode: $TEST_MODE"
-if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ]; then
+if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
 fi
 echo "============================="
