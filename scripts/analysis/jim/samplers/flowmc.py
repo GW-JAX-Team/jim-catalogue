@@ -14,7 +14,6 @@ import matplotlib.pyplot as plt
 import arviz as az
 import corner
 from seaborn import color_palette
-import matplotlib.colors as mcolors
 from matplotlib.patches import Patch
 
 jax.config.update("jax_enable_x64", True)
@@ -351,6 +350,12 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     
     # Generate diagnostic plots (plotting time not counted in sample time)
     print("Generating diagnostic plots...")
+
+    palette = color_palette("colorblind", n_colors=7)
+    color_local = palette[0]  # Blue
+    color_global = palette[2]  # Green
+    color_chain = palette[5]  # Brown
+    color_nf = palette[4]  # Purple
     
     try:
         # Plot R-hat evolution
@@ -384,7 +389,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         loss_data = jim.sampler.resources["loss_buffer"].data
         plt.figure(figsize=(10, 8))
         plt.title("NF Training Loss")
-        plt.plot(loss_data)
+        plt.plot(loss_data, color=palette[1])
         plt.xlabel("Iteration")
         plt.xlim(0, None)
         plt.ylabel("Loss")
@@ -423,18 +428,18 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         # Plot local acceptance on left y-axis with circle markers
         ax_scatter_local.scatter(local_iterations, local_acc_mean, 
-                                color='#0057e7', alpha=0.6, s=8, marker='o', label='Local')
+                                color=color_local, alpha=0.6, s=8, marker='o', label='Local')
         ax_scatter_local.set_xlabel("Iteration", fontsize=11)
-        ax_scatter_local.set_ylabel("Local Acceptance Fraction", color='#0057e7', fontsize=11)
-        ax_scatter_local.tick_params(axis='y', labelcolor='#0057e7')
+        ax_scatter_local.set_ylabel("Local Acceptance Fraction", color=color_local, fontsize=11)
+        ax_scatter_local.tick_params(axis='y', labelcolor=color_local)
         ax_scatter_local.grid(alpha=0.3)
         
         # Plot global acceptance on right y-axis with triangle markers
         ax_scatter_global = ax_scatter_local.twinx()
         ax_scatter_global.scatter(global_iterations, global_acc_mean, 
-                                 color='#008744', alpha=0.6, s=8, marker='^', label='Global')
-        ax_scatter_global.set_ylabel("Global Acceptance Fraction", color='#008744', fontsize=11)
-        ax_scatter_global.tick_params(axis='y', labelcolor='#008744')
+                                 color=color_global, alpha=0.6, s=8, marker='^', label='Global')
+        ax_scatter_global.set_ylabel("Global Acceptance Fraction", color=color_global, fontsize=11)
+        ax_scatter_global.tick_params(axis='y', labelcolor=color_global)
         
         ax_scatter_local.set_title("Acceptance vs Iteration", fontsize=12)
         
@@ -448,7 +453,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         local_bins = np.linspace(local_acc_mean.min(), local_acc_mean.max(), 20)
         ax_hist_iter_local.hist(local_acc_mean, bins=local_bins, 
-                                color='#0057e7', alpha=0.6, label='Local', density=True)
+                                color=color_local, alpha=0.6, label='Local', density=True)
         ax_hist_iter_local.set_xlabel("Local Acceptance Fraction", fontsize=11)
         ax_hist_iter_local.set_ylabel("Density", fontsize=11)
         ax_hist_iter_local.set_title("Local: Acceptance Rate per Iteration", fontsize=12)
@@ -459,7 +464,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         global_bins = np.linspace(global_acc_mean.min(), global_acc_mean.max(), 20)
         ax_hist_iter_global.hist(global_acc_mean, bins=global_bins, 
-                                 color='#008744', alpha=0.6, label='Global', density=True)
+                                 color=color_global, alpha=0.6, label='Global', density=True)
         ax_hist_iter_global.set_xlabel("Global Acceptance Fraction", fontsize=11)
         ax_hist_iter_global.set_ylabel("Density", fontsize=11)
         ax_hist_iter_global.set_title("Global: Acceptance Rate per Iteration", fontsize=12)
@@ -473,7 +478,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         local_bins = np.linspace(local_acc_per_chain.min(), local_acc_per_chain.max(), 20)
         ax_hist_chain_local.hist(local_acc_per_chain, bins=local_bins, 
-                                 color='#0057e7', alpha=0.6, label='Local', density=True)
+                                 color=color_local, alpha=0.6, label='Local', density=True)
         
         ax_hist_chain_local.set_xlabel("Local Acceptance Fraction", fontsize=11)
         ax_hist_chain_local.set_ylabel("Density", fontsize=11)
@@ -488,7 +493,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         global_bins = np.linspace(global_acc_per_chain.min(), global_acc_per_chain.max(), 20)
         ax_hist_chain_global.hist(global_acc_per_chain, bins=global_bins, 
-                                  color='#008744', alpha=0.6, label='Global', density=True)
+                                  color=color_global, alpha=0.6, label='Global', density=True)
         
         ax_hist_chain_global.set_xlabel("Global Acceptance Fraction", fontsize=11)
         ax_hist_chain_global.set_ylabel("Density", fontsize=11)
@@ -530,18 +535,18 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         # Plot local acceptance on left y-axis with circle markers
         ax_scatter_local.scatter(local_iterations, local_acc_mean, 
-                                color='#0057e7', alpha=0.6, s=8, marker='o', label='Local')
+                                color=color_local, alpha=0.6, s=8, marker='o', label='Local')
         ax_scatter_local.set_xlabel("Iteration", fontsize=11)
-        ax_scatter_local.set_ylabel("Local Acceptance Fraction", color='#0057e7', fontsize=11)
-        ax_scatter_local.tick_params(axis='y', labelcolor='#0057e7')
+        ax_scatter_local.set_ylabel("Local Acceptance Fraction", color=color_local, fontsize=11)
+        ax_scatter_local.tick_params(axis='y', labelcolor=color_local)
         ax_scatter_local.grid(alpha=0.3)
         
         # Plot global acceptance on right y-axis with triangle markers
         ax_scatter_global = ax_scatter_local.twinx()
         ax_scatter_global.scatter(global_iterations, global_acc_mean, 
-                                 color='#008744', alpha=0.6, s=8, marker='^', label='Global')
-        ax_scatter_global.set_ylabel("Global Acceptance Fraction", color='#008744', fontsize=11)
-        ax_scatter_global.tick_params(axis='y', labelcolor='#008744')
+                                 color=color_global, alpha=0.6, s=8, marker='^', label='Global')
+        ax_scatter_global.set_ylabel("Global Acceptance Fraction", color=color_global, fontsize=11)
+        ax_scatter_global.tick_params(axis='y', labelcolor=color_global)
         
         ax_scatter_local.set_title("Acceptance vs Iteration (Training)", fontsize=12)
         
@@ -555,7 +560,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         local_bins = np.linspace(local_acc_mean.min(), local_acc_mean.max(), 20)
         ax_hist_iter_local.hist(local_acc_mean, bins=local_bins, 
-                                color='#0057e7', alpha=0.6, label='Local', density=True)
+                                color=color_local, alpha=0.6, label='Local', density=True)
         ax_hist_iter_local.set_xlabel("Local Acceptance Fraction", fontsize=11)
         ax_hist_iter_local.set_ylabel("Density", fontsize=11)
         ax_hist_iter_local.set_title("Local: Acceptance Rate per Iteration", fontsize=12)
@@ -566,7 +571,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         global_bins = np.linspace(global_acc_mean.min(), global_acc_mean.max(), 20)
         ax_hist_iter_global.hist(global_acc_mean, bins=global_bins, 
-                                 color='#008744', alpha=0.6, label='Global', density=True)
+                                 color=color_global, alpha=0.6, label='Global', density=True)
         ax_hist_iter_global.set_xlabel("Global Acceptance Fraction", fontsize=11)
         ax_hist_iter_global.set_ylabel("Density", fontsize=11)
         ax_hist_iter_global.set_title("Global: Acceptance Rate per Iteration", fontsize=12)
@@ -580,7 +585,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         local_bins = np.linspace(local_acc_per_chain.min(), local_acc_per_chain.max(), 20)
         ax_hist_chain_local.hist(local_acc_per_chain, bins=local_bins, 
-                                 color='#0057e7', alpha=0.6, label='Local', density=True)
+                                 color=color_local, alpha=0.6, label='Local', density=True)
         
         ax_hist_chain_local.set_xlabel("Local Acceptance Fraction", fontsize=11)
         ax_hist_chain_local.set_ylabel("Density", fontsize=11)
@@ -595,7 +600,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         
         global_bins = np.linspace(global_acc_per_chain.min(), global_acc_per_chain.max(), 20)
         ax_hist_chain_global.hist(global_acc_per_chain, bins=global_bins, 
-                                  color='#008744', alpha=0.6, label='Global', density=True)
+                                  color=color_global, alpha=0.6, label='Global', density=True)
         
         ax_hist_chain_global.set_xlabel("Global Acceptance Fraction", fontsize=11)
         ax_hist_chain_global.set_ylabel("Density", fontsize=11)
@@ -634,9 +639,6 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
             chain_samples_plot = chain_samples
         
         # Create corner plot comparing chain samples and NF samples
-        palette = color_palette("colorblind", n_colors=6)
-        color_chain = mcolors.to_hex(palette[0])  # Blue - same as flowmc in plot_jim.py
-        color_nf = mcolors.to_hex(palette[3])     # Red - unused in plot_jim.py
 
         # NF samples plotted first (background), then chain samples (foreground)
         fig = corner.corner(

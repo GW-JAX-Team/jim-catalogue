@@ -227,7 +227,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     print("\nGenerating diagnostic plots...")
     try:
         import matplotlib.pyplot as plt
+        from seaborn import color_palette
         import numpy as np
+        
+        # Setup colorblind-friendly colors
+        palette = color_palette("colorblind", n_colors=7)
         
         # Convert JAX arrays to numpy for plotting
         lmbda_np = np.array(lmbda_history)
@@ -239,7 +243,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         fig, axes = plt.subplots(3, 1, figsize=(10, 12))
         
         # Panel 1: Lambda (tempering parameter) vs step
-        axes[0].plot(steps_arr, lmbda_np, color='#d62728', linewidth=2, marker='o', markersize=4)
+        axes[0].plot(steps_arr, lmbda_np, color=palette[1], linewidth=2, marker='o', markersize=4)
         axes[0].set_xlabel('Annealing Step', fontsize=11)
         axes[0].set_ylabel(r'Inverse Temperature $\lambda$', fontsize=11)
         axes[0].set_title('SMC Tempering Schedule', fontsize=12)
@@ -247,7 +251,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         axes[0].set_ylim([0, 1.05])
         
         # Panel 2: ESS (as fraction) vs step
-        axes[1].plot(steps_arr, ess_np, color='#2ca02c', linewidth=2, marker='s', markersize=4)
+        axes[1].plot(steps_arr, ess_np, color=palette[2], linewidth=2, marker='s', markersize=4)
         axes[1].axhline(y=target_ess, color='k', linestyle='--', alpha=0.5, label=f'Target ESS = {target_ess}')
         axes[1].set_xlabel('Annealing Step', fontsize=11)
         axes[1].set_ylabel('ESS (fraction)', fontsize=11)
@@ -256,7 +260,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         axes[1].grid(alpha=0.3)
         
         # Panel 3: Acceptance rate vs step
-        axes[2].plot(steps_arr, acceptance_np, color='#1f77b4', linewidth=2, marker='^', markersize=4)
+        axes[2].plot(steps_arr, acceptance_np, color=palette[0], linewidth=2, marker='^', markersize=4)
         axes[2].set_xlabel('Annealing Step', fontsize=11)
         axes[2].set_ylabel('Mean Acceptance Rate', fontsize=11)
         axes[2].set_title('RW Acceptance Rate per Annealing Step', fontsize=12)

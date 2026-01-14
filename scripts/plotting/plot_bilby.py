@@ -9,7 +9,6 @@ import argparse
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
-import matplotlib.colors as mcolors
 from matplotlib.patches import Patch
 import corner
 from seaborn import color_palette
@@ -45,10 +44,10 @@ LABELS = {
 }
 
 # Consistent colors from seaborn colorblind palette
-palette = color_palette("colorblind", n_colors=6)
+palette = color_palette("colorblind", n_colors=7)
 COLORS = {
-    'bilby': mcolors.to_hex(palette[1]),  # Orange (same as plot_jim.py)
-    'lvk': mcolors.to_hex(palette[4])     # Purple
+    'bilby': palette[0],  # Blue
+    'lvk': palette[2]     # Green
 }
 
 

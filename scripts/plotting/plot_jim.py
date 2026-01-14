@@ -10,7 +10,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-import matplotlib.colors as mcolors
 from matplotlib.patches import Patch
 import corner
 from seaborn import color_palette
@@ -62,13 +61,13 @@ LABELS = {
 }
 
 # Consistent colors from seaborn colorblind palette
-palette = color_palette("colorblind", n_colors=6)
+palette = color_palette("colorblind", n_colors=7)
 COLORS = {
-    'flowmc': mcolors.to_hex(palette[0]),      # Blue
-    'blackjax-ns-aw': mcolors.to_hex(palette[2]),  # Green
-    'blackjax-smc': mcolors.to_hex(palette[4]),   # Pink
-    'blackjax-nss': mcolors.to_hex(palette[3]),   # Red
-    'bilby': mcolors.to_hex(palette[1])        # Orange
+    'flowmc': palette[5],      # Brown
+    'blackjax-ns-aw': palette[6],  # Pink
+    'blackjax-smc': palette[1],   # Orange
+    'blackjax-nss': palette[3],   # Red
+    'bilby': palette[0]        # Blue
 }
 NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS', 'blackjax-smc': 'BlackJAX SMC', 'blackjax-nss': 'BlackJAX NSS'}
 
