@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """
-BlackJAX Nested Sampling with SMC (NSS).
-
-Based on David's example implementation using blackjax.nss() which combines
-nested sampling with slice sampling for the inner kernel.
+BlackJAX Nested Slice Sampling(NSS).
 """
 import os
 import json
