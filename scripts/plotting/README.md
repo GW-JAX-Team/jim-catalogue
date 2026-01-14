@@ -38,8 +38,11 @@ python plot_jim.py blackjax-ns-aw
 ```
 
 **Output:**
-- Corner plots: `plots/IMRPhenomPv2/{sampler}/{run_id}/{event}.jpg`
+- Corner plots (events passing JSD threshold): `plots/IMRPhenomPv2/{sampler}/{run_id}/pass/{event}.jpg`
+- Corner plots (events failing JSD threshold): `plots/IMRPhenomPv2/{sampler}/{run_id}/fail/{event}.jpg`
 - JS divergence CSV: `plots/IMRPhenomPv2/{sampler}/{run_id}/js_divergences.csv`
+
+Events are considered to "pass" if all parameter JS divergences are ≤ 0.1 (JSD_THRESHOLD).
 
 **SLURM Submission:**
 

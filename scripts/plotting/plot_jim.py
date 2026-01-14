@@ -339,8 +339,12 @@ def plot(args_tuple):
     fig.legend(handles=legend, loc='upper right')
     plt.suptitle(f'{event}: {NAMES[sampler]} vs Bilby', y=0.98)
     
-    # Save
-    output = base / "plots" / waveform / sampler / run_id / f"{event}.jpg"
+    # Determine if event passes threshold (all JSD values below threshold)
+    passes_threshold = all(jsd <= JSD_THRESHOLD for jsd in js_divergences.values())
+    subdir = "pass" if passes_threshold else "fail"
+    
+    # Save to appropriate subdirectory
+    output = base / "plots" / waveform / sampler / run_id / subdir / f"{event}.jpg"
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=DPI, bbox_inches='tight')
     plt.close(fig)
