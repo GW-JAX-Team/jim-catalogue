@@ -14,7 +14,7 @@ usage() {
     echo "                        1: Quick test with GW150914_095045"
     echo "                        2: GPU memory test with GW230627_015337"
     echo "                        3: Periodic boundary test (14 events)"
-    echo "  -m transform_mode     FlowMC/BlackJAX SMC: transform mode (default: 0 for FlowMC, 15 for BlackJAX SMC)"
+    echo "  -m transform_mode     FlowMC/BlackJAX SMC/NSS: transform mode (default: 0 for FlowMC, 15 for BlackJAX SMC/NSS)"
     exit 1
 }
 
@@ -40,9 +40,9 @@ WAVEFORM="IMRPhenomPv2"
 TEST_MODE=0
 
 # Set transform mode default based on sampler
-# BlackJAX SMC: default is 15
-# FlowMC, BlackJAX NSS, and others: default is 0
-if [ "$SAMPLER" = "blackjax-smc" ]; then
+# BlackJAX SMC and NSS: default is 15
+# FlowMC and others: default is 0
+if [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
     TRANSFORM_MODE=15
 else
     TRANSFORM_MODE=0
