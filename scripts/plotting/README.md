@@ -21,7 +21,7 @@ python plot_bilby.py -e GW191129_134029
 
 ### `plot_jim.py` - Jim samplers vs Bilby
 
-Compare Jim samplers (FlowMC, Blackjax NS, Blackjax SMC) against Bilby runs.
+Compare Jim samplers (FlowMC, Blackjax NS, Blackjax SMC, Blackjax NSS) against Bilby runs.
 
 ```bash
 # Plot all events with most recent run
@@ -72,7 +72,7 @@ The script uses multiprocessing to parallelize across events, utilizing all 16 a
 - `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
 
 **plot_jim.py:**
-- `sampler`: `flowmc`, `blackjax-ns-aw`, or `blackjax-smc` (positional, required)
+- `sampler`: `flowmc`, `blackjax-ns-aw`, `blackjax-smc`, or `blackjax-nss` (positional, required)
 - `-e, --event`: Specific event name (default: all available)
 - `-r, --run-id`: Run ID (default: most recent)
 - `--waveform`: Waveform approximant (default: `IMRPhenomPv2`)

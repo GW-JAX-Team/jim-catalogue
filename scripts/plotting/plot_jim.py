@@ -67,9 +67,10 @@ COLORS = {
     'flowmc': mcolors.to_hex(palette[0]),      # Blue
     'blackjax-ns-aw': mcolors.to_hex(palette[2]),  # Green
     'blackjax-smc': mcolors.to_hex(palette[4]),   # Pink
+    'blackjax-nss': mcolors.to_hex(palette[3]),   # Red
     'bilby': mcolors.to_hex(palette[1])        # Orange
 }
-NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS', 'blackjax-smc': 'BlackJAX SMC'}
+NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS', 'blackjax-smc': 'BlackJAX SMC', 'blackjax-nss': 'BlackJAX NSS'}
 
 
 def load_jim(path):
@@ -357,7 +358,7 @@ def plot(args_tuple):
 
 def main():
     parser = argparse.ArgumentParser(description="Plot Jim samplers vs Bilby")
-    parser.add_argument('sampler', choices=['flowmc', 'blackjax-ns-aw', 'blackjax-smc'])
+    parser.add_argument('sampler', choices=['flowmc', 'blackjax-ns-aw', 'blackjax-smc', 'blackjax-nss'])
     parser.add_argument('-e', '--event', help='Specific event (default: all)')
     parser.add_argument('-r', '--run-id', help='Run ID (default: most recent)')
     parser.add_argument('--waveform', default='IMRPhenomPv2')
