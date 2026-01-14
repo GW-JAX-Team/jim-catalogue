@@ -11,7 +11,7 @@ import sys
 # Map sampler names to their descriptions
 SAMPLERS = {
     'blackjax-ns-aw': 'Nested sampling with acceptance walk',
-    'blackjax-nss': 'Nested sampling with SMC kernel',
+    'blackjax-nss': 'Nested slice sampling',
     'flowmc': 'FlowMC with normalizing flows',
     'blackjax-smc': 'Sequential Monte Carlo with adaptive tempering',
 }
@@ -25,7 +25,7 @@ def create_parser():
         epilog="""
 Available samplers:
   blackjax-ns-aw  - BlackJAX Nested sampling with acceptance walk
-  blackjax-nss    - BlackJAX Nested sampling with SMC kernel
+  blackjax-nss    - BlackJAX Nested slice sampling
   flowmc          - FlowMC
   blackjax-smc    - BlackJAX Sequential Monte Carlo with adaptive tempering
 
