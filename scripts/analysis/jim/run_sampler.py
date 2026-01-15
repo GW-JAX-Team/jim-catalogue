@@ -79,14 +79,6 @@ For batch processing, use submit.sh instead.
         help='FlowMC/BlackJAX SMC: transform mode (default: 0)'
     )
     
-    parser.add_argument(
-        '--local-sampler',
-        type=str,
-        default='MALA',
-        choices=['MALA', 'HMC', 'GRW'],
-        help='FlowMC only: local MCMC kernel (default: MALA)'
-    )
-    
     return parser
 
 
@@ -121,7 +113,6 @@ def main():
             sampler_type=args.sampler,
             waveform=args.waveform,
             transform_mode=args.transform_mode,
-            local_sampler_type=args.local_sampler,
         )
         print("Configuration complete!")
         print()
@@ -156,7 +147,6 @@ def main():
                 config=config,
                 output_dir=output_dir,
                 seed=args.seed,
-                local_sampler_type=args.local_sampler,
             )
         elif args.sampler == 'blackjax-smc':
             from samplers.blackjax_smc import run_blackjax_smc
