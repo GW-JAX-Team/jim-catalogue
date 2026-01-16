@@ -19,12 +19,10 @@ from jimgw.core.prior import (
     CosinePrior,
     SinePrior,
     PowerLawPrior,
-    RayleighPrior,
 )
 from jimgw.core.transforms import (
     BoundToBound,
     BoundToUnbound,
-    PeriodicTransform,
     SineTransform,
     CosineTransform,
     PowerLawTransform,
