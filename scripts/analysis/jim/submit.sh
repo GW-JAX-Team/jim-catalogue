@@ -5,7 +5,7 @@
 
 # Define usage
 usage() {
-    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode]"
+    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type]"
     echo "  sampler               Sampler to use: blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc (required)"
     echo "  -r run_id             Run identifier (default: test)"
     echo "  -w waveform           Waveform model (default: IMRPhenomPv2)"
@@ -15,6 +15,9 @@ usage() {
     echo "                        2: GPU memory test with GW230627_015337"
     echo "                        3: Periodic boundary test (14 events)"
     echo "  -m transform_mode     FlowMC/BlackJAX SMC/NSS: transform mode (default: 0 for FlowMC, 15 for BlackJAX SMC/NSS)"
+    echo "  -l likelihood_type    Likelihood type (default: 0)"
+    echo "                        0: Base likelihood"
+    echo "                        1: Phase marginalized likelihood"
     exit 1
 }
 
@@ -38,6 +41,7 @@ fi
 RUN_ID="test"
 WAVEFORM="IMRPhenomPv2"
 TEST_MODE=0
+LIKELIHOOD_TYPE=0
 
 # Set transform mode default based on sampler
 # BlackJAX SMC and NSS: default is 15
@@ -49,12 +53,13 @@ else
 fi
 
 # Parse command line arguments
-while getopts "r:w:t:m:" opt; do
+while getopts "r:w:t:m:l:" opt; do
     case $opt in
         r) RUN_ID=$OPTARG ;;
         w) WAVEFORM=$OPTARG ;;
         t) TEST_MODE=$OPTARG ;;
         m) TRANSFORM_MODE=$OPTARG ;;
+        l) LIKELIHOOD_TYPE=$OPTARG ;;
         ?) usage ;;
     esac
 done
@@ -104,7 +109,14 @@ fi
 
 # Output directory structure (repo root)
 REPO_ROOT="$( cd "$SCRIPT_DIR/../../.." && pwd )"
-OUTDIR="$REPO_ROOT/outdir/$WAVEFORM/$SAMPLER"
+
+# Adjust waveform directory name for phase marginalization
+WAVEFORM_DIR="$WAVEFORM"
+if [ "$LIKELIHOOD_TYPE" -eq 1 ]; then
+    WAVEFORM_DIR="${WAVEFORM}_PM"
+fi
+
+OUTDIR="$REPO_ROOT/outdir/$WAVEFORM_DIR/$SAMPLER"
 
 echo "=============================="
 echo "Jim Catalogue Job Submission"
@@ -114,6 +126,7 @@ echo "Run ID: $RUN_ID"
 echo "Waveform: $WAVEFORM"
 echo "Output dir: $OUTDIR"
 echo "Test mode: $TEST_MODE"
+echo "Likelihood type: $LIKELIHOOD_TYPE (0=base, 1=phase marginalized)"
 if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
 fi
@@ -148,6 +161,7 @@ for EVENT in $EVENT_LIST; do
     sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$JOB_SCRIPT"
     sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$JOB_SCRIPT"
     sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$JOB_SCRIPT"
+    sed -i "s|{{{LIKELIHOOD_TYPE}}}|$LIKELIHOOD_TYPE|g" "$JOB_SCRIPT"
     
     # Make executable
     chmod +x "$JOB_SCRIPT"

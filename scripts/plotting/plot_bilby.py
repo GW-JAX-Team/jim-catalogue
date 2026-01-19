@@ -165,20 +165,29 @@ def main():
     parser = argparse.ArgumentParser(description="Plot Bilby vs LVK PE results")
     parser.add_argument('-e', '--event', help='Specific event (default: all)')
     parser.add_argument('--waveform', default='IMRPhenomPv2')
+    parser.add_argument('-l', '--likelihood-type', type=int, default=0, choices=[0, 1],
+                        help='Likelihood type: 0=base, 1=phase marginalized (default: 0)')
     parser.add_argument('--base-dir', default='/home/tng/projects/jim-catalogue')
     
     args = parser.parse_args()
     base = Path(args.base_dir)
     
+    # Adjust waveform for phase marginalization
+    waveform = args.waveform
+    if args.likelihood_type == 1:
+        waveform = f"{args.waveform}_PM"
+    
+    print(f"Using waveform directory: {waveform}")
+    
     # Get events
     if args.event:
         events = [args.event]
     else:
-        bilby_dir = base / "outdir" / args.waveform / "bilby"
+        bilby_dir = base / "outdir" / waveform / "bilby"
         events = [d.name for d in bilby_dir.iterdir() if d.is_dir()]
     
     # Prepare arguments for multiprocessing
-    plot_args = [(event, args.waveform, args.base_dir) for event in events]
+    plot_args = [(event, waveform, args.base_dir) for event in events]
     
     # Determine number of processes
     n_processes = min(10, len(events))

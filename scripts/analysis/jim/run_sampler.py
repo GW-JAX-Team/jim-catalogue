@@ -79,6 +79,14 @@ For batch processing, use submit.sh instead.
         help='FlowMC/BlackJAX SMC: transform mode (default: 0)'
     )
     
+    parser.add_argument(
+        '--likelihood-type',
+        type=int,
+        default=0,
+        choices=[0, 1],
+        help='Likelihood type: 0=base, 1=phase marginalized (default: 0)'
+    )
+    
     return parser
 
 
@@ -113,6 +121,7 @@ def main():
             sampler_type=args.sampler,
             waveform=args.waveform,
             transform_mode=args.transform_mode,
+            likelihood_type=args.likelihood_type,
         )
         print("Configuration complete!")
         print()
@@ -125,7 +134,12 @@ def main():
         
         run_id = args.run_id if args.run_id else datetime.now().strftime("%Y%m%d_%H%M%S")
         
-        output_dir = os.path.join(base_dir, args.waveform, args.sampler, run_id, args.event)
+        # Adjust waveform directory name for phase marginalization
+        waveform_dir = args.waveform
+        if args.likelihood_type == 1:
+            waveform_dir = f"{args.waveform}_PM"
+
+        output_dir = os.path.join(base_dir, waveform_dir, args.sampler, run_id, args.event)
         os.makedirs(output_dir, exist_ok=True)
         
         print(f"Output directory: {output_dir}")

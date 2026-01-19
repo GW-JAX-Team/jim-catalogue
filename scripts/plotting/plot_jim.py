@@ -361,32 +361,40 @@ def main():
     parser.add_argument('-e', '--event', help='Specific event (default: all)')
     parser.add_argument('-r', '--run-id', help='Run ID (default: most recent)')
     parser.add_argument('--waveform', default='IMRPhenomPv2')
+    parser.add_argument('-l', '--likelihood-type', type=int, default=0, choices=[0, 1],
+                        help='Likelihood type: 0=base, 1=phase marginalized (default: 0)')
     parser.add_argument('--base-dir', default='/home/tng/projects/jim-catalogue')
     
     args = parser.parse_args()
     base = Path(args.base_dir)
     
+    # Adjust waveform for phase marginalization
+    waveform = args.waveform
+    if args.likelihood_type == 1:
+        waveform = f"{args.waveform}_PM"
+    
     # Get run_id
     if args.run_id:
         run_id = args.run_id
     else:
-        runs = [d for d in (base / "outdir" / args.waveform / args.sampler).iterdir() if d.is_dir()]
+        runs = [d for d in (base / "outdir" / waveform / args.sampler).iterdir() if d.is_dir()]
         if not runs:
             print(f"No runs found for {args.sampler}")
             return
         run_id = sorted(runs, key=lambda x: x.stat().st_mtime)[-1].name
     
     print(f"Using run: {run_id}")
+    print(f"Using waveform directory: {waveform}")
     
     # Get events
     if args.event:
         events = [args.event]
     else:
-        run_dir = base / "outdir" / args.waveform / args.sampler / run_id
+        run_dir = base / "outdir" / waveform / args.sampler / run_id
         events = [d.name for d in run_dir.iterdir() if d.is_dir()]
     
     # Prepare arguments for multiprocessing
-    plot_args = [(event, args.sampler, run_id, args.waveform, args.base_dir) for event in events]
+    plot_args = [(event, args.sampler, run_id, waveform, args.base_dir) for event in events]
     
     # Determine number of processes
     n_processes = min(MAX_PROCESSES, len(events))
@@ -419,7 +427,7 @@ def main():
     
     # Save all JS divergences to CSV with flagging column
     if all_js_divergences:
-        plot_dir = base / "plots" / args.waveform / args.sampler / run_id
+        plot_dir = base / "plots" / waveform / args.sampler / run_id
         js_csv = plot_dir / "js_divergences.csv"
         
         # Create DataFrame and reorder columns: flagged, event, then parameters

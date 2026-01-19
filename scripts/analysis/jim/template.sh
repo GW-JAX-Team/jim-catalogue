@@ -20,4 +20,5 @@ python run_sampler.py {{{SAMPLER}}} \
 --event {{{EVENT}}} \
 --run-id {{{RUN_ID}}} \
 --waveform {{{WAVEFORM}}} \
---transform-mode {{{TRANSFORM_MODE}}}
+--transform-mode {{{TRANSFORM_MODE}}} \
+--likelihood-type {{{LIKELIHOOD_TYPE}}}

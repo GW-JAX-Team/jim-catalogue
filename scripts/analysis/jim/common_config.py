@@ -10,7 +10,7 @@ import jax.numpy as jnp
 jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.single_event.detector import get_detector_preset
-from jimgw.core.single_event.likelihood import BaseTransientLikelihoodFD
+from jimgw.core.single_event.likelihood import BaseTransientLikelihoodFD, PhaseMarginalizedLikelihoodFD
 from jimgw.core.single_event.waveform import RippleIMRPhenomPv2
 from jimgw.core.single_event.data import Data, PowerSpectrum
 from jimgw.core.prior import (
@@ -97,7 +97,7 @@ def setup_detectors(data_dump):
     return jim_ifos
 
 
-def setup_prior(data_dump, sampler_type, transform_mode=0):
+def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0):
     """Create prior distribution from bilby priors_dict.
     
     Parameters
@@ -107,6 +107,10 @@ def setup_prior(data_dump, sampler_type, transform_mode=0):
         0 = BoundToUnbound transforms
         1 = Standard transform set with auxiliary variables
         2+ = Reserved for future transform sets
+    likelihood_type : int
+        Likelihood type:
+        0 = Base likelihood (includes phase_c prior)
+        1 = Phase marginalized likelihood (excludes phase_c prior)
     """
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
@@ -146,9 +150,13 @@ def setup_prior(data_dump, sampler_type, transform_mode=0):
         t_c_min, t_c_max,  # approximately the same for t_det
         parameter_names=["t_c" if data_dump.meta_data['command_line_args']['time_reference'] == 'geocent' else "t_det"]
     )
-    phase_c_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phase_c"])
     psi_prior = UniformPrior(0.0, jnp.pi, parameter_names=["psi"])
-    prior_list.extend([dL_prior, t_prior, phase_c_prior, psi_prior])
+    prior_list.extend([dL_prior, t_prior, psi_prior])
+    
+    # Add phase_c prior only when using base likelihood (not phase marginalized)
+    if likelihood_type == 0:
+        phase_c_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phase_c"])
+        prior_list.append(phase_c_prior)
 
     if data_dump.meta_data['command_line_args']['reference_frame'] == 'sky':
         ra_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["ra"])
@@ -162,8 +170,16 @@ def setup_prior(data_dump, sampler_type, transform_mode=0):
     return CombinePrior(prior_list)
 
 
-def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
-    """Create transforms from prior to sampling space."""
+def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, likelihood_type=0):
+    """Create transforms from prior to sampling space.
+    
+    Parameters
+    ----------
+    likelihood_type : int
+        Likelihood type:
+        0 = Base likelihood (includes phase_c transforms)
+        1 = Phase marginalized likelihood (excludes phase_c transforms)
+    """
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
     
@@ -252,11 +268,6 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
                 )
             ),
             BoundToBound(
-                name_mapping=(["phase_c"], ["phase_c_unit_cube"]),
-                original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            BoundToBound(
                 name_mapping=(["psi"], ["psi_unit_cube"]),
                 original_lower_bound=0.0, original_upper_bound=jnp.pi,
                 target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
@@ -267,6 +278,16 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
                 target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
             ),
         ]
+        
+        # Add phase_c transform only when using base likelihood (not phase marginalized)
+        if likelihood_type == 0:
+            sample_transforms.append(
+                BoundToBound(
+                    name_mapping=(["phase_c"], ["phase_c_unit_cube"]),
+                    original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
+                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
+                )
+            )
 
         if reference_frame == 'sky':
             sample_transforms.extend([
@@ -307,10 +328,14 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
             sample_transforms.extend([
                 BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
                 BoundToUnbound(name_mapping=(["phi_12"], ["phi_12_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-                BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
                 BoundToUnbound(name_mapping=(["psi"], ["psi_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
                 BoundToUnbound(name_mapping=([periodic_sky_param], [f"{periodic_sky_param}_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
             ])
+            # Add phase_c transform only when using base likelihood (not phase marginalized)
+            if likelihood_type == 0:
+                sample_transforms.append(
+                    BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi)
+                )
 
         if transform_mode >= 11:
             sample_transforms.extend([
@@ -348,16 +373,24 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0):
     return sample_transforms
 
 
-def setup_likelihood_transforms(data_dump, f_ref, ifos):
+def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0):
     """Create transforms from sampling to likelihood space."""
 
     trigger_time = data_dump.trigger_time
     ifos_dict = {ifo.name: ifo for ifo in ifos}
 
-    likelihood_transforms = [
-        SpinAnglesToCartesianSpinTransform(freq_ref=f_ref),
-        MassRatioToSymmetricMassRatioTransform,
-    ]
+    if likelihood_type == 0:
+        likelihood_transforms = [
+            SpinAnglesToCartesianSpinTransform(freq_ref=f_ref),
+            MassRatioToSymmetricMassRatioTransform,
+        ]
+    elif likelihood_type == 1:
+        likelihood_transforms = [
+            SpinAnglesToCartesianSpinTransform(freq_ref=f_ref, fixed_phase=True),
+            MassRatioToSymmetricMassRatioTransform,
+        ]
+    else:
+        raise ValueError(f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalized.")
 
     reference_frame = data_dump.meta_data['command_line_args']['reference_frame']
     if reference_frame != 'sky':
@@ -381,19 +414,38 @@ def setup_likelihood_transforms(data_dump, f_ref, ifos):
     return likelihood_transforms
 
 
-def setup_likelihood(data_dump, ifos, waveform):
-    """Create likelihood function."""
+def setup_likelihood(data_dump, ifos, waveform, likelihood_type=0):
+    """Create likelihood function.
+    
+    Parameters
+    ----------
+    likelihood_type : int
+        Likelihood type:
+        0 = Base likelihood
+        1 = Phase marginalized likelihood
+    """
     trigger_time = data_dump.trigger_time
     f_min = {ifo.name: ifo.minimum_frequency for ifo in data_dump.interferometers}
     f_max = {ifo.name: ifo.maximum_frequency for ifo in data_dump.interferometers}
     
-    return BaseTransientLikelihoodFD(
-        ifos,
-        waveform=waveform,
-        trigger_time=trigger_time,
-        f_min=f_min,
-        f_max=f_max,
-    )
+    if likelihood_type == 0:
+        return BaseTransientLikelihoodFD(
+            ifos,
+            waveform=waveform,
+            trigger_time=trigger_time,
+            f_min=f_min,
+            f_max=f_max,
+        )
+    elif likelihood_type == 1:
+        return PhaseMarginalizedLikelihoodFD(
+            ifos,
+            waveform=waveform,
+            trigger_time=trigger_time,
+            f_min=f_min,
+            f_max=f_max,
+        )
+    else:
+        raise ValueError(f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalized.")
 
 
 # =============================================================================
@@ -531,7 +583,7 @@ def create_periodic_handler(prior, sample_transforms, sampler_type):
 
 def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw", 
                                    outdir=None, waveform=None,
-                                   transform_mode=0, local_sampler_type="MALA"):
+                                   transform_mode=0, likelihood_type=0):
     """
     Load event configuration from bilby data dump and setup components.
     
@@ -550,8 +602,10 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         0 = BoundToUnbound transforms
         1 = Standard transform set with auxiliary variables
         2 = Alternative transform set (reserved)
-    local_sampler_type : str, optional
-        FlowMC only: local MCMC kernel type - "MALA", "HMC", or "GRW" (default: "MALA")
+    likelihood_type : int, optional
+        Likelihood type (default: 0)
+        0 = Base likelihood
+        1 = Phase marginalized likelihood
     
     Returns
     -------
@@ -565,9 +619,14 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         outdir = DEFAULT_OUTPUT_DIR
     if waveform is None:
         waveform = DEFAULT_WAVEFORM
+
+    # Adjust waveform directory name for phase marginalization
+    waveform_dir = waveform
+    if likelihood_type == 1:
+        waveform_dir = f"{waveform}_PM"
     
     # Find data dump file
-    event_dir = os.path.join(outdir, waveform, "bilby", event_name, "data")
+    event_dir = os.path.join(outdir, waveform_dir, "bilby", event_name, "data")
     if not os.path.exists(event_dir):
         raise FileNotFoundError(f"Event data directory not found: {event_dir}")
     
@@ -591,10 +650,10 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     f_ref = float(data_dump.meta_data['command_line_args']['reference_frequency'])
     waveform = setup_waveform(waveform, f_ref)
     ifos = setup_detectors(data_dump)
-    sample_transform_list = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, transform_mode=transform_mode)
-    likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos)
-    prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode)
-    likelihood = setup_likelihood(data_dump, ifos, waveform)
+    sample_transform_list = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, transform_mode=transform_mode, likelihood_type=likelihood_type)
+    likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=likelihood_type)
+    prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode, likelihood_type=likelihood_type)
+    likelihood = setup_likelihood(data_dump, ifos, waveform, likelihood_type=likelihood_type)
     
     
 
