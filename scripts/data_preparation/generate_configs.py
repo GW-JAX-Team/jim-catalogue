@@ -831,7 +831,7 @@ def generate_config_from_h5(
         config_lines = []
         
         # Calculate absolute outdir path using /home/cng
-        outdir_path = Path('/home/cng/projects/jim-catalogue/outdir/IMRPhenomPv2/bilby') / event_name
+        outdir_path = Path('/home/cng/projects/jim-catalogue/outdir/IMRPhenomXPHM/bilby') / event_name
         
         config_lines.append(f"label = {event_name}")
         config_lines.append(f"outdir = {outdir_path}/")
@@ -879,7 +879,7 @@ def generate_config_from_h5(
             if wf_gen is not None:
                 config_lines.append(f"waveform-generator = {wf_gen}")
         
-        config_lines.append(f"waveform-approximant = IMRPhenomPv2")
+        config_lines.append(f"waveform-approximant = IMRPhenomXPHM")
         config_lines.append(f"frequency-domain-source-model = lal_binary_black_hole")
         
         # PN orders - only include if not None

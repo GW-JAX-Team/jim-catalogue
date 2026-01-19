@@ -97,7 +97,7 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | Parameter | Treatment | Notes |
 |-----------|-----------|-------|
 | `label` | HARDCODE | Event name |
-| `outdir` | HARDCODE | `./outdir/IMRPhenomPv2/bilby/{EVENT}/` |
+| `outdir` | HARDCODE | `./outdir/IMRPhenomXPHM/bilby/{EVENT}/` |
 | `overwrite-outdir` | HARDCODE | `True` |
 | `enforce-signal-duration` | HARDCODE (conditional) | `False` for 2 events (GW230729_082317, GW230806_204041) |
 | `request-cpus` | HARDCODE | `24` |
@@ -164,7 +164,7 @@ This results in:
 |-----------|--------------|---------------------|-----------|-------|
 | `waveform-generator` | From `config_file/config` | `bilby.gw.waveform_generator.WaveformGenerator` | FETCH/HARDCODE | Bilby: fetch. LAL: hardcode |
 | `reference-frequency` | From `config_file/config` | From `--fref` | FETCH | LAL: verify --fref == f_ref |
-| `waveform-approximant` | From h5 | From h5 | FETCH | Uses waveform from h5 file |
+| `waveform-approximant` | `IMRPhenomXPHM` | Same | HARDCODE | |
 | `pn-spin-order` | From `config_file/config` | - | FETCH/DEFAULT | Not in LAL |
 | `pn-tidal-order` | From `config_file/config` | - | FETCH/DEFAULT | Not in LAL |
 | `pn-phase-order` | From `config_file/config` | - | FETCH/DEFAULT | Not in LAL |
