@@ -74,8 +74,8 @@ def load_lvk(event_name, lvk_dir):
                 keys = [k for k in f.keys() if 'posterior_samples' in f[k] and 'Mixed' not in k and 'mixed' not in k]
                 if keys:
                     dataset = f[keys[0]]['posterior_samples']
-                    return {name: dataset[name][()] for name in dataset.dtype.names}
-    return None
+                    return {name: dataset[name][()] for name in dataset.dtype.names}, keys[0]
+    return None, None
 
 
 def get_common_params(samples1, samples2):
@@ -108,7 +108,7 @@ def plot(args_tuple):
     bilby_samples = load_bilby(result_file[0])
     
     # Load LVK
-    lvk_samples = load_lvk(event, base / "LVK_PE_results")
+    lvk_samples, lvk_key = load_lvk(event, base / "LVK_PE_results")
     if not lvk_samples:
         print(f"✗ {event}: No LVK result")
         return False
@@ -144,12 +144,15 @@ def plot(args_tuple):
         contour_kwargs={'alpha': 0.4}
     )
     
+    # Remove prefix like "C01:" from lvk_key
+    lvk_label = lvk_key.split(':')[-1] if ':' in lvk_key else lvk_key
+    
     legend = [
-        Patch(facecolor=COLORS['bilby'], alpha=0.8, label='Bilby'),
-        Patch(facecolor=COLORS['lvk'], alpha=0.6, label='LVK')
+        Patch(facecolor=COLORS['bilby'], alpha=0.8, label=waveform),
+        Patch(facecolor=COLORS['lvk'], alpha=0.6, label=lvk_label)
     ]
     fig.legend(handles=legend, loc='upper right')
-    plt.suptitle(f'{event}: Bilby vs LVK', y=0.98)
+    plt.suptitle(f'{event}: {waveform} vs {lvk_label}', y=0.98)
     
     # Save
     output = base / "plots" / waveform / "bilby" / f"{event}.jpg"
