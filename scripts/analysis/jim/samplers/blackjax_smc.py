@@ -24,10 +24,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     """Run BlackJAX Sequential Monte Carlo with adaptive tempering for a single event."""
     
     # Sampler configuration (edit these values directly to change settings)
-    n_particles = 10_000
-    n_mcmc_steps = 1000
+    n_particles = 1_000
+    n_mcmc_steps_per_dim = 100
     target_ess = 0.9  # Target effective sample size (as fraction)
-    scale_proposal = 0.01
     
     print("=" * 70)
     print(f"RUNNING: BlackJAX Sequential Monte Carlo (Adaptive Tempering) - {event_name}")
@@ -41,6 +40,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     loglikelihood_fn = config['loglikelihood_fn']
     periodic_handler = config['periodic_handler']
 
+    n_dims = len(prior.parameter_names)
+    n_mcmc_steps = n_mcmc_steps_per_dim * n_dims
+    
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Target ESS: {target_ess}")
     print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance")
@@ -79,7 +81,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     def mcmc_parameter_update_fn(key, state, info):
         """Update covariance matrix based on current particles."""
         cov = particles_covariance_matrix(state.particles)
-        return extend_params({"cov": cov * scale_proposal})
+        return extend_params({"cov": cov})
     
     # Initialize SMC algorithm
     smc_alg = inner_kernel_tuning(

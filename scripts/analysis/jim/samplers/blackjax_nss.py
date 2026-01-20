@@ -27,7 +27,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     # Sampler configuration (edit these values directly to change settings)
     n_live = 1000  # Number of live points
     n_delete_frac = 0.5  # Fraction of live points to delete per iteration
-    num_inner_steps = 50  # Number of inner MCMC steps (multiplied by n_dims)
+    num_inner_steps = 1  # Number of inner MCMC steps (multiplied by n_dims)
     termination_dlogz = 0.1  # Termination condition (same as NS-AW)
     
     print("=" * 70)
@@ -42,7 +42,6 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     loglikelihood_fn = config['loglikelihood_fn']
     periodic_handler = config['periodic_handler']
     
-    # Configure nested sampler
     n_delete = int(n_live * n_delete_frac)
     n_dims = len(prior.parameter_names)
     num_mcmc_steps = num_inner_steps * n_dims
