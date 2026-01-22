@@ -58,7 +58,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     }
     
     # MALA-specific settings
-    mala_step_size = 2e-2  # Global factor, multiplied by step_size_scale
+    mala_step_size = 1e-2  # Global factor, multiplied by step_size_scale
 
     chain_batch_size = 0  # 0 means full batch
     # periodic = True
@@ -147,7 +147,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             n_NFproposal_batch_size=n_NFproposal_batch_size,
             history_window=history_window,
             n_temperatures=n_temperatures,
-            verbose=False,
+            verbose=True,
         )
 
         try:
