@@ -1,0 +1,941 @@
+#!/usr/bin/env python3
+"""
+Generate summary comparison plots for different samplers.
+
+This script creates a suite of summary plots comparing sampler performance
+against Bilby reference results.
+
+Usage:
+    python plot_summary.py
+
+Output: plots/{waveform}/summary/{plot_name}.pdf
+"""
+
+import json
+from pathlib import Path
+from dataclasses import dataclass, field
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from seaborn import color_palette
+from bilby.gw.result import CBCResult
+
+# =============================================================================
+# Configuration - Modify these variables to select runs for summary plots
+# =============================================================================
+
+# Waveform directory to use
+WAVEFORM = "IMRPhenomPv2_PM"
+
+# Sampler run IDs to include in summary plots
+# Set to None to use the most recent run for each sampler
+SAMPLER_RUN_IDS = {
+    'flowmc': 'batch_adaptive-SS',
+    'blackjax-ns-aw': 'batch_final',
+    'blackjax-smc': 'batch_fixed-temp-30_Nparti-2k_Nstep-100_scale-01',
+    'blackjax-nss': 'batch_Nlive-1k_Nstep-10',
+}
+
+# Base directory for the project
+BASE_DIR = Path("/home/tng/projects/jim-catalogue")
+
+# =============================================================================
+# Fixed settings
+# =============================================================================
+
+DPI = 150
+
+# Consistent colors from seaborn colorblind palette
+palette = color_palette("colorblind")
+COLORS = {
+    'flowmc': palette[0],
+    'blackjax-ns-aw': palette[2],
+    'blackjax-smc': palette[3],
+    'blackjax-nss': palette[4],
+    'bilby': palette[7],
+}
+
+SAMPLER_NAMES = {
+    'flowmc': 'flowMC',
+    'blackjax-ns-aw': 'BlackJAX NS AW',
+    'blackjax-smc': 'BlackJAX SMC',
+    'blackjax-nss': 'BlackJAX NSS',
+    'bilby': 'Bilby (dynesty)'
+}
+
+# Marker styles for 2 vs 3 detectors
+MARKERS = {
+    1: 'o',
+    2: '^',
+    3: 's',
+}
+
+# Parameter labels for plots
+PARAM_LABELS = {
+    'chirp_mass': r'$\mathcal{M}$',
+    'mass_ratio': r'$q$',
+    'a_1': r'$a_1$',
+    'a_2': r'$a_2$',
+    'tilt_1': r'$\theta_1$',
+    'tilt_2': r'$\theta_2$',
+    'phi_jl': r'$\phi_{JL}$',
+    'phi_12': r'$\phi_{12}$',
+    'theta_jn': r'$\theta_{JN}$',
+    'luminosity_distance': r'$d_L$',
+    'ra_or_azimuth': r'$\alpha / \epsilon$',
+    'dec_or_zenith': r'$\delta / \kappa$',
+    'time': r'$t$',
+    'phase': r'$\phi_c$',
+    'psi': r'$\psi$',
+    'logL': r'$\log\mathcal{L}$',
+}
+
+
+def normalize_param_name(param_name: str) -> str:
+    """Normalize parameter names for consistent comparison.
+    
+    Maps time parameters (geocent_time, H1_time, etc.) to 'time',
+    ra/azimuth to 'ra_or_azimuth', and dec/zenith to 'dec_or_zenith'.
+    
+    Args:
+        param_name: Original parameter name
+        
+    Returns:
+        Normalized parameter name
+    """
+    # Time parameters
+    if param_name in ['geocent_time', 'H1_time', 'L1_time', 'V1_time']:
+        return 'time'
+    
+    # Sky location parameters
+    if param_name in ['ra', 'azimuth']:
+        return 'ra_or_azimuth'
+    if param_name in ['dec', 'zenith']:
+        return 'dec_or_zenith'
+    
+    # All other parameters unchanged
+    return param_name
+
+
+@dataclass
+class SamplerData:
+    """Container for sampler run data."""
+    sampler: str
+    run_id: str
+    events: list = field(default_factory=list)
+    # Per-event data (keyed by event name)
+    runtime_minutes: dict = field(default_factory=dict)
+    n_likelihood_evals: dict = field(default_factory=dict)
+    ess: dict = field(default_factory=dict)  # Scalar ESS or min ESS across params
+    ess_per_param: dict = field(default_factory=dict)  # ESS per parameter (normalized names)
+    log_evidence: dict = field(default_factory=dict)
+    log_evidence_err: dict = field(default_factory=dict)
+    js_divergences: dict = field(default_factory=dict)  # Per-parameter JSD (normalized names)
+    n_detectors: dict = field(default_factory=dict)
+
+
+def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) -> Optional[SamplerData]:
+    """Load all available data for a sampler run."""
+    run_dir = base_dir / "outdir" / waveform / sampler / run_id
+    if not run_dir.exists():
+        print(f"  Warning: Run directory not found: {run_dir}")
+        return None
+    
+    data = SamplerData(sampler=sampler, run_id=run_id)
+    
+    # Get list of events
+    event_dirs = [d for d in run_dir.iterdir() if d.is_dir()]
+    
+    for event_dir in event_dirs:
+        event = event_dir.name
+        metadata_file = event_dir / "metadata.json"
+        
+        if not metadata_file.exists():
+            print(f"  Warning: No metadata for {sampler}/{run_id}/{event}")
+            continue
+        
+        data.events.append(event)
+        
+        # Load metadata
+        with open(metadata_file) as f:
+            meta = json.load(f)
+        
+        # Runtime
+        if 'sampling_time_minutes' in meta:
+            data.runtime_minutes[event] = meta['sampling_time_minutes']
+        else:
+            print(f"  Warning: Missing 'sampling_time_minutes' for {sampler}/{run_id}/{event}")
+        
+        # Number of likelihood evaluations
+        if 'n_likelihood_evaluations' in meta:
+            data.n_likelihood_evals[event] = meta['n_likelihood_evaluations']
+        else:
+            print(f"  Warning: Missing 'n_likelihood_evaluations' for {sampler}/{run_id}/{event}")
+        
+        # Effective sample size
+        if 'effective_sample_size' in meta:
+            ess = meta['effective_sample_size']
+            if isinstance(ess, dict):
+                # flowMC stores ESS per parameter - normalize parameter names
+                normalized_ess = {normalize_param_name(k): v for k, v in ess.items()}
+                data.ess_per_param[event] = normalized_ess
+                data.ess[event] = min(normalized_ess.values())  # Use min ESS
+            else:
+                data.ess[event] = ess
+        elif 'kish_ess' in meta:
+            data.ess[event] = meta['kish_ess']
+        else:
+            print(f"  Warning: Missing ESS for {sampler}/{run_id}/{event}")
+        
+        # Evidence (for NS/SMC)
+        if 'logZ' in meta:
+            data.log_evidence[event] = meta['logZ']
+        if 'logZ_err' in meta:
+            data.log_evidence_err[event] = meta['logZ_err']
+    
+    # Load JS divergences from plots directory
+    js_file = base_dir / "plots" / waveform / sampler / run_id / "js_divergences.csv"
+    if js_file.exists():
+        js_df = pd.read_csv(js_file)
+        for _, row in js_df.iterrows():
+            event = row['event']
+            # Get all parameter columns (excluding 'event' and 'flagged')
+            param_cols = [c for c in js_df.columns if c not in ['event', 'flagged']]
+            # Normalize parameter names
+            js_dict = {normalize_param_name(p): row[p] for p in param_cols if pd.notna(row[p])}
+            data.js_divergences[event] = js_dict
+    
+    return data
+
+
+def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
+    """Load Bilby reference data.
+    
+    Loads ESS per parameter (with normalized names) from Bilby results.
+    Uses cached data if available to speed up loading.
+    """
+    bilby_dir = base_dir / "outdir" / waveform / "bilby"
+    data = SamplerData(sampler='bilby', run_id='reference')
+    
+    if not bilby_dir.exists():
+        return data
+    
+    # Check for cached data
+    cache_file = base_dir / "plots" / waveform / "summary" / "bilby_stats.json"
+    
+    # Check if cache exists and is newer than all result files
+    if cache_file.exists():
+        try:
+            # Get cache modification time
+            cache_mtime = cache_file.stat().st_mtime
+            
+            # Check if any result file is newer than cache
+            result_files = list(bilby_dir.glob("*/result/*_result.hdf5"))
+            cache_valid = all(f.stat().st_mtime < cache_mtime for f in result_files)
+            
+            if cache_valid:
+                print("  Loading from cache...")
+                with open(cache_file, 'r') as f:
+                    cache = json.load(f)
+                
+                # Reconstruct SamplerData from cache
+                data.events = cache['events']
+                data.runtime_minutes = cache['runtime_minutes']
+                data.n_likelihood_evals = cache['n_likelihood_evals']
+                data.ess = cache['ess']
+                data.log_evidence = cache['log_evidence']
+                data.log_evidence_err = cache['log_evidence_err']
+                data.n_detectors = cache['n_detectors']
+                
+                return data
+        except Exception as e:
+            print(f"  Warning: Failed to load cache: {e}")
+            print("  Reloading from HDF5 files...")
+    
+    # Load from HDF5 files
+    event_dirs = [d for d in bilby_dir.iterdir() if d.is_dir()]
+    
+    for event_dir in event_dirs:
+        event = event_dir.name
+        result_files = list((event_dir / "result").glob("*_result.hdf5"))
+        
+        if not result_files:
+            continue
+        
+        data.events.append(event)
+        
+        try:
+            res = CBCResult.from_hdf5(str(result_files[0]))
+            
+            # Evidence (use Bayes factor which is signal evidence)
+            if hasattr(res, 'log_bayes_factor') and res.log_bayes_factor is not None:
+                data.log_evidence[event] = res.log_bayes_factor
+            if hasattr(res, 'log_evidence_err') and res.log_evidence_err is not None:
+                data.log_evidence_err[event] = res.log_evidence_err
+            
+            # Sampling time (convert from timedelta string to minutes)
+            if hasattr(res, 'sampling_time') and res.sampling_time is not None:
+                # sampling_time is a timedelta, convert to minutes
+                total_seconds = res.sampling_time.total_seconds()
+                data.runtime_minutes[event] = total_seconds / 60.0
+            
+            # Number of likelihood evaluations
+            if hasattr(res, 'num_likelihood_evaluations') and res.num_likelihood_evaluations is not None:
+                data.n_likelihood_evals[event] = res.num_likelihood_evaluations
+            
+            # Get number of detectors from detectors list
+            if 'command_line_args' in res.meta_data:
+                if 'detectors' in res.meta_data['command_line_args']:
+                    detectors = res.meta_data['command_line_args']['detectors']
+                    n_det = len(detectors)
+                    data.n_detectors[event] = n_det
+            
+            # Calculate ESS per parameter from posterior (with normalized names)
+            if hasattr(res, 'posterior') and res.posterior is not None:
+                # For Bilby/dynesty, ESS is just the number of samples (same for all params)
+                n_samples = len(res.posterior)
+                data.ess[event] = n_samples
+                
+        except Exception as e:
+            print(f"  Warning: Failed to load Bilby result for {event}: {e}")
+            continue
+    
+    # Save to cache
+    try:
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        # Convert numpy types to Python types for JSON serialization
+        cache = {
+            'events': data.events,
+            'runtime_minutes': {k: float(v) for k, v in data.runtime_minutes.items()},
+            'n_likelihood_evals': {k: int(v) for k, v in data.n_likelihood_evals.items()},
+            'ess': {k: float(v) for k, v in data.ess.items()},
+            'log_evidence': {k: float(v) for k, v in data.log_evidence.items()},
+            'log_evidence_err': {k: float(v) for k, v in data.log_evidence_err.items()},
+            'n_detectors': {k: int(v) for k, v in data.n_detectors.items()},
+        }
+        with open(cache_file, 'w') as f:
+            json.dump(cache, f, indent=2)
+        print(f"  Saved cache to: {cache_file}")
+    except Exception as e:
+        print(f"  Warning: Failed to save cache: {e}")
+    
+    return data
+
+
+def get_common_events(sampler_data: dict, bilby_data: SamplerData) -> list:
+    """Get events that are common across all samplers and Bilby."""
+    common = set(bilby_data.events)
+    for data in sampler_data.values():
+        if data is not None:
+            common &= set(data.events)
+    return sorted(common)
+
+
+def fill_missing_n_detectors(sampler_data: dict, bilby_data: SamplerData):
+    """Fill missing n_detectors from Bilby data for Jim samplers.
+    
+    If a Jim sampler is missing n_detectors for an event, copy it from the
+    Bilby data for the same event.
+    """
+    for sampler, data in sampler_data.items():
+        if data is None:
+            continue
+        
+        for event in data.events:
+            if event not in data.n_detectors and event in bilby_data.n_detectors:
+                data.n_detectors[event] = bilby_data.n_detectors[event]
+
+
+# =============================================================================
+# Plotting functions
+# =============================================================================
+
+def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData, 
+                                   common_events: list, output_dir: Path):
+    """Plot sampling time vs number of likelihood evaluations.
+    
+    Log-log scatter plot with:
+    - X-axis: number of likelihood evaluations
+    - Y-axis: sampling time (minutes)
+    - Colors: different samplers
+    - Shapes: number of detectors
+    """
+    print("\nPlotting sampling time vs likelihood evaluations...")
+    
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    # Combine all sampler data including Bilby
+    all_data = {**sampler_data, 'bilby': bilby_data}
+    
+    # Track which samplers and detector counts we actually have
+    samplers_plotted = set()
+    n_dets_plotted = set()
+    
+    for sampler, data in all_data.items():
+        if data is None:
+            print(f"  Warning: No data for {sampler}")
+            continue
+        
+        # Collect data for events
+        n_evals_list = []
+        time_list = []
+        n_det_list = []
+        
+        for event in common_events:
+            # Check if all required data is present
+            missing = []
+            if event not in data.n_likelihood_evals:
+                missing.append('n_likelihood_evals')
+            if event not in data.runtime_minutes:
+                missing.append('runtime_minutes')
+            if event not in data.n_detectors:
+                missing.append('n_detectors')
+            
+            if missing:
+                print(f"  Warning: {sampler} missing {missing} for {event}")
+                continue
+            
+            n_evals_list.append(data.n_likelihood_evals[event])
+            time_list.append(data.runtime_minutes[event])
+            n_det_list.append(data.n_detectors[event])
+        
+        if not n_evals_list:
+            print(f"  Warning: No valid data points for {sampler}")
+            continue
+        
+        print(f"  {sampler}: {len(n_evals_list)} events")
+        samplers_plotted.add(sampler)
+        
+        for n_det in sorted(set(n_det_list)):
+            mask = np.array(n_det_list) == n_det
+            if not np.any(mask):
+                continue
+            
+            n_evals_filtered = np.array(n_evals_list)[mask]
+            time_filtered = np.array(time_list)[mask]
+            n_dets_plotted.add(n_det)
+            
+            # Don't add label here - we'll create custom legend
+            ax.scatter(n_evals_filtered, time_filtered,
+                      color=COLORS[sampler], marker=MARKERS[n_det],
+                      s=50, alpha=0.5, linewidths=0)
+    
+    # Create custom legend with separate entries for colors and shapes
+    legend_elements = []
+    
+    # Add sampler color legend entries
+    for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                     markerfacecolor=COLORS[sampler], markersize=8,
+                                     label=SAMPLER_NAMES[sampler]
+                                     ))
+    
+    # Add separator (empty entry)
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    
+    # Add detector count shape legend entries
+    for n_det in sorted(n_dets_plotted):
+        legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
+                                     markerfacecolor='black', markersize=8,
+                                     label=f'{n_det} detectors'
+                                     ))
+    
+    ax.set_xscale('log')
+    ax.set_yscale('log')
+    ax.set_xlabel('Number of Likelihood Evaluations', fontsize=12)
+    ax.set_ylabel('Sampling Time (minutes)', fontsize=12)
+    ax.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax.legend(handles=legend_elements, loc='best', fontsize=9)
+    
+    plt.tight_layout()
+    output_file = output_dir / "time_vs_likelihood_evals.pdf"
+    plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved: {output_file.name}")
+
+
+def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: SamplerData,
+                                             common_events: list, output_dir: Path):
+    """Plot sampling time per ESS vs likelihood evaluations per ESS.
+    
+    Log-log scatter plot with:
+    - X-axis: number of likelihood evaluations per effective sample
+    - Y-axis: sampling time per effective sample (minutes)
+    - Colors: different samplers
+    - Shapes: number of detectors
+    """
+    print("Plotting time per ESS vs likelihood evals per ESS...")
+    
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    # Combine all sampler data including Bilby
+    all_data = {**sampler_data, 'bilby': bilby_data}
+    
+    # Track which samplers and detector counts we actually have
+    samplers_plotted = set()
+    n_dets_plotted = set()
+    
+    for sampler, data in all_data.items():
+        if data is None:
+            print(f"  Warning: No data for {sampler}")
+            continue
+        
+        # Collect data for events
+        n_evals_per_ess_list = []
+        time_per_ess_list = []
+        n_det_list = []
+        
+        for event in common_events:
+            # Check if all required data is present
+            missing = []
+            if event not in data.n_likelihood_evals:
+                missing.append('n_likelihood_evals')
+            if event not in data.runtime_minutes:
+                missing.append('runtime_minutes')
+            if event not in data.n_detectors:
+                missing.append('n_detectors')
+            if event not in data.ess:
+                missing.append('ess')
+            
+            if missing:
+                print(f"  Warning: {sampler} missing {missing} for {event}")
+                continue
+            
+            ess = data.ess[event]
+            if ess <= 0:
+                print(f"  Warning: {sampler} has invalid ESS ({ess}) for {event}")
+                continue
+            
+            n_evals_per_ess_list.append(data.n_likelihood_evals[event] / ess)
+            time_per_ess_list.append(data.runtime_minutes[event] / ess)
+            n_det_list.append(data.n_detectors[event])
+        
+        if not n_evals_per_ess_list:
+            print(f"  Warning: No valid data points for {sampler}")
+            continue
+        
+        print(f"  {sampler}: {len(n_evals_per_ess_list)} events")
+        samplers_plotted.add(sampler)
+        
+        for n_det in sorted(set(n_det_list)):
+            mask = np.array(n_det_list) == n_det
+            if not np.any(mask):
+                continue
+            
+            n_evals_filtered = np.array(n_evals_per_ess_list)[mask]
+            time_filtered = np.array(time_per_ess_list)[mask]
+            n_dets_plotted.add(n_det)
+            
+            # Don't add label here - we'll create custom legend
+            ax.scatter(n_evals_filtered, time_filtered,
+                      color=COLORS[sampler], marker=MARKERS[n_det],
+                      s=50, alpha=0.5, linewidths=0)
+    
+    # Create custom legend with separate entries for colors and shapes
+    legend_elements = []
+    
+    # Add sampler color legend entries
+    for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                     markerfacecolor=COLORS[sampler], markersize=8,
+                                     label=SAMPLER_NAMES[sampler],
+                                     markeredgewidth=0))
+    
+    # Add separator (empty entry)
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    
+    # Add detector count shape legend entries
+    for n_det in sorted(n_dets_plotted):
+        legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
+                                     markerfacecolor='black', markersize=8,
+                                     label=f'{n_det} detectors',
+                                     markeredgewidth=0))
+    
+    ax.set_xscale('log')
+    ax.set_yscale('log')
+    ax.set_xlabel('Likelihood Evaluations per Effective Sample', fontsize=12)
+    ax.set_ylabel('Sampling Time per Effective Sample (minutes)', fontsize=12)
+    ax.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax.legend(handles=legend_elements, loc='best', fontsize=9)
+    
+    plt.tight_layout()
+    output_file = output_dir / "time_per_ess_vs_likelihood_per_ess.pdf"
+    plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved: {output_file.name}")
+
+
+def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir):
+    """Plot ESS vs sampling time."""
+    print("Plotting ESS vs sampling time...")
+    
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    # Combine all sampler data including Bilby
+    all_data = {**sampler_data, 'bilby': bilby_data}
+    
+    samplers_plotted = set()
+    n_dets_plotted = set()
+    
+    for sampler, data in all_data.items():
+        if not data:
+            continue
+        
+        ess_list = []
+        time_list = []
+        n_det_list = []
+        
+        for event in common_events:
+            if event not in data.ess or event not in data.runtime_minutes or event not in data.n_detectors:
+                continue
+            ess_list.append(data.ess[event])
+            time_list.append(data.runtime_minutes[event])
+            n_det_list.append(data.n_detectors[event])
+        
+        print(f"  {sampler}: {len(ess_list)} events")
+        samplers_plotted.add(sampler)
+        
+        for n_det in sorted(set(n_det_list)):
+            mask = np.array(n_det_list) == n_det
+            if not np.any(mask):
+                continue
+            
+            ess_filtered = np.array(ess_list)[mask]
+            time_filtered = np.array(time_list)[mask]
+            n_dets_plotted.add(n_det)
+            
+            # Don't add label here - we'll create custom legend
+            ax.scatter(time_filtered, ess_filtered,
+                      color=COLORS[sampler], marker=MARKERS[n_det],
+                      s=50, alpha=0.5, linewidths=0)
+    
+    # Create custom legend with separate entries for colors and shapes
+    from matplotlib.lines import Line2D
+    
+    legend_elements = []
+    
+    # Add sampler color legend entries
+    for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                     markerfacecolor=COLORS[sampler], markersize=8,
+                                     label=SAMPLER_NAMES[sampler],
+                                     markeredgewidth=0))
+    
+    # Add separator (empty entry)
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    
+    # Add detector count shape legend entries
+    for n_det in sorted(n_dets_plotted):
+        legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
+                                     markerfacecolor='black', markersize=8,
+                                     label=f'{n_det} detectors',
+                                     markeredgewidth=0))
+    
+    ax.set_xscale('log')
+    ax.set_yscale('log')
+    ax.set_xlabel('Sampling Time (minutes)', fontsize=12)
+    ax.set_ylabel('Effective Sample Size', fontsize=12)
+    ax.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax.legend(handles=legend_elements, loc='best', fontsize=9)
+    
+    plt.tight_layout()
+    output_file = output_dir / "ess_vs_time.pdf"
+    plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved: {output_file.name}")
+
+
+def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir):
+    """Plot ESS vs likelihood evaluations."""
+    print("Plotting ESS vs likelihood evaluations...")
+    
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    # Combine all sampler data including Bilby
+    all_data = {**sampler_data, 'bilby': bilby_data}
+    
+    samplers_plotted = set()
+    n_dets_plotted = set()
+    
+    for sampler, data in all_data.items():
+        if not data:
+            continue
+        
+        ess_list = []
+        n_evals_list = []
+        n_det_list = []
+        
+        for event in common_events:
+            if event not in data.ess or event not in data.n_likelihood_evals or event not in data.n_detectors:
+                continue
+            ess_list.append(data.ess[event])
+            n_evals_list.append(data.n_likelihood_evals[event])
+            n_det_list.append(data.n_detectors[event])
+        
+        print(f"  {sampler}: {len(ess_list)} events")
+        samplers_plotted.add(sampler)
+        
+        for n_det in sorted(set(n_det_list)):
+            mask = np.array(n_det_list) == n_det
+            if not np.any(mask):
+                continue
+            
+            ess_filtered = np.array(ess_list)[mask]
+            n_evals_filtered = np.array(n_evals_list)[mask]
+            n_dets_plotted.add(n_det)
+            
+            # Don't add label here - we'll create custom legend
+            ax.scatter(n_evals_filtered, ess_filtered,
+                      color=COLORS[sampler], marker=MARKERS[n_det],
+                      s=50, alpha=0.5, linewidths=0)
+    
+    # Create custom legend with separate entries for colors and shapes    
+    legend_elements = []
+    
+    # Add sampler color legend entries
+    for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                     markerfacecolor=COLORS[sampler], markersize=8,
+                                     label=SAMPLER_NAMES[sampler],
+                                     markeredgewidth=0))
+    
+    # Add separator (empty entry)
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    
+    # Add detector count shape legend entries
+    for n_det in sorted(n_dets_plotted):
+        legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
+                                     markerfacecolor='black', markersize=8,
+                                     label=f'{n_det} detectors',
+                                     markeredgewidth=0))
+    
+    ax.set_xscale('log')
+    ax.set_yscale('log')
+    ax.set_xlabel('Likelihood Evaluations', fontsize=12)
+    ax.set_ylabel('Effective Sample Size', fontsize=12)
+    ax.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax.legend(handles=legend_elements, loc='best', fontsize=9)
+    
+    plt.tight_layout()
+    output_file = output_dir / "ess_vs_likelihood_evals.pdf"
+    plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved: {output_file.name}")
+
+
+def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_dir):
+    """Plot JS divergence distributions with violin plots.
+    
+    Creates a plot with:
+    - X-axis: Parameters (all individual params + 3 summary rows for min/median/max)
+    - Y-axis: JS divergence
+    - Each parameter column: violin plots for each sampler (5 violins in parallel)
+    """
+    print("\nPlotting JS divergence violin plots...")
+    
+    # Combine all sampler data (exclude bilby since it's the reference)
+    all_data = sampler_data
+    
+    # Collect all JS divergences per parameter per sampler
+    # Structure: {param: {sampler: [list of js values]}}
+    param_js_data = {}
+    
+    for sampler, data in all_data.items():
+        if not data:
+            continue
+        
+        for event in common_events:
+            if event not in data.js_divergences:
+                continue
+            
+            js_dict = data.js_divergences[event]
+            for param, js_value in js_dict.items():
+                if param not in param_js_data:
+                    param_js_data[param] = {}
+                if sampler not in param_js_data[param]:
+                    param_js_data[param][sampler] = []
+                param_js_data[param][sampler].append(js_value)
+    
+    if not param_js_data:
+        print("  No JS divergence data found")
+        return
+    
+    # Order parameters as in PARAM_LABELS dict
+    # Get params that are in both param_js_data and PARAM_LABELS, in PARAM_LABELS order
+    all_params = [p for p in PARAM_LABELS.keys() if p in param_js_data]
+    # Add any remaining params not in PARAM_LABELS (shouldn't happen but be safe)
+    all_params += sorted([p for p in param_js_data.keys() if p not in all_params])
+    n_params = len(all_params)
+    
+    # Calculate summary statistics (min, median, max) across parameters for each event
+    summary_data = {'min': {}, 'median': {}, 'max': {}}
+    
+    for sampler, data in all_data.items():
+        if not data:
+            continue
+        
+        summary_data['min'][sampler] = []
+        summary_data['median'][sampler] = []
+        summary_data['max'][sampler] = []
+        
+        for event in common_events:
+            if event not in data.js_divergences:
+                continue
+            
+            js_values = list(data.js_divergences[event].values())
+            if js_values:
+                summary_data['min'][sampler].append(np.min(js_values))
+                summary_data['median'][sampler].append(np.median(js_values))
+                summary_data['max'][sampler].append(np.max(js_values))
+    
+    # Total columns: individual params + 3 summary columns
+    col_labels = all_params + ['min', 'median', 'max']
+    n_cols = len(col_labels)
+    
+    # Get samplers that have data
+    samplers_with_data = sorted([s for s in all_data.keys() if all_data[s]])
+    n_samplers = len(samplers_with_data)
+    
+    # Create figure (flipped dimensions for horizontal layout)
+    fig, ax = plt.subplots(figsize=(max(12, n_cols * 0.8), 8))
+    
+    # X positions for each parameter (with spacing)
+    param_spacing = 1.5  # Space between parameter groups
+    x_positions = np.arange(n_cols) * param_spacing
+    
+    # Width and spacing for boxes
+    box_width = 0.2
+    box_spacing = 0.25
+    
+    # Plot box plots for each parameter
+    for i, col_label in enumerate(col_labels):
+        x_pos = x_positions[i]
+        
+        # Determine if this is a summary column or parameter column
+        if col_label in ['min', 'median', 'max']:
+            data_source = summary_data[col_label]
+        else:
+            data_source = param_js_data[col_label]
+        
+        for j, sampler in enumerate(samplers_with_data):
+            if sampler not in data_source or not data_source[sampler]:
+                continue
+            
+            # X offset for this sampler
+            x_offset = (j - (n_samplers - 1) / 2) * box_spacing
+            
+            # Create box plot
+            bp = ax.boxplot([data_source[sampler]], 
+                           positions=[x_pos + x_offset],
+                           widths=box_width,
+                           patch_artist=True,
+                           showfliers=True,
+                           boxprops=dict(facecolor=COLORS[sampler], alpha=0.7, edgecolor='black', linewidth=0.8),
+                           whiskerprops=dict(color='black', linewidth=0.8),
+                           capprops=dict(color='black', linewidth=0.8),
+                           medianprops=dict(color='black', linewidth=1.5),
+                           flierprops=dict(marker='o', markerfacecolor=COLORS[sampler], markersize=3, 
+                                         markeredgecolor='black', markeredgewidth=0.5, alpha=0.5))
+    
+    # Set x-axis labels
+    x_tick_labels = []
+    for label in col_labels:
+        if label in ['min', 'median', 'max']:
+            x_tick_labels.append(label.upper())
+        else:
+            # Use pretty label if available
+            x_tick_labels.append(PARAM_LABELS.get(label, label))
+    
+    ax.set_xticks(x_positions)
+    ax.set_xticklabels(x_tick_labels, fontsize=9, rotation=45, ha='right')
+    ax.set_ylabel(r'Jensen-Shannon Divergence ($D_{JS}$)', fontsize=12)
+    ax.set_yscale('log')
+    ax.grid(True, alpha=0.3, axis='y', linestyle='--', which='both')
+    
+    # Add legend for samplers
+    legend_elements = [
+        plt.Rectangle((0, 0), 1, 1, fc=COLORS[s], alpha=0.7, edgecolor='black', 
+                     label=SAMPLER_NAMES[s])
+        for s in samplers_with_data
+    ]
+    ax.legend(handles=legend_elements, loc='upper right', fontsize=9)
+    
+    # Add vertical separator between params and summary
+    if n_params > 0:
+        separator_x = (x_positions[n_params - 1] + x_positions[n_params]) / 2
+        ax.axvline(x=separator_x, color='gray', linestyle='--', linewidth=1, alpha=0.5)
+    
+    plt.tight_layout()
+    output_file = output_dir / "js_divergence_violins.pdf"
+    plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved: {output_file.name}")
+
+
+# =============================================================================
+# Main function
+# =============================================================================
+
+def main():
+    base_dir = Path(BASE_DIR)
+    waveform = WAVEFORM
+    
+    print(f"Generating summary plots for: {waveform}")
+    print(f"Base directory: {base_dir}")
+    print()
+    
+    # Create output directory
+    output_dir = base_dir / "plots" / waveform / "summary"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Load Bilby reference data
+    print("\nLoading Bilby reference data...")
+    bilby_data = load_bilby_data(waveform, base_dir)
+    print(f"  Found {len(bilby_data.events)} events")
+    
+    # Load sampler data
+    print("\nLoading sampler data...")
+    sampler_data = {}
+    for sampler, run_id in SAMPLER_RUN_IDS.items():
+        print(f"  Loading {sampler} ({run_id})...")
+        sampler_data[sampler] = load_sampler_data(sampler, run_id, waveform, base_dir)
+        if sampler_data[sampler]:
+            print(f"    Found {len(sampler_data[sampler].events)} events")
+        else:
+            print(f"    No data found")
+    
+    # Get common events
+    common_events = get_common_events(sampler_data, bilby_data)
+    print(f"\nCommon events across all samplers: {len(common_events)}")
+    
+    # Fill missing n_detectors from Bilby data
+    fill_missing_n_detectors(sampler_data, bilby_data)
+    
+    # Generate all plots
+    print("\nGenerating plots...")
+    print("-" * 50)
+    
+    # Plot 1: Sampling time vs likelihood evaluations
+    plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir)
+    
+    # Plot 2: Time per ESS vs likelihood evals per ESS
+    plot_time_per_ess_vs_likelihood_per_ess(sampler_data, bilby_data, common_events, output_dir)
+    
+    # Plot 3: ESS vs sampling time
+    plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir)
+    
+    # Plot 4: ESS vs likelihood evaluations
+    plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir)
+    
+    # Plot 5: JS divergence violin plots
+    plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_dir)
+    
+    print("-" * 50)
+    print(f"\nAll plots saved to: {output_dir}")
+
+
+if __name__ == "__main__":
+    main()
