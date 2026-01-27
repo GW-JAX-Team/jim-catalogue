@@ -107,8 +107,13 @@ else
     EVENT_LIST=$(echo "$ALL_EVENTS" | tr '\n' ' ')
 fi
 
-# Output directory structure (repo root)
+# Output directory structure
+# OUTDIR: relative path for writing outputs
 REPO_ROOT="$( cd "$SCRIPT_DIR/../../.." && pwd )"
+OUTDIR="$REPO_ROOT/outdir"
+
+# DATA_ROOT: absolute path where bilby data dumps are stored on cluster
+DATA_ROOT="/projects/prjs1678/thomas/projects/jim-catalogue/outdir"
 
 # Adjust waveform directory name for phase marginalization
 WAVEFORM_DIR="$WAVEFORM"
@@ -116,7 +121,8 @@ if [ "$LIKELIHOOD_TYPE" -eq 1 ]; then
     WAVEFORM_DIR="${WAVEFORM}_PM"
 fi
 
-OUTDIR="$REPO_ROOT/outdir/$WAVEFORM_DIR/$SAMPLER"
+# Full output path for this run
+OUTPUT_PATH="$OUTDIR/$WAVEFORM_DIR/$SAMPLER"
 
 echo "=============================="
 echo "Jim Catalogue Job Submission"
@@ -124,7 +130,8 @@ echo "=============================="
 echo "Sampler: $SAMPLER"
 echo "Run ID: $RUN_ID"
 echo "Waveform: $WAVEFORM"
-echo "Output dir: $OUTDIR"
+echo "Output dir: $OUTPUT_PATH"
+echo "Data dir: $DATA_ROOT"
 echo "Test mode: $TEST_MODE"
 echo "Likelihood type: $LIKELIHOOD_TYPE (0=base, 1=phase marginalized)"
 if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ] || [ "$SAMPLER" = "blackjax-ps" ]; then
@@ -135,33 +142,35 @@ echo "============================="
 # Submit jobs for each event
 for EVENT in $EVENT_LIST; do
     # Create event-specific output directory with new structure: sampler/run_id/event
-    EVENT_DIR="$OUTDIR/$RUN_ID/$EVENT"
-    
+    EVENT_DIR="$OUTPUT_PATH/$RUN_ID/$EVENT"
+
     # Check if already completed
     if [ -f "$EVENT_DIR/samples.csv" ] || [ -f "$EVENT_DIR/samples.npz" ]; then
         echo "Skipping $EVENT: output already exists"
         continue
     fi
-    
+
     # Create output directory
     mkdir -p "$EVENT_DIR"
-    
+
     # Job name
     JOB_NAME="${EVENT}_${SAMPLER}"
-    
+
     # Generate job script from template
     JOB_SCRIPT="slurm_scripts/submit_${JOB_NAME}.sh"
     cp "$TEMPLATE_FILE" "$JOB_SCRIPT"
-    
+
     # Replace placeholders in template
     sed -i "s|{{{JOB_NAME}}}|$JOB_NAME|g" "$JOB_SCRIPT"
     sed -i "s|{{{EVENT}}}|$EVENT|g" "$JOB_SCRIPT"
     sed -i "s|{{{SAMPLER}}}|$SAMPLER|g" "$JOB_SCRIPT"
     sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$JOB_SCRIPT"
     sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$JOB_SCRIPT"
-    sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$JOB_SCRIPT"
+    sed -i "s|{{{OUTPUT_PATH}}}|$OUTPUT_PATH|g" "$JOB_SCRIPT"
+    sed -i "s|{{{DATA_ROOT}}}|$DATA_ROOT|g" "$JOB_SCRIPT"
     sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$JOB_SCRIPT"
     sed -i "s|{{{LIKELIHOOD_TYPE}}}|$LIKELIHOOD_TYPE|g" "$JOB_SCRIPT"
+    sed -i "s|{{{REPO_ROOT}}}|$REPO_ROOT|g" "$JOB_SCRIPT"
     
     # Make executable
     chmod +x "$JOB_SCRIPT"
