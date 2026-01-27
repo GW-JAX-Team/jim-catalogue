@@ -14,6 +14,7 @@ SAMPLERS = {
     'blackjax-nss': 'Nested slice sampling',
     'flowmc': 'FlowMC with normalizing flows',
     'blackjax-smc': 'Sequential Monte Carlo with adaptive tempering',
+    'blackjax-ps': 'Persistent Sampling with fixed tempering',
 }
 
 
@@ -28,10 +29,11 @@ Available samplers:
   blackjax-nss    - BlackJAX Nested slice sampling
   flowmc          - FlowMC
   blackjax-smc    - BlackJAX Sequential Monte Carlo with adaptive tempering
+  blackjax-ps     - BlackJAX Persistent Sampling with fixed tempering
 
 Example:
   python run_sampler.py blackjax-ns-aw --event GW150914_095045 --run-id test_run_1
-  
+
 For batch processing, use submit.sh instead.
 """
     )
@@ -71,12 +73,12 @@ For batch processing, use submit.sh instead.
         help='Waveform model name (default: IMRPhenomPv2)'
     )
     
-    # FlowMC and BlackJAX SMC options
+    # FlowMC, BlackJAX SMC, and BlackJAX PS options
     parser.add_argument(
         '--transform-mode',
         type=int,
         default=0,
-        help='FlowMC/BlackJAX SMC: transform mode (default: 0)'
+        help='FlowMC/BlackJAX SMC/PS: transform mode (default: 0)'
     )
     
     parser.add_argument(
@@ -173,6 +175,14 @@ def main():
         elif args.sampler == 'blackjax-nss':
             from samplers.blackjax_nss import run_blackjax_nss
             run_blackjax_nss(
+                event_name=args.event,
+                config=config,
+                output_dir=output_dir,
+                seed=args.seed
+            )
+        elif args.sampler == 'blackjax-ps':
+            from samplers.blackjax_ps import run_blackjax_ps
+            run_blackjax_ps(
                 event_name=args.event,
                 config=config,
                 output_dir=output_dir,
