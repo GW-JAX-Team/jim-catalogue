@@ -6,7 +6,7 @@
 # Define usage
 usage() {
     echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type]"
-    echo "  sampler               Sampler to use: blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc (required)"
+    echo "  sampler               Sampler to use: blackjax-ns-aw, blackjax-nss, flowmc, blackjax-smc, or blackjax-ps (required)"
     echo "  -r run_id             Run identifier (default: test)"
     echo "  -w waveform           Waveform model (default: IMRPhenomPv2)"
     echo "  -t test_mode          Test mode (default: 0)"
@@ -14,7 +14,7 @@ usage() {
     echo "                        1: Quick test with GW150914_095045"
     echo "                        2: GPU memory test with GW230627_015337"
     echo "                        3: Periodic boundary test (14 events)"
-    echo "  -m transform_mode     FlowMC/BlackJAX SMC/NSS: transform mode (default: 0 for FlowMC, 15 for BlackJAX SMC/NSS)"
+    echo "  -m transform_mode     FlowMC/BlackJAX SMC/NSS/PS: transform mode (default: 0 for FlowMC, 15 for BlackJAX SMC/NSS/PS)"
     echo "  -l likelihood_type    Likelihood type (default: 0)"
     echo "                        0: Base likelihood"
     echo "                        1: Phase marginalized likelihood"
@@ -32,8 +32,8 @@ SAMPLER="$1"
 shift  # Remove first argument so getopts can process the rest
 
 # Validate sampler
-if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|blackjax-nss|flowmc|blackjax-smc)$ ]]; then
-    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc."
+if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|blackjax-nss|flowmc|blackjax-smc|blackjax-ps)$ ]]; then
+    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw, blackjax-nss, flowmc, blackjax-smc, or blackjax-ps."
     usage
 fi
 
@@ -44,9 +44,9 @@ TEST_MODE=0
 LIKELIHOOD_TYPE=0
 
 # Set transform mode default based on sampler
-# BlackJAX SMC and NSS: default is 15
+# BlackJAX SMC, NSS, and PS: default is 15
 # FlowMC and others: default is 0
-if [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
+if [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ] || [ "$SAMPLER" = "blackjax-ps" ]; then
     TRANSFORM_MODE=15
 else
     TRANSFORM_MODE=0
@@ -127,7 +127,7 @@ echo "Waveform: $WAVEFORM"
 echo "Output dir: $OUTDIR"
 echo "Test mode: $TEST_MODE"
 echo "Likelihood type: $LIKELIHOOD_TYPE (0=base, 1=phase marginalized)"
-if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
+if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ] || [ "$SAMPLER" = "blackjax-ps" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
 fi
 echo "============================="
