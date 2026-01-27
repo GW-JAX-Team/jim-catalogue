@@ -10,7 +10,8 @@
 #SBATCH --gpus=1
 
 # Initialize environment
-source ~/.venv/jim/bin/activate
+# source ~/.venv/jim/bin/activate
+source /home/twouters2/projects/04_jim_catalogue/.venv/bin/activate
 
 # Print GPU info
 nvidia-smi
