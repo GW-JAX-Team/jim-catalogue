@@ -88,7 +88,14 @@ For batch processing, use submit.sh instead.
         choices=[0, 1],
         help='Likelihood type: 0=base, 1=phase marginalized (default: 0)'
     )
-    
+
+    parser.add_argument(
+        '--data-root',
+        type=str,
+        default=None,
+        help='Root directory where bilby data dumps are stored (default: use repo outdir)'
+    )
+
     return parser
 
 
@@ -121,6 +128,7 @@ def main():
         config = setup_complete_configuration(
             event_name=args.event,
             sampler_type=args.sampler,
+            outdir=args.data_root,
             waveform=args.waveform,
             transform_mode=args.transform_mode,
             likelihood_type=args.likelihood_type,
