@@ -107,12 +107,12 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     print("Starting SMC sampling with fixed temperature ladder...")
     sampling_start_time = time.time()
     
-    def scan_body(carry, lmbda):
+    def scan_body(carry, tempering_param):
         state, key = carry
         key, subkey = jax.random.split(key)
         
         # Step the SMC algorithm
-        state, info = smc_alg.step(subkey, state, lmbda=lmbda)  # type: ignore
+        state, info = smc_alg.step(subkey, state, tempering_param=tempering_param)  # type: ignore
         
         # Compute ESS for this step
         weights = state.sampler_state.weights  # type: ignore
@@ -126,7 +126,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         
         # Store outputs
         outputs = {
-            'lmbda': lmbda,
+            'tempering_param': tempering_param,
             'ess': ess_value,
             'acceptance_rate': acceptance_rate,
             'log_evidence_increment': log_evidence_increment
@@ -138,7 +138,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     (state, rng_key), outputs = jax.lax.scan(scan_body, init_carry, temperature_ladder)
     
     # Extract histories from outputs
-    lmbda_history = outputs['lmbda']
+    tempering_param_history = outputs['tempering_param']
     ess_history = outputs['ess']
     acceptance_history = outputs['acceptance_rate']
     logz_increments = outputs['log_evidence_increment']
@@ -230,7 +230,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         palette = color_palette("colorblind", n_colors=7)
         
         # Convert JAX arrays to numpy for plotting
-        lmbda_np = np.array(lmbda_history)
+        tempering_param_np = np.array(tempering_param_history)
         ess_np = np.array(ess_history)
         acceptance_np = np.array(acceptance_history)
         steps_arr = np.arange(steps)
@@ -239,7 +239,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         fig, axes = plt.subplots(3, 1, figsize=(10, 12))
         
         # Panel 1: Lambda (tempering parameter) vs step
-        axes[0].plot(steps_arr, lmbda_np, color=palette[1], linewidth=2, marker='o', markersize=4)
+        axes[0].plot(steps_arr, tempering_param_np, color=palette[1], linewidth=2, marker='o', markersize=4)
         axes[0].set_xlabel('Annealing Step', fontsize=11)
         axes[0].set_ylabel(r'Inverse Temperature $\lambda$', fontsize=11)
         axes[0].set_title('SMC Tempering Schedule', fontsize=12)
@@ -270,7 +270,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Save diagnostic data to CSV for later analysis
         diagnostics_df = pd.DataFrame({
             'step': steps_arr.flatten(),
-            'temperature': lmbda_np.flatten(),
+            'temperature': tempering_param_np.flatten(),
             'ess': ess_np.flatten(),
             'acceptance_rate': acceptance_np.flatten(),
         })
