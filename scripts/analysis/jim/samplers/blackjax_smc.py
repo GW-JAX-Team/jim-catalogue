@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-BlackJAX Sequential Monte Carlo (SMC) with fixed temperature ladder.
+BlackJAX Persistent Sampling SMC with fixed temperature ladder.
 """
 import os
 import json
@@ -9,11 +9,11 @@ import jax
 from jax.flatten_util import ravel_pytree
 import jax.random
 import jax.numpy as jnp
-from blackjax import inner_kernel_tuning, tempered_smc
+from blackjax import inner_kernel_tuning, rmh, persistent_sampling_smc
 from blackjax.smc import extend_params
+from blackjax.smc.persistent_sampling import compute_persistent_ess, compute_log_persistent_weights
 from blackjax.smc.resampling import systematic
 from blackjax.smc.tuning.from_particles import particles_covariance_matrix
-from blackjax import rmh
 from blackjax.mcmc import random_walk
 import pandas as pd
 
@@ -21,16 +21,16 @@ jax.config.update("jax_enable_x64", True)
 
 
 def run_blackjax_smc(event_name, config, output_dir, seed=42):
-    """Run BlackJAX Sequential Monte Carlo with fixed temperature ladder for a single event."""
-    
+    """Run BlackJAX Persistent Sampling SMC with fixed temperature ladder for a single event."""
+
     # Sampler configuration (edit these values directly to change settings)
     n_particles = 2_000
     n_mcmc_steps_per_dim = 100
     n_temps = 30  # Number of temperature steps (fixed ladder)
     cov_scale = 0.01  # Covariance scaling for RW proposals
-    
+
     print("=" * 70)
-    print(f"RUNNING: BlackJAX Sequential Monte Carlo (Fixed Temperature Ladder) - {event_name}")
+    print(f"RUNNING: BlackJAX Persistent Sampling SMC (Fixed Temperature Ladder) - {event_name}")
     print("=" * 70)
     
     # Extract configuration
@@ -43,7 +43,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
 
     n_dims = len(prior.parameter_names)
     n_mcmc_steps = n_mcmc_steps_per_dim * n_dims
-    
+
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Fixed temperature ladder with {n_temps} steps")
     print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance")
@@ -58,7 +58,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     # Build random walk kernel
     kernel = random_walk.build_additive_step()
-    
+
     def step(key, state, logdensity, cov):
         """Random walk Metropolis-Hastings step with Gaussian proposal and periodic wrapping."""
         def proposal_distribution(key, position):
@@ -83,10 +83,10 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         """Update covariance matrix based on current particles."""
         cov = particles_covariance_matrix(state.particles)
         return extend_params({"cov": cov * cov_scale})
-    
-    # Initialize SMC algorithm
+
+    # Initialize Persistent Sampling SMC with inner kernel tuning
     smc_alg = inner_kernel_tuning(
-        smc_algorithm=tempered_smc,
+        smc_algorithm=persistent_sampling_smc,
         logprior_fn=logprior_fn,
         loglikelihood_fn=loglikelihood_fn,
         mcmc_step_fn=step,
@@ -95,69 +95,87 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         mcmc_parameter_update_fn=mcmc_parameter_update_fn,
         initial_parameter_value=extend_params(init_params),
         num_mcmc_steps=n_mcmc_steps,
+        n_schedule=n_temps,
     )
     
     state = smc_alg.init(initial_position)  # type: ignore
-    
+
     # Create temperature ladder using logarithmic schedule
     # Slower increase in early stages, faster later on
     temperature_ladder = (jnp.exp(jnp.linspace(0, jnp.log(n_temps+1), n_temps)) - 1) / n_temps
-    
+
     # Run SMC with JAX scan
     print("Starting SMC sampling with fixed temperature ladder...")
     sampling_start_time = time.time()
-    
-    def scan_body(carry, tempering_param):
+
+    def scan_body(carry, lam):
         state, key = carry
         key, subkey = jax.random.split(key)
-        
+
         # Step the SMC algorithm
-        state, info = smc_alg.step(subkey, state, tempering_param=tempering_param)  # type: ignore
-        
-        # Compute ESS for this step
-        weights = state.sampler_state.weights  # type: ignore
-        ess_value = jnp.sum(weights) ** 2 / jnp.sum(weights**2) / n_particles
-        
+        state, info = smc_alg.step(subkey, state, lmbda=lam)  # type: ignore
+
+        # Get persistent state
+        persistent_state = state.sampler_state
+
+        # Compute ESS for full persistent ensemble (Eq. 17 in Karamanis et al. 2025)
+        log_weights, _ = compute_log_persistent_weights(
+            persistent_state.persistent_log_likelihoods,
+            persistent_state.persistent_log_Z,
+            persistent_state.tempering_schedule,
+            persistent_state.iteration,
+            include_current=True,
+        )
+        ess_value = compute_persistent_ess(log_weights, normalize_weights=True)
+
         # Extract acceptance rate from info
         acceptance_rate = info.update_info.acceptance_rate.mean()  # type: ignore
-        
-        # Extract log evidence increment
-        log_evidence_increment = info.log_likelihood_increment  # type: ignore
-        
+
         # Store outputs
         outputs = {
-            'tempering_param': tempering_param,
+            'tempering_param': lam,
             'ess': ess_value,
             'acceptance_rate': acceptance_rate,
-            'log_evidence_increment': log_evidence_increment
         }
-        
+
         return (state, key), outputs
-    
+
     init_carry = (state, rng_key)
     (state, rng_key), outputs = jax.lax.scan(scan_body, init_carry, temperature_ladder)
-    
+
     # Extract histories from outputs
     tempering_param_history = outputs['tempering_param']
     ess_history = outputs['ess']
     acceptance_history = outputs['acceptance_rate']
-    logz_increments = outputs['log_evidence_increment']
     steps = n_temps
-    
-    # Compute log evidence
-    logZ = float(jnp.sum(logz_increments))
+
+    # Extract persistent state from wrapper
+    persistent_state = state.sampler_state
+
+    # Log evidence from persistent state (Eq. 16 in Karamanis et al. 2025)
+    logZ = float(persistent_state.log_Z)
     
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
     print(f"SMC sampling completed! Performed {steps} annealing steps.")
     print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
     
-    # Extract final particles and weights
-    final_particles = state.sampler_state.particles  # type: ignore
-    final_weights = state.sampler_state.weights  # type: ignore
-    
-    # Compute and ESS
-    ess = jnp.sum(final_weights) ** 2 / jnp.sum(final_weights**2)
+    # Extract final particles and weights from persistent ensemble
+    final_particles = persistent_state.particles
+
+    # Compute weights and ESS for the full persistent ensemble
+    log_weights, _ = compute_log_persistent_weights(
+        persistent_state.persistent_log_likelihoods,
+        persistent_state.persistent_log_Z,
+        persistent_state.tempering_schedule,
+        persistent_state.iteration,
+        include_current=True,
+    )
+    ess = compute_persistent_ess(log_weights, normalize_weights=True)
+
+    # For output: use the final iteration's particle weights, normalized to sum to 1
+    final_log_w = log_weights[persistent_state.iteration]
+    final_weights = jnp.exp(final_log_w - jax.scipy.special.logsumexp(final_log_w))
     
     print(f"\nEvidence: log(Z) = {logZ:.2f}")
     print(f"Effective sample size: {ess:.1f} ({ess/n_particles*100:.1f}%)")
@@ -249,7 +267,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Panel 2: ESS (as fraction) vs step
         axes[1].plot(steps_arr, ess_np, color=palette[2], linewidth=2, marker='s', markersize=4)
         axes[1].set_xlabel('Annealing Step', fontsize=11)
-        axes[1].set_ylabel('ESS (fraction)', fontsize=11)
+        axes[1].set_ylabel('ESS', fontsize=11)
         axes[1].set_title('Effective Sample Size Evolution', fontsize=12)
         axes[1].grid(alpha=0.3)
         
