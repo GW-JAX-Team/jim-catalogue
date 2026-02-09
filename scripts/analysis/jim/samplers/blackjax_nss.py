@@ -87,7 +87,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
         Uses the same condition as NS-AW: dlogz = log(1 + exp(logZ_live - logZ))
         This represents the log of (1 + remaining fractional evidence).
         """
-        dlogz = jnp.logaddexp(0, state.logZ_live - state.logZ)
+        dlogz = jnp.logaddexp(0, state.integrator.logZ_live - state.integrator.logZ)
         return jnp.isfinite(dlogz) and dlogz < termination_dlogz
     
     with tqdm.tqdm(desc="NSS Dead points", unit=" dead points") as pbar:
@@ -114,8 +114,8 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     # Each slice step calls the constraint function (likelihood) during:
     # - Stepping-out phase: num_steps evaluations to expand the interval
     # - Shrinking phase: num_shrink evaluations to find valid point
-    total_num_steps = int(jnp.sum(final_info.inner_kernel_info.info.num_steps))  # type: ignore
-    total_num_shrink = int(jnp.sum(final_info.inner_kernel_info.info.num_shrink))  # type: ignore
+    total_num_steps = int(jnp.sum(final_info.update_info.num_steps))  # type: ignore
+    total_num_shrink = int(jnp.sum(final_info.update_info.num_shrink))  # type: ignore
     n_likelihood_evaluations = total_num_steps + total_num_shrink
     print(f"Likelihood evaluations: {n_likelihood_evaluations:,} (stepping-out: {total_num_steps:,}, shrinking: {total_num_shrink:,})")
     
