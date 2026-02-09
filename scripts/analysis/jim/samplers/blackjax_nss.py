@@ -121,18 +121,18 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     
     # Transform all particles back to prior space
     print("\nTransforming samples back to prior space...")
-    physical_particles = final_info.particles
+    physical_particles = final_info.particles.position
     for transform in reversed(sample_transforms):
         physical_particles = jax.vmap(transform.backward)(physical_particles)
     
     # Handle logL_birth NaN values
-    logL_birth = final_info.loglikelihood_birth.copy()
+    logL_birth = final_info.particles.loglikelihood_birth.copy()
     logL_birth = jnp.where(jnp.isnan(logL_birth), -jnp.inf, logL_birth)
     
     # Create NestedSamples object for proper nested sampling analysis
     df = NestedSamples(
         physical_particles,
-        logL=final_info.loglikelihood,
+        logL=final_info.particles.loglikelihood,
         logL_birth=logL_birth,
         logzero=jnp.nan,
         dtype=jnp.float64,
