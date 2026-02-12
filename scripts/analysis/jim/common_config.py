@@ -482,9 +482,9 @@ def create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms
 def create_periodic_handler(prior, sample_transforms, sampler_type):
     """Create periodic parameter handler based on sampler type.
     
-    For blackjax-ns-aw: Returns (unit_cube_stepper function, periodic_info dict)
-    For blackjax-smc: Returns (proposal_wrapper function, periodic_info dict)
-    For blackjax-nss: Returns (stepper function, periodic_info dict)
+    For blackjax-ns-aw: Returns stepper function (position, direction, step_size) -> new_position
+    For blackjax-smc: Returns wrapper function (proposal, current) -> wrapped_displacement
+    For blackjax-nss: Returns stepper function (position, direction, step_size) -> (new_position, step_accepted)
     
     periodic_info dict contains:
         - 'periodic_params': list of parameter names with periodic handling
