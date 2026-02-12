@@ -693,7 +693,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         'likelihood_transforms': likelihood_transforms,
     }
     
-    if sampler_type == "blackjax-smc" or sampler_type == "blackjax-ns-aw" or sampler_type == "blackjax-nss":
+    if sampler_type in ["blackjax-smc", "blackjax-ns-aw", "blackjax-nss"]:
         config['logprior_fn'] = create_logprior_fn(prior, sample_transform_list)
         config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transform_list, likelihood_transforms)
         periodic_handler, periodic_info = create_periodic_handler(prior, sample_transform_list, sampler_type)
