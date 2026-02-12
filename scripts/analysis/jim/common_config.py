@@ -482,11 +482,13 @@ def create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms
 def create_periodic_handler(prior, sample_transforms, sampler_type):
     """Create periodic parameter handler based on sampler type.
     
-    For blackjax-ns-aw: Returns unit_cube_stepper function
-    For blackjax-smc: Returns proposal_wrapper function
-    For blackjax-nss: Returns stepper function
+    For blackjax-ns-aw: Returns (unit_cube_stepper function, periodic_info dict)
+    For blackjax-smc: Returns (proposal_wrapper function, periodic_info dict)
+    For blackjax-nss: Returns (stepper function, periodic_info dict)
     
-    Returns None if no periodic handling is needed.
+    periodic_info dict contains:
+        - 'periodic_params': list of parameter names with periodic handling
+        - 'periods': dict mapping parameter names to their period values
     """
     if sampler_type == "blackjax-ns-aw":
         # For NS-AW: Create periodic mask for unit cube parameters
@@ -514,7 +516,16 @@ def create_periodic_handler(prior, sample_transforms, sampler_type):
                 lambda prop, mask: jnp.where(mask, jnp.mod(prop, 1.0), prop),
                 proposed, periodic_mask
             )
-        return unit_cube_stepper
+        
+        # Create periodic info for metadata
+        periodic_params = [key for key, is_periodic in periodic_mask.items() if is_periodic]
+        periods = {key: 1.0 for key in periodic_params}  # Unit cube period is always 1.0
+        periodic_info = {
+            'periodic_params': periodic_params,
+            'periods': periods,
+        }
+        
+        return unit_cube_stepper, periodic_info
     
     elif sampler_type in ["blackjax-smc", "blackjax-nss"]:
         # For SMC and NSS: Create periodic mask for prior-space parameters
@@ -551,7 +562,15 @@ def create_periodic_handler(prior, sample_transforms, sampler_type):
                     proposal, position, periodic_mask, period_values
                 )
             
-            return periodic_proposal_wrapper
+            # Create periodic info for metadata
+            periodic_params = [key for key, is_periodic in periodic_mask.items() if is_periodic]
+            periods = {key: float(period_values[key]) for key in periodic_params}
+            periodic_info = {
+                'periodic_params': periodic_params,
+                'periods': periods,
+            }
+            
+            return periodic_proposal_wrapper, periodic_info
         
         else:  # blackjax-nss
             # Create stepper for NSS
@@ -568,7 +587,15 @@ def create_periodic_handler(prior, sample_transforms, sampler_type):
                 )
                 return wrapped, True
             
-            return periodic_stepper
+            # Create periodic info for metadata
+            periodic_params = [key for key, is_periodic in periodic_mask.items() if is_periodic]
+            periods = {key: float(period_values[key]) for key in periodic_params}
+            periodic_info = {
+                'periodic_params': periodic_params,
+                'periods': periods,
+            }
+            
+            return periodic_stepper, periodic_info
     
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
@@ -669,6 +696,8 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     if sampler_type == "blackjax-smc" or sampler_type == "blackjax-ns-aw" or sampler_type == "blackjax-nss":
         config['logprior_fn'] = create_logprior_fn(prior, sample_transform_list)
         config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transform_list, likelihood_transforms)
-        config['periodic_handler'] = create_periodic_handler(prior, sample_transform_list, sampler_type)
+        periodic_handler, periodic_info = create_periodic_handler(prior, sample_transform_list, sampler_type)
+        config['periodic_handler'] = periodic_handler
+        config['periodic_info'] = periodic_info
     
     return config

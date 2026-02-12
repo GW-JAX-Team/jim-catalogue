@@ -161,6 +161,9 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
         'prior': prior.__repr__(),
         'sample_transforms': [transform.__repr__() for transform in sample_transforms],
         'likelihood_transforms': [transform.__repr__() for transform in likelihood_transforms],
+        # Periodic parameter handling
+        'periodic_params': config.get('periodic_info', {}).get('periodic_params', []),
+        'periodic_periods': config.get('periodic_info', {}).get('periods', {}),
         # Sampler configuration
         'n_live': n_live,
         'n_delete': n_delete,
