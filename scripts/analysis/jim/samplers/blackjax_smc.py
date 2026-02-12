@@ -46,7 +46,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
 
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Fixed temperature ladder with {n_temps} steps")
-    print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance")
+    print("MCMC Kernel: Gaussian Random Walk with adaptive covariance")
     
     rng_key = jax.random.PRNGKey(seed)
     rng_key, subkey = jax.random.split(rng_key)
@@ -225,6 +225,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_particles': n_particles,
         'n_mcmc_steps': n_mcmc_steps,
         'n_temps': n_temps,
+        'cov_scale': cov_scale,
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
