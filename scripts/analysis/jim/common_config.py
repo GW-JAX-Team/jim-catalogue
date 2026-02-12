@@ -522,22 +522,19 @@ def create_periodic_handler(prior, sample_transforms, sampler_type):
         for transform in sample_transforms:
             sampling_param_names = transform.propagate_name(sampling_param_names)
         
-        # Check which parameters have BoundToUnbound transforms
-        has_unbound = {key: '_unbound' in key for key in sampling_param_names}
-        
         # Create periodic mask and period values
         periodic_mask = {key: False for key in sampling_param_names}
         period_values = {key: 1.0 for key in sampling_param_names}  # Default value (unused if mask is False)
         
         # Parameters with period 2π (only if NOT using BoundToUnbound)
         for key in ['phi_jl', 'phi_12', 'phase_c', 'ra', 'azimuth']:
-            if key in sampling_param_names and not has_unbound.get(key, False):
+            if key in sampling_param_names:  # if bound to unbound transforms are used, parameters will be renamed to *_unbound and won't be periodic
                 periodic_mask[key] = True
                 period_values[key] = 2.0 * jnp.pi
         
         # Parameters with period π (only if NOT using BoundToUnbound)
         for key in ['psi']:
-            if key in sampling_param_names and not has_unbound.get(key, False):
+            if key in sampling_param_names:  # if bound to unbound transforms are used, parameters will be renamed to *_unbound and won't be periodic
                 periodic_mask[key] = True
                 period_values[key] = jnp.pi
         
