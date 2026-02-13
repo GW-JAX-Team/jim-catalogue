@@ -24,6 +24,8 @@ from .utils import (
     calculate_reduced_batch_size,
     print_oom_retry_info,
     print_oom_failure_info,
+    evaluate_likelihood_batched,
+    get_slurm_error_file,
 )
 
 
@@ -131,12 +133,8 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     
     max_retries = 5
     
-    # Get SLURM job ID for error file reading
-    slurm_job_id = os.environ.get('SLURM_JOB_ID', None)
-    slurm_error_file = None
-    if slurm_job_id:
-        # Construct error file path (assumes SLURM output directory structure)
-        slurm_error_file = os.path.join(output_dir, f"{event_name}_flowmc.err")
+    # Get SLURM error file for OOM debugging
+    slurm_error_file = get_slurm_error_file(output_dir, event_name, 'flowmc_is')
     
     total_time = 0.0
     jim = None
@@ -241,42 +239,15 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         production_samples_logL = jax.vmap(likelihood_transform.forward)(production_samples_logL)
     
     # Compute log-likelihoods for production samples with OOM protection
-    max_logL_retries = 5
-    logL_batch_size = n_chains * n_NFproposal_batch_size
-    
-    for logL_retry_count in range(max_logL_retries + 1):
-        try:
-            if logL_batch_size >= downsample_size:
-                production_samples['logL'] = jax.vmap(likelihood.evaluate)(production_samples_logL, {})
-            else:
-                print(f"Computing production log-likelihoods in batches of {logL_batch_size}...")
-                def eval_single(sample_dict):
-                    return likelihood.evaluate(sample_dict, {})
-                production_samples['logL'] = lax.map(eval_single, production_samples_logL, batch_size=logL_batch_size)
-                n_batches = (downsample_size + logL_batch_size - 1) // logL_batch_size
-                print(f"Completed production log-likelihood computation in {n_batches} batches.")
-            break
-        except (jax.errors.JaxRuntimeError, ValueError) as e:
-            error_msg = str(e)
-            if "RESOURCE_EXHAUSTED" in error_msg or "Out of memory" in error_msg:
-                memory_info = extract_xla_memory_info(slurm_error_file, debug=True)
-                if memory_info and logL_retry_count < max_logL_retries:
-                    min_required_bytes, attempted_bytes = memory_info
-                    new_batch_size = calculate_reduced_batch_size(
-                        min_required_bytes, attempted_bytes, logL_batch_size
-                    )
-                    print_oom_retry_info(
-                        logL_retry_count, max_logL_retries, min_required_bytes, attempted_bytes,
-                        logL_batch_size, new_batch_size, context="IN PRODUCTION LOG-LIKELIHOOD COMPUTATION"
-                    )
-                    logL_batch_size = new_batch_size
-                    continue
-                else:
-                    print_oom_failure_info(logL_retry_count, max_logL_retries, slurm_error_file, 
-                                          context="(PRODUCTION LOG-LIKELIHOOD)")
-                    raise
-            else:
-                raise
+    print("Computing log-likelihoods for production samples...")
+    production_samples['logL'] = evaluate_likelihood_batched(
+        samples=production_samples_logL,
+        likelihood=likelihood,
+        initial_batch_size=n_chains * n_NFproposal_batch_size,
+        slurm_error_file=slurm_error_file,
+        max_retries=5,
+        context="IN PRODUCTION LOG-LIKELIHOOD COMPUTATION",
+    )
     
     # Save production samples to CSV file
     os.makedirs(output_dir, exist_ok=True)
@@ -342,34 +313,14 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
             batch_samples_for_likelihood = jax.vmap(likelihood_transform.forward)(batch_samples_for_likelihood)
         
         # Compute log-likelihoods with OOM protection
-        for is_logL_retry_count in range(max_logL_retries + 1):
-            try:
-                print(f"Computing log-likelihoods in batches of {is_logL_batch_size}...")
-                def eval_single_is(sample_dict):
-                    return likelihood.evaluate(sample_dict, {})
-                batch_log_likelihood = lax.map(eval_single_is, batch_samples_for_likelihood, batch_size=is_logL_batch_size)
-                break
-            except (jax.errors.JaxRuntimeError, ValueError) as e:
-                error_msg = str(e)
-                if "RESOURCE_EXHAUSTED" in error_msg or "Out of memory" in error_msg:
-                    memory_info = extract_xla_memory_info(slurm_error_file, debug=True)
-                    if memory_info and is_logL_retry_count < max_logL_retries:
-                        min_required_bytes, attempted_bytes = memory_info
-                        new_batch_size = calculate_reduced_batch_size(
-                            min_required_bytes, attempted_bytes, is_logL_batch_size
-                        )
-                        print_oom_retry_info(
-                            is_logL_retry_count, max_logL_retries, min_required_bytes, attempted_bytes,
-                            is_logL_batch_size, new_batch_size, context="IN IS LOG-LIKELIHOOD COMPUTATION"
-                        )
-                        is_logL_batch_size = new_batch_size
-                        continue
-                    else:
-                        print_oom_failure_info(is_logL_retry_count, max_logL_retries, slurm_error_file, 
-                                              context="(IS LOG-LIKELIHOOD)")
-                        raise
-                else:
-                    raise
+        batch_log_likelihood = evaluate_likelihood_batched(
+            samples=batch_samples_for_likelihood,
+            likelihood=likelihood,
+            initial_batch_size=is_logL_batch_size,
+            slurm_error_file=slurm_error_file,
+            max_retries=5,
+            context="IN IS LOG-LIKELIHOOD COMPUTATION",
+        )
         
         del batch_samples_for_likelihood
         

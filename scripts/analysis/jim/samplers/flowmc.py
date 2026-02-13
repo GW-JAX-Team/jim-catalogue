@@ -24,6 +24,8 @@ from .utils import (
     calculate_reduced_batch_size,
     print_oom_retry_info,
     print_oom_failure_info,
+    evaluate_likelihood_batched,
+    get_slurm_error_file,
 )
 
 
@@ -112,12 +114,8 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     
     max_retries = 5
     
-    # Get SLURM job ID for error file reading
-    slurm_job_id = os.environ.get('SLURM_JOB_ID', None)
-    slurm_error_file = None
-    if slurm_job_id:
-        # Construct error file path (assumes SLURM output directory structure)
-        slurm_error_file = os.path.join(output_dir, f"{event_name}_flowmc.err")
+    # Get SLURM error file for OOM debugging
+    slurm_error_file = get_slurm_error_file(output_dir, event_name, 'flowmc')
     
     total_time = 0.0
     jim = None
@@ -215,60 +213,16 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     for likelihood_transform in likelihood_transforms:
         samples_logL = jax.vmap(likelihood_transform.forward)(samples_logL)
     
-    # Compute log-likelihoods with OOM protection
-    max_logL_retries = 5
-    logL_batch_size = n_chains * n_NFproposal_batch_size
-    
-    for logL_retry_count in range(max_logL_retries + 1):
-        try:
-            if logL_batch_size >= downsample_size:
-                # Process all at once
-                samples['logL'] = jax.vmap(likelihood.evaluate)(samples_logL, {})
-            else:
-                # Process in batches using lax.map with batch_size parameter
-                print(f"Computing log-likelihoods in batches of {logL_batch_size}...")
-                
-                # Define function to evaluate likelihood for a single sample
-                def eval_single(sample_dict):
-                    return likelihood.evaluate(sample_dict, {})
-                
-                # Use lax.map with batch_size to process in memory-efficient batches
-                samples['logL'] = lax.map(eval_single, samples_logL, batch_size=logL_batch_size)
-                
-                n_batches = (downsample_size + logL_batch_size - 1) // logL_batch_size
-                print(f"Completed log-likelihood computation in {n_batches} batches.")
-            
-            break  # Success, exit retry loop
-            
-        except (jax.errors.JaxRuntimeError, ValueError) as e:
-            error_msg = str(e)
-            
-            # Check if this is an OOM error
-            if "RESOURCE_EXHAUSTED" in error_msg or "Out of memory" in error_msg:
-                # Extract XLA memory info from SLURM error file (with debug output)
-                memory_info = extract_xla_memory_info(slurm_error_file, debug=True)
-                
-                if memory_info and logL_retry_count < max_logL_retries:
-                    min_required_bytes, attempted_bytes = memory_info
-                    new_batch_size = calculate_reduced_batch_size(
-                        min_required_bytes, attempted_bytes, logL_batch_size
-                    )
-                    
-                    print_oom_retry_info(
-                        logL_retry_count, max_logL_retries, min_required_bytes, attempted_bytes,
-                        logL_batch_size, new_batch_size, context="IN LOG-LIKELIHOOD COMPUTATION"
-                    )
-                    
-                    logL_batch_size = new_batch_size
-                    continue
-                else:
-                    # Could not extract memory info or max retries exceeded
-                    print_oom_failure_info(logL_retry_count, max_logL_retries, slurm_error_file, 
-                                          context="(LOG-LIKELIHOOD)")
-                    raise
-            else:
-                # Not an OOM error, re-raise immediately
-                raise
+    # Compute log-likelihoods with OOM protection using batch evaluation utility
+    print("Computing log-likelihoods for downsampled particles...")
+    samples['logL'] = evaluate_likelihood_batched(
+        samples=samples_logL,
+        likelihood=likelihood,
+        initial_batch_size=n_chains * n_NFproposal_batch_size,
+        slurm_error_file=slurm_error_file,
+        max_retries=5,
+        context="IN LOG-LIKELIHOOD COMPUTATION",
+    )
     
     # Save samples to CSV file
     os.makedirs(output_dir, exist_ok=True)

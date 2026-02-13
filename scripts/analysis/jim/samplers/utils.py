@@ -3,6 +3,32 @@ Utility functions for samplers.
 """
 import os
 import re
+import jax
+import jax.numpy as jnp
+
+
+def get_slurm_error_file(output_dir, event_name, sampler_name):
+    """
+    Get SLURM error file path if running in a SLURM job.
+    
+    Parameters
+    ----------
+    output_dir : str
+        Output directory where error files are stored
+    event_name : str
+        Name of the event being processed
+    sampler_name : str
+        Name of the sampler (e.g., 'flowmc', 'blackjax_smc')
+        
+    Returns
+    -------
+    str or None
+        Path to SLURM error file if SLURM_JOB_ID is set, None otherwise
+    """
+    slurm_job_id = os.environ.get('SLURM_JOB_ID', None)
+    if slurm_job_id:
+        return os.path.join(output_dir, f"{event_name}_{sampler_name}.err")
+    return None
 
 
 def extract_xla_memory_info(slurm_error_file, debug=False, max_attempts=3, delay=0.5):
@@ -168,3 +194,100 @@ def print_oom_failure_info(retry_count, max_retries, slurm_error_file, context="
             print(f"SLURM error file: {slurm_error_file}")
             print(f"File exists: {os.path.exists(slurm_error_file)}")
         print(f"{'='*70}\n")
+
+
+def evaluate_likelihood_batched(
+    samples,
+    likelihood,
+    initial_batch_size,
+    slurm_error_file=None,
+    max_retries=5,
+    context="",
+):
+    """
+    Evaluate likelihood for samples in batches with OOM protection.
+    
+    This is a general-purpose utility for batch likelihood evaluation that can be
+    used by any sampler. It automatically handles memory errors by reducing batch
+    size and retrying.
+    
+    Parameters
+    ----------
+    samples : dict
+        Dictionary of sample arrays (already transformed for likelihood evaluation)
+    likelihood : object
+        Likelihood object with evaluate method
+    initial_batch_size : int
+        Initial batch size for evaluation
+    slurm_error_file : str, optional
+        Path to SLURM error file for extracting memory info (default: None)
+    max_retries : int, optional
+        Maximum number of OOM retry attempts (default: 5)
+    context : str, optional
+        Context string for error messages (e.g., "IN INITIALIZATION")
+        
+    Returns
+    -------
+    jax.Array
+        Array of log-likelihood values for all samples
+        
+    Raises
+    ------
+    RuntimeError
+        If likelihood evaluation fails after max_retries
+    """
+    n_samples = len(next(iter(samples.values())))
+    batch_size = initial_batch_size
+    logL = None  # Initialize to avoid unbound variable error
+    
+    for retry_count in range(max_retries + 1):
+        try:
+            # Batch evaluation
+            n_batches = (n_samples + batch_size - 1) // batch_size
+            logL_batches = []
+            
+            for i in range(n_batches):
+                start_idx = i * batch_size
+                end_idx = min((i + 1) * batch_size, n_samples)
+                batch_samples = {key: samples[key][start_idx:end_idx] for key in samples.keys()}
+                
+                batch_logL = jax.vmap(likelihood.evaluate)(batch_samples, {})
+                logL_batches.append(batch_logL)
+            
+            logL = jnp.concatenate(logL_batches)
+            print(f"Likelihood evaluation successful (batch size: {batch_size})")
+            break
+                
+        except (jax.errors.JaxRuntimeError, ValueError) as e:
+            error_msg = str(e)
+            
+            # Check if this is an OOM error
+            if "RESOURCE_EXHAUSTED" in error_msg or "Out of memory" in error_msg:
+                # Extract XLA memory info from SLURM error file
+                memory_info = extract_xla_memory_info(slurm_error_file, debug=True)
+                
+                if memory_info and retry_count < max_retries:
+                    min_required_bytes, attempted_bytes = memory_info
+                    old_batch_size = batch_size
+                    batch_size = calculate_reduced_batch_size(
+                        min_required_bytes, attempted_bytes, batch_size
+                    )
+                    
+                    print_oom_retry_info(
+                        retry_count, max_retries, min_required_bytes, attempted_bytes,
+                        old_batch_size, batch_size, context=context
+                    )
+                    continue
+                else:
+                    # Could not extract memory info or max retries exceeded
+                    print_oom_failure_info(retry_count, max_retries, slurm_error_file, context=f"({context})" if context else "")
+                    raise
+            else:
+                # Not an OOM error, re-raise immediately
+                raise
+    
+    # Ensure we got results
+    if logL is None:
+        raise RuntimeError("Likelihood evaluation failed")
+    
+    return logL
