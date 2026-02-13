@@ -14,7 +14,8 @@ usage() {
     echo "                        1: Quick test with GW150914_095045"
     echo "                        2: GPU memory test with GW230627_015337"
     echo "                        3: Periodic boundary test (14 events)"
-    echo "  -m transform_mode     FlowMC/BlackJAX SMC/NSS: transform mode (default: 0 for FlowMC, 15 for BlackJAX SMC/NSS)"
+    echo "  -m transform_mode     Transform mode for SMC/NSS/FlowMC (default: 0 for FlowMC and SMC, 15 for NSS)"
+    echo "                        SMC/NSS/FlowMC can use different transform options (0, 5, 11-15)"
     echo "  -l likelihood_type    Likelihood type (default: 0)"
     echo "                        0: Base likelihood"
     echo "                        1: Phase marginalized likelihood"
@@ -46,10 +47,10 @@ LIKELIHOOD_TYPE=0
 # Set transform mode default based on sampler
 # BlackJAX SMC and NSS: default is 15
 # FlowMC and others: default is 0
-if [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
+if [ "$SAMPLER" = "blackjax-nss" ]; then
     TRANSFORM_MODE=15
 else
-    TRANSFORM_MODE=0
+TRANSFORM_MODE=0
 fi
 
 # Parse command line arguments
