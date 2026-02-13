@@ -59,6 +59,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # Build random walk kernel
     kernel = random_walk.build_additive_step()
 
+    # Define MCMC step function with periodic wrapping
     def step(key, state, logdensity, cov):
         """Random walk Metropolis-Hastings step with Gaussian proposal and periodic wrapping."""
         def proposal_distribution(key, position):
@@ -79,6 +80,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     cov = particles_covariance_matrix(initial_position)
     init_params = {"cov": cov * cov_scale}
     
+    # Define function to update MCMC parameters (covariance) based on current particles
     def mcmc_parameter_update_fn(key, state, info):
         """Update covariance matrix based on current particles."""
         cov = particles_covariance_matrix(state.particles)
@@ -260,10 +262,10 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Create a 3-panel figure
         fig, axes = plt.subplots(3, 1, figsize=(10, 12))
         
-        # Panel 1: Lambda (tempering parameter) vs step
+        # Panel 1: Tempering parameter vs step
         axes[0].plot(steps_arr, tempering_param_np, color=palette[1], linewidth=2, marker='o', markersize=4)
         axes[0].set_xlabel('Annealing Step', fontsize=11)
-        axes[0].set_ylabel(r'Inverse Temperature $\lambda$', fontsize=11)
+        axes[0].set_ylabel('Inverse Temperature', fontsize=11)
         axes[0].set_title('SMC Tempering Schedule', fontsize=12)
         axes[0].grid(alpha=0.3)
         axes[0].set_ylim([0, 1.05])
