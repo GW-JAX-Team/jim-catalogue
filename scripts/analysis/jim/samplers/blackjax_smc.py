@@ -27,6 +27,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_particles = 2_000
     n_mcmc_steps_per_dim = 100
     n_temps = 30  # Number of temperature steps (fixed ladder)
+    cov_scale = 1  # Covariance scaling for RW proposals
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Persistent Sampling SMC (Fixed Temperature Ladder) - {event_name}")
@@ -77,13 +78,13 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     # Compute initial covariance matrix from particles
     cov = particles_covariance_matrix(initial_position)
-    init_params = {"cov": cov}
+    init_params = {"cov": cov * cov_scale}
     
     # Define function to update MCMC parameters (covariance) based on current particles
     def mcmc_parameter_update_fn(key, state, info):
         """Update covariance matrix based on current particles."""
         cov = particles_covariance_matrix(state.particles)
-        return extend_params({"cov": cov})
+        return extend_params({"cov": cov * cov_scale})
 
     # Initialize Persistent Sampling SMC with inner kernel tuning
     smc_alg = inner_kernel_tuning(
@@ -226,6 +227,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_particles': n_particles,
         'n_mcmc_steps': n_mcmc_steps,
         'n_temps': n_temps,
+        'cov_scale': cov_scale,
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
