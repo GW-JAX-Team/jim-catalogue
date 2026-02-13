@@ -14,6 +14,7 @@ SAMPLERS = {
     'blackjax-nss': 'Nested slice sampling',
     'flowmc': 'FlowMC with normalizing flows',
     'blackjax-smc': 'Sequential Monte Carlo with adaptive tempering',
+    'sharpy': 'Sequential Monte Carlo with NUTS kernel',
 }
 
 
@@ -28,6 +29,7 @@ Available samplers:
   blackjax-nss    - BlackJAX Nested slice sampling
   flowmc          - FlowMC
   blackjax-smc    - BlackJAX Sequential Monte Carlo with adaptive tempering
+  sharpy          - Sharpy Sequential Monte Carlo with NUTS kernel
 
 Example:
   python run_sampler.py blackjax-ns-aw --event GW150914_095045 --run-id test_run_1
@@ -173,6 +175,14 @@ def main():
         elif args.sampler == 'blackjax-nss':
             from samplers.blackjax_nss import run_blackjax_nss
             run_blackjax_nss(
+                event_name=args.event,
+                config=config,
+                output_dir=output_dir,
+                seed=args.seed
+            )
+        elif args.sampler == 'sharpy':
+            from samplers.sharpy import run_sharpy
+            run_sharpy(
                 event_name=args.event,
                 config=config,
                 output_dir=output_dir,
