@@ -27,7 +27,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_particles = 2_000
     n_mcmc_steps_per_dim = 100
     n_temps = 30  # Number of temperature steps (fixed ladder)
-    cov_scale = 0.01  # Covariance scaling for RW proposals
+    cov_scale = 1  # Covariance scaling for RW proposals
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Persistent Sampling SMC (Fixed Temperature Ladder) - {event_name}")
