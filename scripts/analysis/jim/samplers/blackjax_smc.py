@@ -13,6 +13,7 @@ from blackjax import inner_kernel_tuning, rmh, adaptive_persistent_sampling_smc
 from blackjax.smc import extend_params
 from blackjax.smc.persistent_sampling import compute_persistent_ess, compute_log_persistent_weights
 from blackjax.smc.resampling import systematic
+from blackjax.smc.inner_kernel_tuning import StateWithParameterOverride
 from blackjax.smc.tuning.from_particles import particles_covariance_matrix
 from blackjax.mcmc import random_walk
 import pandas as pd
@@ -27,7 +28,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_particles = 2_000
     n_mcmc_steps_per_dim = 100
     target_ess = 3.0  # Target ESS for adaptive tempering
-    cov_scale = 0.01  # Covariance scaling for RW proposals
+    initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
+    target_acceptance_rate = 0.234  # Optimal acceptance rate
+    scale_adaptation_gain = 2.0  # Gain for covariance scale adaptation (>1 for more aggressive)
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Adaptive Persistent Sampling SMC - {event_name}")
@@ -46,7 +49,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
 
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Adaptive temperature ladder with target ESS: {target_ess}")
-    print("MCMC Kernel: Gaussian Random Walk with adaptive covariance")
+    print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance (target acceptance: {target_acceptance_rate})")
+    print(f"Initial covariance scale: {initial_cov_scale}, adaptation gain: {scale_adaptation_gain}")
     
     rng_key = jax.random.PRNGKey(seed)
     rng_key, subkey = jax.random.split(rng_key)
@@ -78,13 +82,15 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     # Compute initial covariance matrix from particles
     cov = particles_covariance_matrix(initial_position)
-    init_params = {"cov": cov * cov_scale}
+    init_params = {"cov": cov * initial_cov_scale}
     
-    # Define function to update MCMC parameters (covariance) based on current particles
+    # Define function to update MCMC parameters (covariance) based on current particles.
+    # Note: the covariance scale will be adaptively overridden in the while_loop body,
+    # so this uses the initial scale as a baseline. The body_fn applies the adapted scale.
     def mcmc_parameter_update_fn(key, state, info):
-        """Update covariance matrix based on current particles."""
+        """Update covariance matrix based on current particles (unscaled)."""
         cov = particles_covariance_matrix(state.particles)
-        return extend_params({"cov": cov * cov_scale})
+        return extend_params({"cov": cov})
 
     # Maximum number of iterations for adaptive persistent sampling
     # (arrays are pre-allocated to this size)
@@ -113,13 +119,13 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
 
     # Run until convergence (tempering_param = 1.0)
     def cond_fn(carry):
-        state, _, _, _, _, _ = carry
+        state, _, _, _, _, _, _, _ = carry
         persistent_state = state.sampler_state
         # Continue while tempering parameter < 1.0
         return persistent_state.tempering_param < 1.0
 
     def body_fn(carry):
-        state, key, step_count, lmbda_history, ess_history, acceptance_history = carry
+        state, key, step_count, cov_scale, lmbda_history, ess_history, acceptance_history, scale_history = carry
         key, subkey = jax.random.split(key)
 
         # Step the SMC algorithm
@@ -141,26 +147,46 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Extract acceptance rate from info
         acceptance_rate = info.update_info.acceptance_rate.mean()  # type: ignore
 
+        # --- Adaptive covariance scaling ---
+        # If acceptance rate > target: increase scale (proposals too small)
+        # If acceptance rate < target: decrease scale (proposals too large)
+        # Uses log-space update with gain: log(s_new) = log(s_old) + gain * (acceptance_rate - target)
+        # Higher gain values make the adaptation more aggressive/responsive
+        new_cov_scale = jnp.exp(
+            jnp.log(cov_scale) + scale_adaptation_gain * (acceptance_rate - target_acceptance_rate)
+        )
+
+        # Override the parameter_override with the adaptively scaled covariance.
+        # mcmc_parameter_update_fn already computed the unscaled particle covariance;
+        # we apply the adapted scale on top.
+        current_unscaled_cov = state.parameter_override["cov"]
+        new_params = extend_params({"cov": current_unscaled_cov[0] * new_cov_scale})
+        state = StateWithParameterOverride(state.sampler_state, new_params)
+
         # Update histories using JAX functional updates
         lmbda_history = lmbda_history.at[step_count].set(persistent_state.tempering_param)
         ess_history = ess_history.at[step_count].set(ess_value)
         acceptance_history = acceptance_history.at[step_count].set(acceptance_rate)
+        scale_history = scale_history.at[step_count].set(new_cov_scale)
 
-        return (state, key, step_count + 1, lmbda_history, ess_history, acceptance_history)
+        return (state, key, step_count + 1, new_cov_scale, lmbda_history, ess_history, acceptance_history, scale_history)
 
     # Pre-allocate arrays for tracking (must match max_iterations)
     lmbda_history = jnp.zeros(max_iterations)
     ess_history = jnp.zeros(max_iterations)
     acceptance_history = jnp.zeros(max_iterations)
+    scale_history = jnp.zeros(max_iterations)
     
-    init_carry = (state, rng_key, 0, lmbda_history, ess_history, acceptance_history)
-    state, rng_key, steps, lmbda_history, ess_history, acceptance_history = jax.lax.while_loop(cond_fn, body_fn, init_carry)
+    init_carry = (state, rng_key, 0, jnp.float64(initial_cov_scale), lmbda_history, ess_history, acceptance_history, scale_history)
+    state, rng_key, steps, final_cov_scale, lmbda_history, ess_history, acceptance_history, scale_history = jax.lax.while_loop(cond_fn, body_fn, init_carry)
     steps = int(steps)
+    final_cov_scale = float(final_cov_scale)
 
     # Trim histories to actual number of steps
     tempering_param_history = lmbda_history[:steps]
     ess_history = ess_history[:steps]
     acceptance_history = acceptance_history[:steps]
+    scale_history = scale_history[:steps]
 
     # Extract persistent state from wrapper
     persistent_state = state.sampler_state
@@ -172,6 +198,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     sampling_time = sampling_end_time - sampling_start_time
     print(f"SMC sampling completed! Performed {steps} annealing steps.")
     print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
+    print(f"Final adaptive covariance scale: {final_cov_scale:.6f} (initial: {initial_cov_scale})")
     
     # Extract final particles and weights from persistent ensemble
     final_particles = persistent_state.particles
@@ -238,7 +265,10 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_particles': n_particles,
         'n_mcmc_steps': n_mcmc_steps,
         'target_ess': target_ess,
-        'cov_scale': cov_scale,
+        'initial_cov_scale': initial_cov_scale,
+        'final_cov_scale': final_cov_scale,
+        'target_acceptance_rate': target_acceptance_rate,
+        'scale_adaptation_gain': scale_adaptation_gain,
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
@@ -268,10 +298,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         tempering_param_np = np.array(tempering_param_history)
         ess_np = np.array(ess_history)
         acceptance_np = np.array(acceptance_history)
+        scale_np = np.array(scale_history)
         steps_arr = np.arange(steps)
         
-        # Create a 3-panel figure
-        fig, axes = plt.subplots(3, 1, figsize=(10, 12))
+        # Create a 4-panel figure
+        fig, axes = plt.subplots(4, 1, figsize=(10, 16))
         
         # Panel 1: Tempering parameter vs step
         axes[0].plot(steps_arr, tempering_param_np, color=palette[1], linewidth=2, marker='o', markersize=4)
@@ -290,11 +321,23 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         
         # Panel 3: Acceptance rate vs step
         axes[2].plot(steps_arr, acceptance_np, color=palette[0], linewidth=2, marker='^', markersize=4)
+        axes[2].axhline(y=target_acceptance_rate, color='gray', linestyle='--', linewidth=1.5, label=f'Target ({target_acceptance_rate})')
         axes[2].set_xlabel('Annealing Step', fontsize=11)
         axes[2].set_ylabel('Mean Acceptance Rate', fontsize=11)
         axes[2].set_title('RW Acceptance Rate per Annealing Step', fontsize=12)
+        axes[2].legend(fontsize=10)
         axes[2].grid(alpha=0.3)
         axes[2].set_ylim([0, 1.05])
+        
+        # Panel 4: Covariance scale factor vs step
+        axes[3].plot(steps_arr, scale_np, color=palette[3], linewidth=2, marker='D', markersize=4)
+        axes[3].axhline(y=initial_cov_scale, color='gray', linestyle='--', linewidth=1.5, label=f'Initial ({initial_cov_scale})')
+        axes[3].set_xlabel('Annealing Step', fontsize=11)
+        axes[3].set_ylabel('Covariance Scale', fontsize=11)
+        axes[3].set_title('Adaptive Covariance Scale Factor', fontsize=12)
+        axes[3].set_yscale('log')
+        axes[3].legend(fontsize=10)
+        axes[3].grid(alpha=0.3)
         
         plt.tight_layout()
         plot_file = os.path.join(output_dir, "smc_diagnostics.jpg")
@@ -308,6 +351,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
             'temperature': tempering_param_np.flatten(),
             'ess': ess_np.flatten(),
             'acceptance_rate': acceptance_np.flatten(),
+            'cov_scale': scale_np.flatten(),
         })
         diagnostics_file = os.path.join(output_dir, "smc_diagnostics.csv")
         diagnostics_df.to_csv(diagnostics_file, index=False)
