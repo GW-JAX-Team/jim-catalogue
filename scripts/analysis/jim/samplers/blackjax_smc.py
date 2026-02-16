@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-BlackJAX Persistent Sampling SMC with fixed temperature ladder.
+BlackJAX Adaptive Persistent Sampling SMC with adaptive temperature ladder.
 """
 import os
 import json
@@ -9,7 +9,7 @@ import jax
 from jax.flatten_util import ravel_pytree
 import jax.random
 import jax.numpy as jnp
-from blackjax import inner_kernel_tuning, rmh, persistent_sampling_smc
+from blackjax import inner_kernel_tuning, rmh, adaptive_persistent_sampling_smc
 from blackjax.smc import extend_params
 from blackjax.smc.persistent_sampling import compute_persistent_ess, compute_log_persistent_weights
 from blackjax.smc.resampling import systematic
@@ -21,16 +21,16 @@ jax.config.update("jax_enable_x64", True)
 
 
 def run_blackjax_smc(event_name, config, output_dir, seed=42):
-    """Run BlackJAX Persistent Sampling SMC with fixed temperature ladder for a single event."""
+    """Run BlackJAX Adaptive Persistent Sampling SMC with adaptive temperature ladder for a single event."""
 
     # Sampler configuration (edit these values directly to change settings)
     n_particles = 2_000
     n_mcmc_steps_per_dim = 100
-    n_temps = 30  # Number of temperature steps (fixed ladder)
-    cov_scale = 1  # Covariance scaling for RW proposals
+    target_ess = 3.0  # Target ESS for adaptive tempering
+    cov_scale = 0.01  # Covariance scaling for RW proposals
 
     print("=" * 70)
-    print(f"RUNNING: BlackJAX Persistent Sampling SMC (Fixed Temperature Ladder) - {event_name}")
+    print(f"RUNNING: BlackJAX Adaptive Persistent Sampling SMC - {event_name}")
     print("=" * 70)
     
     # Extract configuration
@@ -45,7 +45,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_mcmc_steps = n_mcmc_steps_per_dim * n_dims
 
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
-    print(f"Fixed temperature ladder with {n_temps} steps")
+    print(f"Adaptive temperature ladder with target ESS: {target_ess}")
     print("MCMC Kernel: Gaussian Random Walk with adaptive covariance")
     
     rng_key = jax.random.PRNGKey(seed)
@@ -86,36 +86,44 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         cov = particles_covariance_matrix(state.particles)
         return extend_params({"cov": cov * cov_scale})
 
-    # Initialize Persistent Sampling SMC with inner kernel tuning
+    # Maximum number of iterations for adaptive persistent sampling
+    # (arrays are pre-allocated to this size)
+    max_iterations = 1000
+
+    # Initialize adaptive persistent sampling SMC with inner kernel tuning
     smc_alg = inner_kernel_tuning(
-        smc_algorithm=persistent_sampling_smc,
+        smc_algorithm=adaptive_persistent_sampling_smc,
         logprior_fn=logprior_fn,
         loglikelihood_fn=loglikelihood_fn,
+        max_iterations=max_iterations,
         mcmc_step_fn=step,
         mcmc_init_fn=rmh.init,
         resampling_fn=systematic,
         mcmc_parameter_update_fn=mcmc_parameter_update_fn,
         initial_parameter_value=extend_params(init_params),
         num_mcmc_steps=n_mcmc_steps,
-        n_schedule=n_temps,
+        target_ess=target_ess,
     )
     
     state = smc_alg.init(initial_position)  # type: ignore
 
-    # Create temperature ladder using logarithmic schedule
-    # Slower increase in early stages, faster later on
-    temperature_ladder = (jnp.exp(jnp.linspace(0, jnp.log(n_temps+1), n_temps)) - 1) / n_temps
-
-    # Run SMC with JAX scan
-    print("Starting SMC sampling with fixed temperature ladder...")
+    # Run SMC with adaptive temperature schedule
+    print("Starting SMC sampling with adaptive temperature ladder...")
     sampling_start_time = time.time()
 
-    def scan_body(carry, lam):
-        state, key = carry
+    # Run until convergence (tempering_param = 1.0)
+    def cond_fn(carry):
+        state, _, _, _, _, _ = carry
+        persistent_state = state.sampler_state
+        # Continue while tempering parameter < 1.0
+        return persistent_state.tempering_param < 1.0
+
+    def body_fn(carry):
+        state, key, step_count, lmbda_history, ess_history, acceptance_history = carry
         key, subkey = jax.random.split(key)
 
         # Step the SMC algorithm
-        state, info = smc_alg.step(subkey, state, lmbda=lam)  # type: ignore
+        state, info = smc_alg.step(subkey, state)  # type: ignore
 
         # Get persistent state
         persistent_state = state.sampler_state
@@ -133,23 +141,26 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Extract acceptance rate from info
         acceptance_rate = info.update_info.acceptance_rate.mean()  # type: ignore
 
-        # Store outputs
-        outputs = {
-            'tempering_param': lam,
-            'ess': ess_value,
-            'acceptance_rate': acceptance_rate,
-        }
+        # Update histories using JAX functional updates
+        lmbda_history = lmbda_history.at[step_count].set(persistent_state.tempering_param)
+        ess_history = ess_history.at[step_count].set(ess_value)
+        acceptance_history = acceptance_history.at[step_count].set(acceptance_rate)
 
-        return (state, key), outputs
+        return (state, key, step_count + 1, lmbda_history, ess_history, acceptance_history)
 
-    init_carry = (state, rng_key)
-    (state, rng_key), outputs = jax.lax.scan(scan_body, init_carry, temperature_ladder)
+    # Pre-allocate arrays for tracking (must match max_iterations)
+    lmbda_history = jnp.zeros(max_iterations)
+    ess_history = jnp.zeros(max_iterations)
+    acceptance_history = jnp.zeros(max_iterations)
+    
+    init_carry = (state, rng_key, 0, lmbda_history, ess_history, acceptance_history)
+    state, rng_key, steps, lmbda_history, ess_history, acceptance_history = jax.lax.while_loop(cond_fn, body_fn, init_carry)
+    steps = int(steps)
 
-    # Extract histories from outputs
-    tempering_param_history = outputs['tempering_param']
-    ess_history = outputs['ess']
-    acceptance_history = outputs['acceptance_rate']
-    steps = n_temps
+    # Trim histories to actual number of steps
+    tempering_param_history = lmbda_history[:steps]
+    ess_history = ess_history[:steps]
+    acceptance_history = acceptance_history[:steps]
 
     # Extract persistent state from wrapper
     persistent_state = state.sampler_state
@@ -226,7 +237,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Sampler configuration
         'n_particles': n_particles,
         'n_mcmc_steps': n_mcmc_steps,
-        'n_temps': n_temps,
+        'target_ess': target_ess,
         'cov_scale': cov_scale,
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
