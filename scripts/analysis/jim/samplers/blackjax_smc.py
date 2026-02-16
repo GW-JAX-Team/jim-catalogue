@@ -30,7 +30,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     target_ess = 3.0  # Target ESS for adaptive tempering
     initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
     target_acceptance_rate = 0.234  # Optimal acceptance rate
-    scale_adaptation_gain = 2.0  # Gain for covariance scale adaptation (>1 for more aggressive)
+    scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Adaptive Persistent Sampling SMC - {event_name}")
