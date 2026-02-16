@@ -61,17 +61,13 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     logger.info(f"Periodic parameters: {periodic_params}")
     logger.info(f"Boundary conditions: {boundary_conditions}")
 
-    # JIT compile the functions
-    log_likelihood_fn = jax.jit(sharpy_likelihood_fn)
-    prior_fn = jax.jit(sharpy_prior_fn)
-
     # Run sharpy sampler
     logger.info("\nStarting Sharpy SMC sampling...")
     sampling_start_time = time.time()
 
     result_dict = sharpy_run(
-        log_likelihood=log_likelihood_fn,
-        prior=prior_fn,
+        log_likelihood=sharpy_likelihood_fn,
+        prior=sharpy_prior_fn,
         prior_bounds=prior_bounds,
         boundary_conditions=boundary_conditions,
         alpha=alpha,
@@ -173,7 +169,7 @@ def run_sharpy(event_name, config, output_dir, seed=42):
         # Panel 1: Beta (tempering parameter) vs step
         axes[0].plot(steps, beta_history, color=palette[1], linewidth=2, marker='o', markersize=4)
         axes[0].set_xlabel('SMC Step', fontsize=11)
-        axes[0].set_ylabel(r'Inverse Temperature $\beta$', fontsize=11)
+        axes[0].set_ylabel(r'Inverse Temperature', fontsize=11)
         axes[0].set_title('Sharpy SMC Tempering Schedule', fontsize=12)
         axes[0].grid(alpha=0.3)
         axes[0].set_ylim([0, 1.05])

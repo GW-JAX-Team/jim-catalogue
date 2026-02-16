@@ -331,7 +331,7 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
                 ),
             ])
         
-    elif sampler_type in ["flowmc", "blackjax-smc", "blackjax-nss", "sharpy"]:
+    elif sampler_type in ["flowmc", "blackjax-smc", "blackjax-nss"]:
         # For flowMC, BlackJAX SMC, and BlackJAX NSS, we sample in different space with different transform options
         if transform_mode >= 5:
             sample_transforms.extend([
@@ -376,6 +376,12 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
                 BoundToUnbound(name_mapping=(["q"], ["q_unbound"]), original_lower_bound=q_min, original_upper_bound=q_max),
             )
 
+    elif sampler_type == "sharpy":
+        # Sharpy samples directly in prior space with no coordinate transforms
+        # Periodic parameters are handled via boundary_conditions array, not transforms
+        # Therefore, sample_transforms should remain empty
+        pass
+    
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
     
