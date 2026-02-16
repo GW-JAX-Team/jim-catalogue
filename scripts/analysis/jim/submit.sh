@@ -171,6 +171,7 @@ for EVENT in $EVENT_LIST; do
     sbatch "$JOB_SCRIPT"
     
     echo "Submitted job for $EVENT"
+    sleep 0.1
 done
 
 echo "=============================="
