@@ -9,6 +9,15 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 import pandas as pd
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -21,9 +30,9 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     alpha = 0.95        # ESS threshold fraction
     step_size = 0.3     # NUTS step size
 
-    print("=" * 70)
-    print(f"RUNNING: Sharpy SMC with NUTS Kernel - {event_name}")
-    print("=" * 70)
+    logger.info("=" * 70)
+    logger.info(f"RUNNING: Sharpy SMC with NUTS Kernel - {event_name}")
+    logger.info("=" * 70)
 
     # Extract configuration
     prior = config['prior']
@@ -34,27 +43,27 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     param_names = prior.parameter_names
     n_dims = len(param_names)
 
-    print(f"Configuration: {n_particles} particles, alpha={alpha}, step_size={step_size}")
-    print(f"Number of parameters: {n_dims}")
-    print("MCMC Kernel: NUTS with locally-adapted mass matrix")
+    logger.info(f"Configuration: {n_particles} particles, alpha={alpha}, step_size={step_size}")
+    logger.info(f"Number of parameters: {n_dims}")
+    logger.info("MCMC Kernel: NUTS with locally-adapted mass matrix")
 
     # Extract parameter bounds from prior
-    print("\nExtracting parameter bounds from prior...")
+    logger.info("\nExtracting parameter bounds from prior...")
     prior_bounds = np.array([[p.xmin, p.xmax] for p in prior.base_prior])
-    print(f"Prior bounds shape: {prior_bounds.shape}")
+    logger.info(f"Prior bounds shape: {prior_bounds.shape}")
 
     # Extract periodic boundary conditions
-    print("Setting up periodic boundary conditions...")
+    logger.info("Setting up periodic boundary conditions...")
     periodic_info = config.get('periodic_info', {})
     periodic_params = periodic_info.get('periodic_params', [])
     periodic_set = set(periodic_params)
     boundary_conditions = np.array([1 if name in periodic_set else 0 for name in param_names])
 
-    print(f"Periodic parameters: {periodic_params}")
-    print(f"Boundary conditions: {boundary_conditions}")
+    logger.info(f"Periodic parameters: {periodic_params}")
+    logger.info(f"Boundary conditions: {boundary_conditions}")
 
     # Create sharpy-compatible wrapper functions
-    print("\nCreating sharpy-compatible wrapper functions...")
+    logger.info("\nCreating sharpy-compatible wrapper functions...")
 
     def sharpy_log_likelihood(params_array):
         """Convert jim's likelihood to sharpy's array-based API."""
@@ -79,7 +88,7 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     prior_fn = jax.jit(sharpy_prior)
 
     # Run sharpy sampler
-    print("\nStarting Sharpy SMC sampling...")
+    logger.info("\nStarting Sharpy SMC sampling...")
     sampling_start_time = time.time()
 
     from sharpy.smc_functions import run_sharpy as sharpy_run
@@ -100,17 +109,17 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
 
-    print(f"\nSharpy sampling completed!")
-    print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
-    print(f"Log evidence: {result_dict['logZ']:.2f} ± {result_dict['dlogZ']:.2f}")
+    logger.info(f"\nSharpy sampling completed!")
+    logger.info(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
+    logger.info(f"Log evidence: {result_dict['logZ']:.2f} ± {result_dict['dlogZ']:.2f}")
 
     # Extract IID posterior samples (from rejection sampling)
     posterior_samples = np.array(result_dict['posterior_samples'])
     n_samples = len(posterior_samples)
-    print(f"Number of IID posterior samples: {n_samples}")
+    logger.info(f"Number of IID posterior samples: {n_samples}")
 
     # Convert to pytree for batch likelihood evaluation
-    print("\nTransforming samples and computing log-likelihoods...")
+    logger.info("\nTransforming samples and computing log-likelihoods...")
     samples_dict = {name: posterior_samples[:, i] for i, name in enumerate(param_names)}
 
     # Apply likelihood transforms and compute logL
@@ -178,11 +187,11 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     with open(metadata_file, 'w') as f:
         json.dump(metadata, f, indent=4)
 
-    print(f"\nSaved results to: {output_file}")
-    print(f"Saved metadata to: {metadata_file}")
+    logger.info(f"\nSaved results to: {output_file}")
+    logger.info(f"Saved metadata to: {metadata_file}")
 
     # Generate diagnostic plots
-    print("\nGenerating diagnostic plots...")
+    logger.info("\nGenerating diagnostic plots...")
     try:
         import matplotlib.pyplot as plt
         from seaborn import color_palette
@@ -220,7 +229,7 @@ def run_sharpy(event_name, config, output_dir, seed=42):
         plot_file = os.path.join(output_dir, "smc_diagnostics.jpg")
         plt.savefig(plot_file, dpi=150)
         plt.close()
-        print(f"Saved diagnostic plot to: {plot_file}")
+        logger.info(f"Saved diagnostic plot to: {plot_file}")
 
         # Save diagnostic data to CSV for later analysis
         diagnostics_df = pd.DataFrame({
@@ -230,9 +239,9 @@ def run_sharpy(event_name, config, output_dir, seed=42):
         })
         diagnostics_file = os.path.join(output_dir, "smc_diagnostics.csv")
         diagnostics_df.to_csv(diagnostics_file, index=False)
-        print(f"Saved diagnostic data to: {diagnostics_file}")
+        logger.info(f"Saved diagnostic data to: {diagnostics_file}")
 
     except Exception as e:
-        print(f"Warning: Could not generate diagnostic plots: {e}")
+        logger.warning(f"Could not generate diagnostic plots: {e}")
 
     return

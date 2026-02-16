@@ -15,6 +15,15 @@ import arviz as az
 import corner
 from seaborn import color_palette
 from matplotlib.patches import Patch
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -80,9 +89,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     downsample_size = 10000
     downsample_seed = 123
     
-    print("=" * 70)
-    print(f"RUNNING: FlowMC Sampling - {event_name}")
-    print("=" * 70)
+    logger.info("=" * 70)
+    logger.info(f"RUNNING: FlowMC Sampling - {event_name}")
+    logger.info("=" * 70)
     
     # Extract configuration
     likelihood = config['likelihood']
@@ -102,15 +111,15 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             index = parameter_names.index(k)
             step_size_scale_array = step_size_scale_array.at[index].set(v)
         except ValueError:
-            print(f"Skipping step size scaling for parameter '{k}': not found in parameter names.")
+            logger.info(f"Skipping step size scaling for parameter '{k}': not found in parameter names.")
             pass  # Parameter not in the list
 
     # Apply scaling to all local sampler step sizes
     mala_step_size *= step_size_scale_array
-    
-    print(f"Chains: {n_chains}, Local steps: {n_local_steps}")
-    print(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
-    print(f"Production loops: {n_production_loops}")
+
+    logger.info(f"Chains: {n_chains}, Local steps: {n_local_steps}")
+    logger.info(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
+    logger.info(f"Production loops: {n_production_loops}")
     
     max_retries = 5
     
@@ -151,13 +160,13 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         try:
             # Run sampling
             total_time_start = time.time()
-            print("Starting FlowMC sampling...")
-            
+            logger.info("Starting FlowMC sampling...")
+
             jim.sample()
-            
+
             total_time_end = time.time()
             total_time = total_time_end - total_time_start
-            print(f"Total time: {(total_time)//60:.1f} minutes {(total_time)%60:.1f} seconds")
+            logger.info(f"Total time: {(total_time)//60:.1f} minutes {(total_time)%60:.1f} seconds")
             break  # Success, exit retry loop
             
         except (jax.errors.JaxRuntimeError, ValueError) as e:
@@ -214,7 +223,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         samples_logL = jax.vmap(likelihood_transform.forward)(samples_logL)
     
     # Compute log-likelihoods with OOM protection using batch evaluation utility
-    print("Computing log-likelihoods for downsampled particles...")
+    logger.info("Computing log-likelihoods for downsampled particles...")
     samples['logL'] = evaluate_likelihood_batched(
         samples=samples_logL,
         likelihood=likelihood,
@@ -275,12 +284,12 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     metadata_file = os.path.join(output_dir, "metadata.json")
     with open(metadata_file, 'w') as f:
         json.dump(metadata, f, indent=4)
-    
-    print(f"Saved results to: {csv_output_file}")
-    print(f"Generated {n_samples} samples")
-    
+
+    logger.info(f"Saved results to: {csv_output_file}")
+    logger.info(f"Generated {n_samples} samples")
+
     # Generate diagnostic plots (plotting time not counted in sample time)
-    print("Generating diagnostic plots...")
+    logger.info("Generating diagnostic plots...")
 
     palette = color_palette("colorblind", n_colors=7)
     color_local = palette[0]  # Blue
@@ -311,9 +320,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         rhat_plot_path = os.path.join(output_dir, "convergence.jpg")
         plt.savefig(rhat_plot_path)
         plt.close()
-        print(f"Saved convergence plot to: {rhat_plot_path}")
+        logger.info(f"Saved convergence plot to: {rhat_plot_path}")
     except Exception as e:
-        print(f"Warning: Could not generate R-hat plot: {e}")
+        logger.warning(f"Could not generate R-hat plot: {e}")
     
     try:
         # Plot loss history
@@ -328,9 +337,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         loss_plot_path = os.path.join(output_dir, "loss.jpg")
         plt.savefig(loss_plot_path)
         plt.close()
-        print(f"Saved loss plot to: {loss_plot_path}")
+        logger.info(f"Saved loss plot to: {loss_plot_path}")
     except Exception as e:
-        print(f"Warning: Could not generate loss plot: {e}")
+        logger.warning(f"Could not generate loss plot: {e}")
     
     try:
         # Plot acceptance rates
@@ -435,9 +444,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         acc_plot_path = os.path.join(output_dir, "acceptance.jpg")
         plt.savefig(acc_plot_path)
         plt.close()
-        print(f"Saved acceptance plot to: {acc_plot_path}")
+        logger.info(f"Saved acceptance plot to: {acc_plot_path}")
     except Exception as e:
-        print(f"Warning: Could not generate plots: {e}")
+        logger.warning(f"Could not generate plots: {e}")
     
     try:
         # Plot acceptance rates for training phase
@@ -542,9 +551,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         acc_plot_path = os.path.join(output_dir, "acceptance_training.jpg")
         plt.savefig(acc_plot_path)
         plt.close()
-        print(f"Saved training acceptance plot to: {acc_plot_path}")
+        logger.info(f"Saved training acceptance plot to: {acc_plot_path}")
     except Exception as e:
-        print(f"Warning: Could not generate training acceptance plots: {e}")
+        logger.warning(f"Could not generate training acceptance plots: {e}")
 
     try:
         # Plot chain samples vs NF model samples in sampling space
@@ -607,8 +616,8 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         nf_comparison_path = os.path.join(output_dir, "nf_comparison.jpg")
         fig.savefig(nf_comparison_path, dpi=150)
         plt.close(fig)
-        print(f"Saved NF comparison plot to: {nf_comparison_path}")
+        logger.info(f"Saved NF comparison plot to: {nf_comparison_path}")
     except Exception as e:
-        print(f"Warning: Could not generate NF comparison plot: {e}")
+        logger.warning(f"Could not generate NF comparison plot: {e}")
 
     return

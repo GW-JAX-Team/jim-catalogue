@@ -2,6 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Important Developer Guidelines
+
+- **Use logger**: do not use `print`, but instead call to a logger
+
 ## Project Overview
 
 This is the **jim-catalogue** project, a gravitational wave parameter estimation pipeline for analyzing 150 BBH events from GWTC-2.1, GWTC-3, and GWTC-4.0 catalogs. The project uses JAX-based samplers (FlowMC, BlackJAX) via the `jimgw` library and compares results against LVK analyses and bilby.

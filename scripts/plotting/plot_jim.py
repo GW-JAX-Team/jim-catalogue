@@ -16,6 +16,15 @@ from seaborn import color_palette
 from bilby.gw.result import CBCResult
 from multiprocessing import Pool
 from scipy.spatial.distance import jensenshannon
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 # Fixed settings
 MAX_SAMPLES = 5000
@@ -277,7 +286,7 @@ def plot(args_tuple):
     # Load Jim
     jim_file = base / "outdir" / waveform / sampler / run_id / event / "samples.csv"
     if not jim_file.exists():
-        print(f"✗ {event}: No Jim result")
+        logger.info(f"✗ {event}: No Jim result")
         return (False, None, None)
     
     jim_samples = load_jim(jim_file)
@@ -286,7 +295,7 @@ def plot(args_tuple):
     bilby_dir = base / "outdir" / waveform / "bilby" / event
     result_file = list(bilby_dir.glob("result/*_result.hdf5"))
     if not result_file:
-        print(f"✗ {event}: No Bilby result")
+        logger.info(f"✗ {event}: No Bilby result")
         return (False, None, None)
     
     bilby_df, time_reference, reference_frame = load_bilby(result_file[0])
@@ -298,7 +307,7 @@ def plot(args_tuple):
     # Get common parameters
     common = get_common_params(jim_samples, bilby_samples, jim_to_bilby)
     if not common:
-        print(f"✗ {event}: No common parameters")
+        logger.info(f"✗ {event}: No common parameters")
         return (False, None, None)
     
     # Calculate JS divergences
@@ -348,9 +357,9 @@ def plot(args_tuple):
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=DPI, bbox_inches='tight')
     plt.close(fig)
-    
-    print(f"✓ {output}")
-    
+
+    logger.info(f"✓ {output}")
+
     # Return success status and JS divergences
     return (True, event, js_divergences)
 
@@ -379,12 +388,12 @@ def main():
     else:
         runs = [d for d in (base / "outdir" / waveform / args.sampler).iterdir() if d.is_dir()]
         if not runs:
-            print(f"No runs found for {args.sampler}")
+            logger.info(f"No runs found for {args.sampler}")
             return
         run_id = sorted(runs, key=lambda x: x.stat().st_mtime)[-1].name
-    
-    print(f"Using run: {run_id}")
-    print(f"Using waveform directory: {waveform}")
+
+    logger.info(f"Using run: {run_id}")
+    logger.info(f"Using waveform directory: {waveform}")
     
     # Get events
     if args.event:
@@ -398,17 +407,17 @@ def main():
     
     # Determine number of processes
     n_processes = min(MAX_PROCESSES, len(events))
-    
-    print(f"Processing {len(events)} events with {n_processes} parallel processes...")
-    
+
+    logger.info(f"Processing {len(events)} events with {n_processes} parallel processes...")
+
     # Process with multiprocessing
     success = 0
     failed = 0
     all_js_divergences = []
-    
+
     with Pool(processes=n_processes) as pool:
         results = pool.map(plot, plot_args)
-    
+
     for result in results:
         status, event_name, js_divs = result
         if status:
@@ -422,8 +431,8 @@ def main():
                 all_js_divergences.append(row)
         else:
             failed += 1
-    
-    print(f"\nSummary: {success} success, {failed} failed")
+
+    logger.info(f"\nSummary: {success} success, {failed} failed")
     
     # Save all JS divergences to CSV with flagging column
     if all_js_divergences:
@@ -436,15 +445,15 @@ def main():
         js_df = js_df[['flagged', 'event'] + param_cols]
         
         js_df.to_csv(js_csv, index=False)
-        
+
         n_flagged = js_df['flagged'].sum()
-        print(f"\nSaved JS divergences for {len(all_js_divergences)} events to: {js_csv}")
+        logger.info(f"\nSaved JS divergences for {len(all_js_divergences)} events to: {js_csv}")
         if n_flagged > 0:
-            print(f"Flagged {n_flagged} events with at least one parameter JSD > {JSD_THRESHOLD}")
+            logger.info(f"Flagged {n_flagged} events with at least one parameter JSD > {JSD_THRESHOLD}")
         else:
-            print(f"No events flagged (all JS divergences < {JSD_THRESHOLD})")
+            logger.info(f"No events flagged (all JS divergences < {JSD_THRESHOLD})")
     else:
-        print(f"\nNo JS divergences to save.")
+        logger.info(f"\nNo JS divergences to save.")
 
 
 if __name__ == "__main__":

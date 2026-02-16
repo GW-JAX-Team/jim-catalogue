@@ -11,6 +11,15 @@ import jax.numpy as jnp
 import tqdm
 from blackjax.ns.utils import finalise, ess as ns_ess
 from anesthetic.samples import NestedSamples
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -28,22 +37,22 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     max_proposals = 1000  # Max attempts to generate valid unit cube sample
     termination_dlogz = 0.1  # Termination condition
     
-    print("=" * 70)
-    print(f"RUNNING: BlackJAX Nested Sampling (Acceptance Walk) - {event_name}")
-    print("=" * 70)
-    
+    logger.info("=" * 70)
+    logger.info(f"RUNNING: BlackJAX Nested Sampling (Acceptance Walk) - {event_name}")
+    logger.info("=" * 70)
+
     # Extract configuration
     prior = config['prior']
     sample_transforms = config['sample_transforms']
     logprior_fn = config['logprior_fn']
     loglikelihood_fn = config['loglikelihood_fn']
     periodic_handler = config['periodic_handler']
-    
+
     # Configure nested sampler
     n_delete = int(n_live * n_delete_frac)
-    
-    print(f"Configuration: {n_live} live points, batch size {n_delete}")
-    print(f"Termination condition: dlogZ < {termination_dlogz}")
+
+    logger.info(f"Configuration: {n_live} live points, batch size {n_delete}")
+    logger.info(f"Termination condition: dlogZ < {termination_dlogz}")
     
     rng_key = jax.random.PRNGKey(seed)
     rng_key, subkey = jax.random.split(rng_key)
@@ -72,9 +81,9 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         return jnp.isfinite(dlogz) and dlogz < termination_dlogz
     
     step_fn = jax.jit(nested_sampler.step)
-    
+
     # Run nested sampling
-    print("Starting nested sampling...")
+    logger.info("Starting nested sampling...")
     sampling_start_time = time.time()
     dead = []
     with tqdm.tqdm(desc="Dead points", unit=" dead points") as pbar:
@@ -86,20 +95,20 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
-    print(f"Nested sampling completed! Generated {len(dead) * n_delete} dead points.")
-    print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
-    
+    logger.info(f"Nested sampling completed! Generated {len(dead) * n_delete} dead points.")
+    logger.info(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
+
     # Finalize results
-    print("\nFinalizing nested sampling results...")
+    logger.info("\nFinalizing nested sampling results...")
     final_state = finalise(state, dead)
-    
+
     # Compute ESS using BlackJAX (Kish ESS, beta=2)
     rng_key, ess_key = jax.random.split(rng_key)
     kish_ess = float(ns_ess(ess_key, final_state))
-    print(f"Kish ESS = {kish_ess:.1f}")
+    logger.info(f"Kish ESS = {kish_ess:.1f}")
 
     # Transform all particles back to prior space
-    print("\nTransforming samples back to prior space...")
+    logger.info("\nTransforming samples back to prior space...")
     physical_particles = final_state.particles
     for transform in reversed(sample_transforms):
         physical_particles = jax.vmap(transform.backward)(physical_particles)
@@ -119,7 +128,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     logZ_samples = df.logZ(nsamples=1000)
     logZ = float(logZ_samples.mean())
     logZ_err = float(logZ_samples.std())
-    print(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
+    logger.info(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
     
     # Save samples to CSV file
     samples = df.posterior_points()
@@ -163,6 +172,6 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     with open(metadata_file, 'w') as f:
         json.dump(metadata, f, indent=4)
 
-    print(f"Saved results to: {output_file}")
+    logger.info(f"Saved results to: {output_file}")
 
     return

@@ -6,8 +6,17 @@ import os
 import pickle
 import jax
 import jax.numpy as jnp
+import logging
 
 jax.config.update("jax_enable_x64", True)
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 from jimgw.core.single_event.detector import get_detector_preset
 from jimgw.core.single_event.likelihood import BaseTransientLikelihoodFD, PhaseMarginalizedLikelihoodFD
@@ -64,9 +73,9 @@ def setup_waveform(waveform_name, f_ref):
 def setup_detectors(data_dump):
     """Setup detector objects with strain and PSD data from bilby dump."""
     jim_ifos = [get_detector_preset()[ifo.name] for ifo in data_dump.interferometers]
-    
-    print(f"Setting up detectors: {[ifo.name for ifo in jim_ifos]}")
-    
+
+    logger.info(f"Setting up detectors: {[ifo.name for ifo in jim_ifos]}")
+
     for ifo_jim, ifo_bilby in zip(jim_ifos, data_dump.interferometers):
         # Setup PSD from bilby data
         ifo_name = ifo_jim.name
@@ -74,7 +83,7 @@ def setup_detectors(data_dump):
         # Trigger the freq_domain_strain calculation which computes window factors
         _ = ifo_bilby.frequency_domain_strain
 
-        print(f"Using PSD from bilby data dump for {ifo_name}")
+        logger.info(f"Using PSD from bilby data dump for {ifo_name}")
 
         jim_psd = PowerSpectrum(
             values=ifo_bilby.power_spectral_density_array,
@@ -82,9 +91,9 @@ def setup_detectors(data_dump):
             name=ifo_name + "_psd",
         )
         ifo_jim.set_psd(jim_psd)
-        
+
         # Setup strain data from bilby data
-        print(f"Using strain data from bilby data dump for {ifo_name}")
+        logger.info(f"Using strain data from bilby data dump for {ifo_name}")
         
         jim_data = Data.from_fd(
             fd_strain=ifo_bilby.frequency_domain_strain,
@@ -611,7 +620,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     dict
         Configuration dictionary with waveform, ifos, prior, likelihood, transforms, and functions
     """
-    print(f"Loading event configuration for {event_name}...")
+    logger.info(f"Loading event configuration for {event_name}...")
     
     # Load bilby data dump
     if outdir is None:
@@ -636,14 +645,14 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     if not matches:
         raise FileNotFoundError(f"Data dump file not found in {event_dir}")
     if len(matches) > 1:
-        print(f"Warning: Found multiple data dumps for {event_name}, using first: {matches[0]}")
-    
+        logger.warning(f"Found multiple data dumps for {event_name}, using first: {matches[0]}")
+
     filepath = matches[0]
-    print(f"Loading data dump from: {filepath}")
+    logger.info(f"Loading data dump from: {filepath}")
     with open(filepath, 'rb') as f:
         data_dump = pickle.load(f)
-    
-    print(f"Event: {event_name}")
+
+    logger.info(f"Event: {event_name}")
     
     # Setup basic components
     f_ref = float(data_dump.meta_data['command_line_args']['reference_frequency'])

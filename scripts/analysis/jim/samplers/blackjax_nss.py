@@ -12,6 +12,15 @@ import tqdm
 import blackjax
 from blackjax.ns.utils import finalise, ess as ns_ess
 from anesthetic.samples import NestedSamples
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -30,10 +39,10 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     num_inner_steps = 10  # Number of inner MCMC steps (multiplied by n_dims)
     termination_dlogz = 0.1  # Termination condition (same as NS-AW)
     
-    print("=" * 70)
-    print(f"RUNNING: BlackJAX Nested Slice Sampling (NSS) - {event_name}")
-    print("=" * 70)
-    
+    logger.info("=" * 70)
+    logger.info(f"RUNNING: BlackJAX Nested Slice Sampling (NSS) - {event_name}")
+    logger.info("=" * 70)
+
     # Extract configuration
     prior = config['prior']
     sample_transforms = config['sample_transforms']
@@ -41,14 +50,14 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     logprior_fn = config['logprior_fn']
     loglikelihood_fn = config['loglikelihood_fn']
     periodic_handler = config['periodic_handler']
-    
+
     n_delete = int(n_live * n_delete_frac)
     n_dims = len(prior.parameter_names)
     num_mcmc_steps = num_inner_steps * n_dims
-    
-    print(f"Configuration: {n_live} live points, batch size {n_delete}")
-    print(f"Inner MCMC steps: {num_mcmc_steps} ({num_inner_steps} × {n_dims} dimensions)")
-    print(f"Termination condition: dlogZ < {termination_dlogz}")
+
+    logger.info(f"Configuration: {n_live} live points, batch size {n_delete}")
+    logger.info(f"Inner MCMC steps: {num_mcmc_steps} ({num_inner_steps} × {n_dims} dimensions)")
+    logger.info(f"Termination condition: dlogZ < {termination_dlogz}")
     
     rng_key = jax.random.PRNGKey(seed)
     rng_key, subkey = jax.random.split(rng_key)
@@ -77,7 +86,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
         return (state, k), dead_point
     
     # Run nested sampling
-    print("Starting nested sampling with slice sampling kernel...")
+    logger.info("Starting nested sampling with slice sampling kernel...")
     sampling_start_time = time.time()
     dead = []
     
@@ -98,18 +107,18 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
-    print(f"Nested sampling completed! Generated {len(dead) * n_delete} dead points.")
-    print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
-    
+    logger.info(f"Nested sampling completed! Generated {len(dead) * n_delete} dead points.")
+    logger.info(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
+
     # Finalize results - combines dead points with final live points
-    print("\nFinalizing nested sampling results...")
+    logger.info("\nFinalizing nested sampling results...")
     final_info = finalise(state, dead)
-    
+
     # Compute ESS using BlackJAX (Kish ESS, beta=2)
     rng_key, ess_key = jax.random.split(rng_key)
     kish_ess = float(ns_ess(ess_key, final_info))
-    print(f"Kish ESS = {kish_ess:.1f}")
-    
+    logger.info(f"Kish ESS = {kish_ess:.1f}")
+
     # Extract slice sampling statistics and compute likelihood evaluations
     # Each slice step calls the constraint function (likelihood) during:
     # - Stepping-out phase: num_steps evaluations to expand the interval
@@ -117,10 +126,10 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     total_num_steps = int(jnp.sum(final_info.update_info.num_steps))  # type: ignore
     total_num_shrink = int(jnp.sum(final_info.update_info.num_shrink))  # type: ignore
     n_likelihood_evaluations = total_num_steps + total_num_shrink
-    print(f"Likelihood evaluations: {n_likelihood_evaluations:,} (stepping-out: {total_num_steps:,}, shrinking: {total_num_shrink:,})")
-    
+    logger.info(f"Likelihood evaluations: {n_likelihood_evaluations:,} (stepping-out: {total_num_steps:,}, shrinking: {total_num_shrink:,})")
+
     # Transform all particles back to prior space
-    print("\nTransforming samples back to prior space...")
+    logger.info("\nTransforming samples back to prior space...")
     physical_particles = final_info.particles.position
     for transform in reversed(sample_transforms):
         physical_particles = jax.vmap(transform.backward)(physical_particles)
@@ -142,7 +151,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     logZ_samples = df.logZ(nsamples=1000)
     logZ = float(logZ_samples.mean())
     logZ_err = float(logZ_samples.std())
-    print(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
+    logger.info(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
     
     # Save samples to CSV file
     samples = df.posterior_points()
@@ -188,8 +197,8 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     metadata_file = os.path.join(output_dir, "metadata.json")
     with open(metadata_file, 'w') as f:
         json.dump(metadata, f, indent=4)
-    
-    print(f"\nSaved results to: {output_file}")
-    print(f"Saved metadata to: {metadata_file}")
-    
+
+    logger.info(f"\nSaved results to: {output_file}")
+    logger.info(f"Saved metadata to: {metadata_file}")
+
     return

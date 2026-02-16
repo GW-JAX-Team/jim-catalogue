@@ -16,6 +16,15 @@ from blackjax.smc.resampling import systematic
 from blackjax.smc.tuning.from_particles import particles_covariance_matrix
 from blackjax.mcmc import random_walk
 import pandas as pd
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -29,10 +38,10 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_temps = 30  # Number of temperature steps (fixed ladder)
     cov_scale = 1  # Covariance scaling for RW proposals
 
-    print("=" * 70)
-    print(f"RUNNING: BlackJAX Persistent Sampling SMC (Fixed Temperature Ladder) - {event_name}")
-    print("=" * 70)
-    
+    logger.info("=" * 70)
+    logger.info(f"RUNNING: BlackJAX Persistent Sampling SMC (Fixed Temperature Ladder) - {event_name}")
+    logger.info("=" * 70)
+
     # Extract configuration
     prior = config['prior']
     sample_transforms = config['sample_transforms']
@@ -44,9 +53,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_dims = len(prior.parameter_names)
     n_mcmc_steps = n_mcmc_steps_per_dim * n_dims
 
-    print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
-    print(f"Fixed temperature ladder with {n_temps} steps")
-    print("MCMC Kernel: Gaussian Random Walk with adaptive covariance")
+    logger.info(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
+    logger.info(f"Fixed temperature ladder with {n_temps} steps")
+    logger.info("MCMC Kernel: Gaussian Random Walk with adaptive covariance")
     
     rng_key = jax.random.PRNGKey(seed)
     rng_key, subkey = jax.random.split(rng_key)
@@ -107,7 +116,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     temperature_ladder = (jnp.exp(jnp.linspace(0, jnp.log(n_temps+1), n_temps)) - 1) / n_temps
 
     # Run SMC with JAX scan
-    print("Starting SMC sampling with fixed temperature ladder...")
+    logger.info("Starting SMC sampling with fixed temperature ladder...")
     sampling_start_time = time.time()
 
     def scan_body(carry, lam):
@@ -159,8 +168,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
-    print(f"SMC sampling completed! Performed {steps} annealing steps.")
-    print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
+    logger.info(f"SMC sampling completed! Performed {steps} annealing steps.")
+    logger.info(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
     
     # Extract final particles and weights from persistent ensemble
     final_particles = persistent_state.particles
@@ -178,18 +187,18 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # For output: use the final iteration's particle weights, normalized to sum to 1
     final_log_w = log_weights[persistent_state.iteration]
     final_weights = jnp.exp(final_log_w - jax.scipy.special.logsumexp(final_log_w))
-    
-    print(f"\nEvidence: log(Z) = {logZ:.2f}")
-    print(f"Effective sample size: {ess:.1f} ({ess/n_particles*100:.1f}%)")
-    
+
+    logger.info(f"\nEvidence: log(Z) = {logZ:.2f}")
+    logger.info(f"Effective sample size: {ess:.1f} ({ess/n_particles*100:.1f}%)")
+
     # Transform particles back to prior space
-    print("\nTransforming samples back to prior space...")
+    logger.info("\nTransforming samples back to prior space...")
     physical_particles = final_particles
     for transform in reversed(sample_transforms):
         physical_particles = jax.vmap(transform.backward)(physical_particles)
-    
+
     # Compute log-likelihoods for final particles
-    print("Computing log-likelihoods for final particles...")
+    logger.info("Computing log-likelihoods for final particles...")
     
     samples_logL = physical_particles.copy()
     for likelihood_transform in likelihood_transforms:
@@ -240,11 +249,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     metadata_file = os.path.join(output_dir, "metadata.json")
     with open(metadata_file, 'w') as f:
         json.dump(metadata, f, indent=4)
-    
-    print(f"Saved results to: {output_file}")
-    
+
+    logger.info(f"Saved results to: {output_file}")
+
     # Generate diagnostic plots
-    print("\nGenerating diagnostic plots...")
+    logger.info("\nGenerating diagnostic plots...")
     try:
         import matplotlib.pyplot as plt
         from seaborn import color_palette
@@ -289,8 +298,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         plot_file = os.path.join(output_dir, "smc_diagnostics.jpg")
         plt.savefig(plot_file, dpi=150)
         plt.close()
-        print(f"Saved diagnostic plot to: {plot_file}")
-        
+        logger.info(f"Saved diagnostic plot to: {plot_file}")
+
         # Save diagnostic data to CSV for later analysis
         diagnostics_df = pd.DataFrame({
             'step': steps_arr.flatten(),
@@ -300,9 +309,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         })
         diagnostics_file = os.path.join(output_dir, "smc_diagnostics.csv")
         diagnostics_df.to_csv(diagnostics_file, index=False)
-        print(f"Saved diagnostic data to: {diagnostics_file}")
-        
+        logger.info(f"Saved diagnostic data to: {diagnostics_file}")
+
     except Exception as e:
-        print(f"Warning: Could not generate diagnostic plots: {e}")
+        logger.warning(f"Could not generate diagnostic plots: {e}")
     
     return

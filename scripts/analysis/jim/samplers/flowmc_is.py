@@ -15,6 +15,15 @@ import arviz as az
 import corner
 from seaborn import color_palette
 from matplotlib.patches import Patch
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -96,9 +105,9 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     is_max_samples = 10_000_000  # Maximum total samples to prevent infinite loops
     is_seed = 456
     
-    print("=" * 70)
-    print(f"RUNNING: FlowMC Sampling - {event_name}")
-    print("=" * 70)
+    logger.info("=" * 70)
+    logger.info(f"RUNNING: FlowMC Sampling - {event_name}")
+    logger.info("=" * 70)
     
     # Extract configuration
     likelihood = config['likelihood']
@@ -118,7 +127,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
             index = parameter_names.index(k)
             step_size_scale_array = step_size_scale_array.at[index].set(v)
         except ValueError:
-            print(f"Skipping step size scaling for parameter '{k}': not found in parameter names.")
+            logger.info(f"Skipping step size scaling for parameter '{k}': not found in parameter names.")
             pass  # Parameter not in the list
 
     # Apply scaling to all local sampler step sizes
@@ -126,10 +135,10 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     hmc_condition_matrix *= step_size_scale_array
     grw_step_size *= step_size_scale_array
     
-    print(f"Chains: {n_chains}, Local steps: {n_local_steps}")
-    print(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
-    print(f"Production loops: {n_production_loops}")
-    print(f"Local sampler: {local_sampler_type}")
+    logger.info(f"Chains: {n_chains}, Local steps: {n_local_steps}")
+    logger.info(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
+    logger.info(f"Production loops: {n_production_loops}")
+    logger.info(f"Local sampler: {local_sampler_type}")
     
     max_retries = 5
     
@@ -175,13 +184,13 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         try:
             # Run sampling
             total_time_start = time.time()
-            print("Starting FlowMC sampling...")
-            
+            logger.info("Starting FlowMC sampling...")
+
             jim.sample()
-            
+
             total_time_end = time.time()
             total_time = total_time_end - total_time_start
-            print(f"Total time: {(total_time)//60:.1f} minutes {(total_time)%60:.1f} seconds")
+            logger.info(f"Total time: {(total_time)//60:.1f} minutes {(total_time)%60:.1f} seconds")
             break  # Success, exit retry loop
             
         except (jax.errors.JaxRuntimeError, ValueError) as e:
@@ -239,7 +248,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         production_samples_logL = jax.vmap(likelihood_transform.forward)(production_samples_logL)
     
     # Compute log-likelihoods for production samples with OOM protection
-    print("Computing log-likelihoods for production samples...")
+    logger.info("Computing log-likelihoods for production samples...")
     production_samples['logL'] = evaluate_likelihood_batched(
         samples=production_samples_logL,
         likelihood=likelihood,
@@ -255,16 +264,16 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     df_production = pd.DataFrame(production_samples)
     csv_production_file = os.path.join(output_dir, "samples_production.csv")
     df_production.to_csv(csv_production_file, index=False)
-    print(f"Saved production samples to: {csv_production_file}")
-    print(f"Generated {n_production_samples} production samples (downsampled to {downsample_size})")
-    
+    logger.info(f"Saved production samples to: {csv_production_file}")
+    logger.info(f"Generated {n_production_samples} production samples (downsampled to {downsample_size})")
+
     # =========================================================================
     # IMPORTANCE SAMPLING using trained normalizing flow
     # =========================================================================
-    print("\n" + "=" * 70)
-    print("IMPORTANCE SAMPLING from trained Normalizing Flow")
-    print(f"Target ESS: {is_target_ess}, Batch size: {is_batch_size}, Max samples: {is_max_samples}")
-    print("=" * 70)
+    logger.info("\n" + "=" * 70)
+    logger.info("IMPORTANCE SAMPLING from trained Normalizing Flow")
+    logger.info(f"Target ESS: {is_target_ess}, Batch size: {is_batch_size}, Max samples: {is_max_samples}")
+    logger.info("=" * 70)
     
     is_time_start = time.time()
     
@@ -287,8 +296,8 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     while is_ess < is_target_ess and n_importance_samples < is_max_samples:
         batch_num += 1
         current_batch_size = min(is_batch_size, is_max_samples - n_importance_samples)
-        
-        print(f"\n--- IS Batch {batch_num}: Drawing {current_batch_size} samples (total so far: {n_importance_samples}) ---")
+
+        logger.info(f"\n--- IS Batch {batch_num}: Drawing {current_batch_size} samples (total so far: {n_importance_samples}) ---")
         
         # Sample from the trained NF
         is_rng_key, sample_key = jax.random.split(is_rng_key)
@@ -346,24 +355,24 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         log_sum_weights = jax.scipy.special.logsumexp(is_log_weights)
         log_sum_weights_sq = jax.scipy.special.logsumexp(2.0 * is_log_weights)
         is_ess = jnp.exp(2.0 * log_sum_weights - log_sum_weights_sq)
-        
-        print(f"Current ESS: {is_ess:.1f} / {n_importance_samples} ({100*is_ess/n_importance_samples:.1f}%)")
-        
+
+        logger.info(f"Current ESS: {is_ess:.1f} / {n_importance_samples} ({100*is_ess/n_importance_samples:.1f}%)")
+
         if is_ess >= is_target_ess:
-            print(f"Target ESS {is_target_ess} reached!")
+            logger.info(f"Target ESS {is_target_ess} reached!")
             break
-    
+
     if is_ess < is_target_ess:
-        print(f"Warning: Max samples ({is_max_samples}) reached before target ESS ({is_target_ess}). Final ESS: {is_ess:.1f}")
-    
-    print(f"\nFinal: {n_importance_samples} NF samples -> ESS {is_ess:.1f} ({100*is_ess/n_importance_samples:.1f}%)")
+        logger.warning(f"Max samples ({is_max_samples}) reached before target ESS ({is_target_ess}). Final ESS: {is_ess:.1f}")
+
+    logger.info(f"\nFinal: {n_importance_samples} NF samples -> ESS {is_ess:.1f} ({100*is_ess/n_importance_samples:.1f}%)")
     
     # Normalize log weights for resampling
     is_log_weights_normalized = is_log_weights - log_sum_weights
     
     # Resample using importance weights
     # Use numpy on CPU to avoid GPU memory issues with large sample arrays
-    print(f"Resampling {downsample_size} samples using importance weights...")
+    logger.info(f"Resampling {downsample_size} samples using importance weights...")
     
     # Convert log weights to probabilities on CPU
     is_log_weights_cpu = np.array(is_log_weights_normalized)
@@ -382,7 +391,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     
     is_time_end = time.time()
     is_time = is_time_end - is_time_start
-    print(f"Importance sampling time: {is_time//60:.0f} minutes {is_time%60:.1f} seconds")
+    logger.info(f"Importance sampling time: {is_time//60:.0f} minutes {is_time%60:.1f} seconds")
     
     # Save IS samples as main output
     df = pd.DataFrame(samples)
@@ -450,12 +459,12 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     metadata_file = os.path.join(output_dir, "metadata.json")
     with open(metadata_file, 'w') as f:
         json.dump(metadata, f, indent=4)
-    
-    print(f"Saved IS samples to: {csv_output_file}")
-    print(f"IS: {n_importance_samples} NF samples -> ESS {is_ess:.1f} -> {downsample_size} resampled")
-    
+
+    logger.info(f"Saved IS samples to: {csv_output_file}")
+    logger.info(f"IS: {n_importance_samples} NF samples -> ESS {is_ess:.1f} -> {downsample_size} resampled")
+
     # Generate diagnostic plots (plotting time not counted in sample time)
-    print("Generating diagnostic plots...")
+    logger.info("Generating diagnostic plots...")
 
     # Setup colorblind-friendly colors for all plots
     palette = color_palette("colorblind", n_colors=7)
@@ -487,9 +496,9 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         rhat_plot_path = os.path.join(output_dir, "convergence.jpg")
         plt.savefig(rhat_plot_path)
         plt.close()
-        print(f"Saved convergence plot to: {rhat_plot_path}")
+        logger.info(f"Saved convergence plot to: {rhat_plot_path}")
     except Exception as e:
-        print(f"Warning: Could not generate R-hat plot: {e}")
+        logger.warning(f"Could not generate R-hat plot: {e}")
     
     try:
         # Plot loss history
@@ -504,9 +513,9 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         loss_plot_path = os.path.join(output_dir, "loss.jpg")
         plt.savefig(loss_plot_path)
         plt.close()
-        print(f"Saved loss plot to: {loss_plot_path}")
+        logger.info(f"Saved loss plot to: {loss_plot_path}")
     except Exception as e:
-        print(f"Warning: Could not generate loss plot: {e}")
+        logger.warning(f"Could not generate loss plot: {e}")
     
     try:
         # Plot acceptance rates
@@ -611,9 +620,9 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         acc_plot_path = os.path.join(output_dir, "acceptance.jpg")
         plt.savefig(acc_plot_path)
         plt.close()
-        print(f"Saved acceptance plot to: {acc_plot_path}")
+        logger.info(f"Saved acceptance plot to: {acc_plot_path}")
     except Exception as e:
-        print(f"Warning: Could not generate plots: {e}")
+        logger.warning(f"Could not generate plots: {e}")
     
     try:
         # Plot acceptance rates for training phase
@@ -718,9 +727,9 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         acc_plot_path = os.path.join(output_dir, "acceptance_training.jpg")
         plt.savefig(acc_plot_path)
         plt.close()
-        print(f"Saved training acceptance plot to: {acc_plot_path}")
+        logger.info(f"Saved training acceptance plot to: {acc_plot_path}")
     except Exception as e:
-        print(f"Warning: Could not generate training acceptance plots: {e}")
+        logger.warning(f"Could not generate training acceptance plots: {e}")
 
     try:
         # Plot chain samples vs NF model samples in sampling space
@@ -783,8 +792,8 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         nf_comparison_path = os.path.join(output_dir, "nf_comparison.jpg")
         fig.savefig(nf_comparison_path, dpi=150)
         plt.close(fig)
-        print(f"Saved NF comparison plot to: {nf_comparison_path}")
+        logger.info(f"Saved NF comparison plot to: {nf_comparison_path}")
     except Exception as e:
-        print(f"Warning: Could not generate NF comparison plot: {e}")
+        logger.warning(f"Could not generate NF comparison plot: {e}")
 
     return

@@ -12,6 +12,7 @@ Output: plots/{waveform}/summary/{plot_name}.pdf
 """
 
 import json
+import logging
 from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Optional
@@ -22,6 +23,14 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from seaborn import color_palette
 from bilby.gw.result import CBCResult
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 # =============================================================================
 # Configuration - Modify these variables to select runs for summary plots
@@ -141,7 +150,7 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
     """Load all available data for a sampler run."""
     run_dir = base_dir / "outdir" / waveform / sampler / run_id
     if not run_dir.exists():
-        print(f"  Warning: Run directory not found: {run_dir}")
+        logger.warning(f"Run directory not found: {run_dir}")
         return None
     
     data = SamplerData(sampler=sampler, run_id=run_id)
@@ -154,7 +163,7 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
         metadata_file = event_dir / "metadata.json"
         
         if not metadata_file.exists():
-            print(f"  Warning: No metadata for {sampler}/{run_id}/{event}")
+            logger.warning(f"No metadata for {sampler}/{run_id}/{event}")
             continue
         
         data.events.append(event)
@@ -167,13 +176,13 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
         if 'sampling_time_minutes' in meta:
             data.runtime_minutes[event] = meta['sampling_time_minutes']
         else:
-            print(f"  Warning: Missing 'sampling_time_minutes' for {sampler}/{run_id}/{event}")
+            logger.warning(f"Missing 'sampling_time_minutes' for {sampler}/{run_id}/{event}")
         
         # Number of likelihood evaluations
         if 'n_likelihood_evaluations' in meta:
             data.n_likelihood_evals[event] = meta['n_likelihood_evaluations']
         else:
-            print(f"  Warning: Missing 'n_likelihood_evaluations' for {sampler}/{run_id}/{event}")
+            logger.warning(f"Missing 'n_likelihood_evaluations' for {sampler}/{run_id}/{event}")
         
         # Effective sample size
         if 'effective_sample_size' in meta:
@@ -188,7 +197,7 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
         elif 'kish_ess' in meta:
             data.ess[event] = meta['kish_ess']
         else:
-            print(f"  Warning: Missing ESS for {sampler}/{run_id}/{event}")
+            logger.warning(f"Missing ESS for {sampler}/{run_id}/{event}")
         
         # Evidence (for NS/SMC)
         if 'logZ' in meta:
@@ -237,7 +246,7 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
             cache_valid = all(f.stat().st_mtime < cache_mtime for f in result_files)
             
             if cache_valid:
-                print("  Loading from cache...")
+                logger.info("Loading from cache...")
                 with open(cache_file, 'r') as f:
                     cache = json.load(f)
                 
@@ -252,8 +261,8 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
                 
                 return data
         except Exception as e:
-            print(f"  Warning: Failed to load cache: {e}")
-            print("  Reloading from HDF5 files...")
+            logger.warning(f"Failed to load cache: {e}")
+            logger.info("Reloading from HDF5 files...")
     
     # Load from HDF5 files
     event_dirs = [d for d in bilby_dir.iterdir() if d.is_dir()]
@@ -300,7 +309,7 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
                 data.ess[event] = n_samples
                 
         except Exception as e:
-            print(f"  Warning: Failed to load Bilby result for {event}: {e}")
+            logger.warning(f"Failed to load Bilby result for {event}: {e}")
             continue
     
     # Save to cache
@@ -318,9 +327,9 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
         }
         with open(cache_file, 'w') as f:
             json.dump(cache, f, indent=2)
-        print(f"  Saved cache to: {cache_file}")
+        logger.info(f"Saved cache to: {cache_file}")
     except Exception as e:
-        print(f"  Warning: Failed to save cache: {e}")
+        logger.warning(f"Failed to save cache: {e}")
     
     return data
 
@@ -363,7 +372,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     - Colors: different samplers
     - Shapes: number of detectors
     """
-    print("\nPlotting sampling time vs likelihood evaluations...")
+    logger.info("Plotting sampling time vs likelihood evaluations...")
     
     fig, ax = plt.subplots(figsize=(10, 8))
     
@@ -373,17 +382,17 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     # Track which samplers and detector counts we actually have
     samplers_plotted = set()
     n_dets_plotted = set()
-    
+
     for sampler, data in all_data.items():
         if data is None:
-            print(f"  Warning: No data for {sampler}")
+            logger.warning(f"No data for {sampler}")
             continue
-        
+
         # Collect data for events
         n_evals_list = []
         time_list = []
         n_det_list = []
-        
+
         for event in common_events:
             # Check if all required data is present
             missing = []
@@ -393,20 +402,20 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
                 missing.append('runtime_minutes')
             if event not in data.n_detectors:
                 missing.append('n_detectors')
-            
+
             if missing:
-                print(f"  Warning: {sampler} missing {missing} for {event}")
+                logger.warning(f"{sampler} missing {missing} for {event}")
                 continue
-            
+
             n_evals_list.append(data.n_likelihood_evals[event])
             time_list.append(data.runtime_minutes[event])
             n_det_list.append(data.n_detectors[event])
-        
+
         if not n_evals_list:
-            print(f"  Warning: No valid data points for {sampler}")
+            logger.warning(f"No valid data points for {sampler}")
             continue
-        
-        print(f"  {sampler}: {len(n_evals_list)} events")
+
+        logger.info(f"{sampler}: {len(n_evals_list)} events")
         samplers_plotted.add(sampler)
         
         for n_det in sorted(set(n_det_list)):
@@ -449,12 +458,12 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     ax.set_ylabel('Sampling Time (minutes)', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
-    
+
     plt.tight_layout()
     output_file = output_dir / "time_vs_likelihood_evals.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
-    print(f"  Saved: {output_file.name}")
+    logger.info(f"Saved: {output_file.name}")
 
 
 def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: SamplerData,
@@ -467,8 +476,8 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
     - Colors: different samplers
     - Shapes: number of detectors
     """
-    print("Plotting time per ESS vs likelihood evals per ESS...")
-    
+    logger.info("Plotting time per ESS vs likelihood evals per ESS...")
+
     fig, ax = plt.subplots(figsize=(10, 8))
     
     # Combine all sampler data including Bilby
@@ -477,17 +486,17 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
     # Track which samplers and detector counts we actually have
     samplers_plotted = set()
     n_dets_plotted = set()
-    
+
     for sampler, data in all_data.items():
         if data is None:
-            print(f"  Warning: No data for {sampler}")
+            logger.warning(f"No data for {sampler}")
             continue
-        
+
         # Collect data for events
         n_evals_per_ess_list = []
         time_per_ess_list = []
         n_det_list = []
-        
+
         for event in common_events:
             # Check if all required data is present
             missing = []
@@ -499,25 +508,25 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
                 missing.append('n_detectors')
             if event not in data.ess:
                 missing.append('ess')
-            
+
             if missing:
-                print(f"  Warning: {sampler} missing {missing} for {event}")
+                logger.warning(f"{sampler} missing {missing} for {event}")
                 continue
-            
+
             ess = data.ess[event]
             if ess <= 0:
-                print(f"  Warning: {sampler} has invalid ESS ({ess}) for {event}")
+                logger.warning(f"{sampler} has invalid ESS ({ess}) for {event}")
                 continue
-            
+
             n_evals_per_ess_list.append(data.n_likelihood_evals[event] / ess)
             time_per_ess_list.append(data.runtime_minutes[event] / ess)
             n_det_list.append(data.n_detectors[event])
-        
+
         if not n_evals_per_ess_list:
-            print(f"  Warning: No valid data points for {sampler}")
+            logger.warning(f"No valid data points for {sampler}")
             continue
-        
-        print(f"  {sampler}: {len(n_evals_per_ess_list)} events")
+
+        logger.info(f"{sampler}: {len(n_evals_per_ess_list)} events")
         samplers_plotted.add(sampler)
         
         for n_det in sorted(set(n_det_list)):
@@ -560,18 +569,18 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
     ax.set_ylabel('Sampling Time per Effective Sample (minutes)', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
-    
+
     plt.tight_layout()
     output_file = output_dir / "time_per_ess_vs_likelihood_per_ess.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
-    print(f"  Saved: {output_file.name}")
+    logger.info(f"Saved: {output_file.name}")
 
 
 def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir):
     """Plot ESS vs sampling time."""
-    print("Plotting ESS vs sampling time...")
-    
+    logger.info("Plotting ESS vs sampling time...")
+
     fig, ax = plt.subplots(figsize=(10, 8))
     
     # Combine all sampler data including Bilby
@@ -594,8 +603,8 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir):
             ess_list.append(data.ess[event])
             time_list.append(data.runtime_minutes[event])
             n_det_list.append(data.n_detectors[event])
-        
-        print(f"  {sampler}: {len(ess_list)} events")
+
+        logger.info(f"{sampler}: {len(ess_list)} events")
         samplers_plotted.add(sampler)
         
         for n_det in sorted(set(n_det_list)):
@@ -640,18 +649,18 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir):
     ax.set_ylabel('Effective Sample Size', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
-    
+
     plt.tight_layout()
     output_file = output_dir / "ess_vs_time.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
-    print(f"  Saved: {output_file.name}")
+    logger.info(f"Saved: {output_file.name}")
 
 
 def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir):
     """Plot ESS vs likelihood evaluations."""
-    print("Plotting ESS vs likelihood evaluations...")
-    
+    logger.info("Plotting ESS vs likelihood evaluations...")
+
     fig, ax = plt.subplots(figsize=(10, 8))
     
     # Combine all sampler data including Bilby
@@ -674,8 +683,8 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
             ess_list.append(data.ess[event])
             n_evals_list.append(data.n_likelihood_evals[event])
             n_det_list.append(data.n_detectors[event])
-        
-        print(f"  {sampler}: {len(ess_list)} events")
+
+        logger.info(f"{sampler}: {len(ess_list)} events")
         samplers_plotted.add(sampler)
         
         for n_det in sorted(set(n_det_list)):
@@ -718,12 +727,12 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
     ax.set_ylabel('Effective Sample Size', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
-    
+
     plt.tight_layout()
     output_file = output_dir / "ess_vs_likelihood_evals.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
-    print(f"  Saved: {output_file.name}")
+    logger.info(f"Saved: {output_file.name}")
 
 
 def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_dir):
@@ -734,8 +743,8 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     - Y-axis: JS divergence
     - Each parameter column: violin plots for each sampler (5 violins in parallel)
     """
-    print("\nPlotting JS divergence violin plots...")
-    
+    logger.info("Plotting JS divergence violin plots...")
+
     # Combine all sampler data (exclude bilby since it's the reference)
     all_data = sampler_data
     
@@ -760,9 +769,9 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
                 param_js_data[param][sampler].append(js_value)
     
     if not param_js_data:
-        print("  No JS divergence data found")
+        logger.info("No JS divergence data found")
         return
-    
+
     # Order parameters as in PARAM_LABELS dict
     # Get params that are in both param_js_data and PARAM_LABELS, in PARAM_LABELS order
     all_params = [p for p in PARAM_LABELS.keys() if p in param_js_data]
@@ -872,7 +881,7 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     output_file = output_dir / "js_divergence_violins.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
-    print(f"  Saved: {output_file.name}")
+    logger.info(f"Saved: {output_file.name}")
 
 
 # =============================================================================
@@ -882,41 +891,40 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
 def main():
     base_dir = Path(BASE_DIR)
     waveform = WAVEFORM
-    
-    print(f"Generating summary plots for: {waveform}")
-    print(f"Base directory: {base_dir}")
-    print()
-    
+
+    logger.info(f"Generating summary plots for: {waveform}")
+    logger.info(f"Base directory: {base_dir}")
+
     # Create output directory
     output_dir = base_dir / "plots" / waveform / "summary"
     output_dir.mkdir(parents=True, exist_ok=True)
-    
+
     # Load Bilby reference data
-    print("\nLoading Bilby reference data...")
+    logger.info("Loading Bilby reference data...")
     bilby_data = load_bilby_data(waveform, base_dir)
-    print(f"  Found {len(bilby_data.events)} events")
-    
+    logger.info(f"Found {len(bilby_data.events)} events")
+
     # Load sampler data
-    print("\nLoading sampler data...")
+    logger.info("Loading sampler data...")
     sampler_data = {}
     for sampler, run_id in SAMPLER_RUN_IDS.items():
-        print(f"  Loading {sampler} ({run_id})...")
+        logger.info(f"Loading {sampler} ({run_id})...")
         sampler_data[sampler] = load_sampler_data(sampler, run_id, waveform, base_dir)
         if sampler_data[sampler]:
-            print(f"    Found {len(sampler_data[sampler].events)} events")
+            logger.info(f"Found {len(sampler_data[sampler].events)} events")
         else:
-            print(f"    No data found")
-    
+            logger.info("No data found")
+
     # Get common events
     common_events = get_common_events(sampler_data, bilby_data)
-    print(f"\nCommon events across all samplers: {len(common_events)}")
-    
+    logger.info(f"Common events across all samplers: {len(common_events)}")
+
     # Fill missing n_detectors from Bilby data
     fill_missing_n_detectors(sampler_data, bilby_data)
-    
+
     # Generate all plots
-    print("\nGenerating plots...")
-    print("-" * 50)
+    logger.info("Generating plots...")
+    logger.info("-" * 50)
     
     # Plot 1: Sampling time vs likelihood evaluations
     plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir)
@@ -932,9 +940,9 @@ def main():
     
     # Plot 5: JS divergence violin plots
     plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_dir)
-    
-    print("-" * 50)
-    print(f"\nAll plots saved to: {output_dir}")
+
+    logger.info("-" * 50)
+    logger.info(f"All plots saved to: {output_dir}")
 
 
 if __name__ == "__main__":

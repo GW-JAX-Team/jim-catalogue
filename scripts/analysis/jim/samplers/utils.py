@@ -5,6 +5,15 @@ import os
 import re
 import jax
 import jax.numpy as jnp
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 
 def get_slurm_error_file(output_dir, event_name, sampler_name):
@@ -63,20 +72,20 @@ def extract_xla_memory_info(slurm_error_file, debug=False, max_attempts=3, delay
                 stderr_content = f.read()
         except Exception as e:
             if debug:
-                print(f"Error reading file (attempt {attempt + 1}/{max_attempts}): {e}")
+                logger.debug(f"Error reading file (attempt {attempt + 1}/{max_attempts}): {e}")
             if attempt < max_attempts - 1:
                 time.sleep(delay)
                 continue
             return None
-        
+
         if debug and attempt == 0:
-            print(f"\n{'='*70}")
-            print(f"DEBUG: Contents of {slurm_error_file}")
-            print(f"{'='*70}")
-            print(f"File size: {len(stderr_content)} bytes")
-            print(f"Last 2000 characters:")
-            print(stderr_content[-2000:])
-            print(f"{'='*70}\n")
+            logger.debug(f"\n{'='*70}")
+            logger.debug(f"DEBUG: Contents of {slurm_error_file}")
+            logger.debug(f"{'='*70}")
+            logger.debug(f"File size: {len(stderr_content)} bytes")
+            logger.debug(f"Last 2000 characters:")
+            logger.debug(stderr_content[-2000:])
+            logger.debug(f"{'='*70}\n")
         
         # Extract XLA memory warning: "Can't reduce memory use below X bytes...only reduced to Y bytes"
         # Pattern handles both "by rematerialization; only" and "...only" variations
@@ -90,14 +99,14 @@ def extract_xla_memory_info(slurm_error_file, debug=False, max_attempts=3, delay
             min_required_bytes = int(last_match[0])
             attempted_bytes = int(last_match[1])
             if debug:
-                print(f"DEBUG: Successfully extracted memory info on attempt {attempt + 1}")
-                print(f"DEBUG: Found {len(matches)} XLA warning(s), using most recent")
+                logger.debug(f"DEBUG: Successfully extracted memory info on attempt {attempt + 1}")
+                logger.debug(f"DEBUG: Found {len(matches)} XLA warning(s), using most recent")
             return (min_required_bytes, attempted_bytes)
-        
+
         # If no match found, wait and retry (file might still be flushing)
         if attempt < max_attempts - 1:
             if debug:
-                print(f"DEBUG: No match found on attempt {attempt + 1}, retrying after {delay}s...")
+                logger.debug(f"DEBUG: No match found on attempt {attempt + 1}, retrying after {delay}s...")
             time.sleep(delay)
     
     return None
@@ -152,17 +161,17 @@ def print_oom_retry_info(retry_count, max_retries, min_required_bytes, attempted
         Context string to add to error message (e.g., "IN LOG-LIKELIHOOD COMPUTATION")
     """
     memory_ratio = attempted_bytes / min_required_bytes
-    
+
     context_str = f" {context}" if context else ""
-    
-    print(f"\n{'='*70}")
-    print(f"OOM ERROR DETECTED{context_str} - Retry {retry_count + 1}/{max_retries}")
-    print(f"{'='*70}")
-    print(f"Minimum required memory: {min_required_bytes:.2e} bytes")
-    print(f"Attempted allocation: {attempted_bytes:.2e} bytes")
-    print(f"Memory ratio: {memory_ratio:.2f}x")
-    print(f"Reducing batch size: {old_batch_size} -> {new_batch_size}")
-    print(f"{'='*70}\n")
+
+    logger.warning(f"\n{'='*70}")
+    logger.warning(f"OOM ERROR DETECTED{context_str} - Retry {retry_count + 1}/{max_retries}")
+    logger.warning(f"{'='*70}")
+    logger.warning(f"Minimum required memory: {min_required_bytes:.2e} bytes")
+    logger.warning(f"Attempted allocation: {attempted_bytes:.2e} bytes")
+    logger.warning(f"Memory ratio: {memory_ratio:.2f}x")
+    logger.warning(f"Reducing batch size: {old_batch_size} -> {new_batch_size}")
+    logger.warning(f"{'='*70}\n")
 
 
 def print_oom_failure_info(retry_count, max_retries, slurm_error_file, context=""):
@@ -181,19 +190,19 @@ def print_oom_failure_info(retry_count, max_retries, slurm_error_file, context="
         Context string to add to error message (e.g., "(LOG-LIKELIHOOD)")
     """
     context_str = f" {context}" if context else ""
-    
+
     if retry_count >= max_retries:
-        print(f"\n{'='*70}")
-        print(f"MAX RETRIES EXCEEDED{context_str} ({max_retries})")
-        print(f"{'='*70}\n")
+        logger.error(f"\n{'='*70}")
+        logger.error(f"MAX RETRIES EXCEEDED{context_str} ({max_retries})")
+        logger.error(f"{'='*70}\n")
     else:
-        print(f"\n{'='*70}")
-        print(f"COULD NOT EXTRACT XLA MEMORY INFO{context_str}")
-        print(f"{'='*70}")
+        logger.warning(f"\n{'='*70}")
+        logger.warning(f"COULD NOT EXTRACT XLA MEMORY INFO{context_str}")
+        logger.warning(f"{'='*70}")
         if slurm_error_file:
-            print(f"SLURM error file: {slurm_error_file}")
-            print(f"File exists: {os.path.exists(slurm_error_file)}")
-        print(f"{'='*70}\n")
+            logger.warning(f"SLURM error file: {slurm_error_file}")
+            logger.warning(f"File exists: {os.path.exists(slurm_error_file)}")
+        logger.warning(f"{'='*70}\n")
 
 
 def evaluate_likelihood_batched(
@@ -255,7 +264,7 @@ def evaluate_likelihood_batched(
                 logL_batches.append(batch_logL)
             
             logL = jnp.concatenate(logL_batches)
-            print(f"Likelihood evaluation successful (batch size: {batch_size})")
+            logger.info(f"Likelihood evaluation successful (batch size: {batch_size})")
             break
                 
         except (jax.errors.JaxRuntimeError, ValueError) as e:
