@@ -7,9 +7,9 @@ import json
 import time
 import numpy as np
 import jax
-import jax.numpy as jnp
 import pandas as pd
 import logging
+from sharpy.smc_functions import run_sharpy as sharpy_run
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -35,63 +35,39 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     logger.info("=" * 70)
 
     # Extract configuration
+    sharpy_prior_fn = config['sharpy_prior_fn']
+    sharpy_likelihood_fn = config['sharpy_likelihood_fn']
+    boundary_conditions = config['boundary_conditions']
     prior = config['prior']
-    likelihood = config['likelihood']
     sample_transforms = config['sample_transforms']
     likelihood_transforms = config['likelihood_transforms']
 
     param_names = prior.parameter_names
     n_dims = len(param_names)
+    
+    # Extract parameter bounds from prior
+    if len(sample_transforms) > 0:
+        logger.error("prior bounds extraction does not currently support sample transforms. Please ensure your prior bounds are compatible with sharpy and do not use sample transforms for now.")
+    prior_bounds = np.array([[p.xmin, p.xmax] for p in prior.base_prior])
 
     logger.info(f"Configuration: {n_particles} particles, alpha={alpha}, step_size={step_size}")
     logger.info(f"Number of parameters: {n_dims}")
     logger.info("MCMC Kernel: NUTS with locally-adapted mass matrix")
 
-    # Extract parameter bounds from prior
-    logger.info("\nExtracting parameter bounds from prior...")
-    prior_bounds = np.array([[p.xmin, p.xmax] for p in prior.base_prior])
-    logger.info(f"Prior bounds shape: {prior_bounds.shape}")
-
-    # Extract periodic boundary conditions
-    logger.info("Setting up periodic boundary conditions...")
+    # Log periodic boundary information
+    logger.info("\nPeriodic boundary conditions:")
     periodic_info = config.get('periodic_info', {})
     periodic_params = periodic_info.get('periodic_params', [])
-    periodic_set = set(periodic_params)
-    boundary_conditions = np.array([1 if name in periodic_set else 0 for name in param_names])
-
     logger.info(f"Periodic parameters: {periodic_params}")
     logger.info(f"Boundary conditions: {boundary_conditions}")
 
-    # Create sharpy-compatible wrapper functions
-    logger.info("\nCreating sharpy-compatible wrapper functions...")
-
-    def sharpy_log_likelihood(params_array):
-        """Convert jim's likelihood to sharpy's array-based API."""
-        # Convert array to pytree dict
-        params_dict = {name: params_array[i] for i, name in enumerate(param_names)}
-
-        # Apply likelihood transforms (spin→Cartesian, q→eta, frame conversions)
-        for transform in likelihood_transforms:
-            params_dict = transform.forward(params_dict)
-
-        # Evaluate likelihood
-        return likelihood.evaluate(params_dict, {})
-
-    def sharpy_prior(params_array):
-        """Convert jim's prior to sharpy's array-based API."""
-        params_dict = {name: params_array[i] for i, name in enumerate(param_names)}
-        # Use full log_prob (includes Jacobians for non-uniform priors)
-        return prior.log_prob(params_dict)
-
     # JIT compile the functions
-    log_likelihood_fn = jax.jit(sharpy_log_likelihood)
-    prior_fn = jax.jit(sharpy_prior)
+    log_likelihood_fn = jax.jit(sharpy_likelihood_fn)
+    prior_fn = jax.jit(sharpy_prior_fn)
 
     # Run sharpy sampler
     logger.info("\nStarting Sharpy SMC sampling...")
     sampling_start_time = time.time()
-
-    from sharpy.smc_functions import run_sharpy as sharpy_run
 
     result_dict = sharpy_run(
         log_likelihood=log_likelihood_fn,
@@ -109,38 +85,31 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     sampling_end_time = time.time()
     sampling_time = sampling_end_time - sampling_start_time
 
-    logger.info(f"\nSharpy sampling completed!")
+    logger.info("\nSharpy sampling completed!")
     logger.info(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
     logger.info(f"Log evidence: {result_dict['logZ']:.2f} ± {result_dict['dlogZ']:.2f}")
 
+    # Extract final ESS from last SMC step
+    final_step = max(result_dict['SMC'].keys())
+    final_beta = result_dict['SMC'][final_step]['beta']
+    final_ess = result_dict['SMC'][final_step]['ess']
+    
+    logger.info(f"\nFinal SMC step: {final_step}, beta = {final_beta:.4f}")
+    logger.info(f"Final ESS: {final_ess:.1f}")
+    
     # Extract IID posterior samples (from rejection sampling)
+    logger.info("Extracting IID posterior samples from rejection sampling...")
     posterior_samples = np.array(result_dict['posterior_samples'])
+    logL = np.array(result_dict['posterior_log_likelihoods'])
+    
     n_samples = len(posterior_samples)
     logger.info(f"Number of IID posterior samples: {n_samples}")
-
-    # Convert to pytree for batch likelihood evaluation
-    logger.info("\nTransforming samples and computing log-likelihoods...")
-    samples_dict = {name: posterior_samples[:, i] for i, name in enumerate(param_names)}
-
-    # Apply likelihood transforms and compute logL
-    samples_transformed = samples_dict.copy()
-    for transform in likelihood_transforms:
-        samples_transformed = jax.vmap(transform.forward)(samples_transformed)
-
-    # Use jim's batched evaluation utility with OOM protection
-    from samplers.utils import evaluate_likelihood_batched, get_slurm_error_file
-
-    slurm_error_file = get_slurm_error_file(output_dir, event_name, "sharpy")
-    logL = evaluate_likelihood_batched(
-        samples_transformed,
-        likelihood,
-        initial_batch_size=500,
-        slurm_error_file=slurm_error_file,
-        context="POSTERIOR SAMPLES"
-    )
-
-    # Equal weights for IID samples (sharpy uses rejection sampling)
+    
+    # IID samples have equal weights
     weights = np.ones(n_samples) / n_samples
+    
+    # Convert to pytree dict
+    samples_dict = {name: posterior_samples[:, i] for i, name in enumerate(param_names)}
 
     # Create DataFrame with samples and metadata
     df = pd.DataFrame(samples_dict)
@@ -151,12 +120,6 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     os.makedirs(output_dir, exist_ok=True)
     output_file = os.path.join(output_dir, "samples.csv")
     df.to_csv(output_file, index=False)
-
-    # Count likelihood evaluations from SMC history
-    n_likelihood_evals = sum(
-        len(result_dict['SMC'][step]['log_likelihoods'])
-        for step in result_dict['SMC'].keys()
-    )
 
     # Save metadata to JSON file
     metadata = {
@@ -180,7 +143,7 @@ def run_sharpy(event_name, config, output_dir, seed=42):
         'n_annealing_steps': len(result_dict['SMC']),
         'logZ': float(result_dict['logZ']),
         'dlogZ': float(result_dict['dlogZ']),
-        'n_likelihood_evaluations': n_likelihood_evals,
+        'effective_sample_size': float(final_ess),
     }
 
     metadata_file = os.path.join(output_dir, "metadata.json")

@@ -488,6 +488,41 @@ def create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms
     return loglikelihood_fn
 
 
+def create_sharpy_functions(prior, likelihood, sample_transforms, likelihood_transforms):
+    """Create sharpy-compatible array-based wrapper functions."""
+    param_names = prior.parameter_names
+    
+    def sharpy_prior_fn(params_array):
+        params_dict = {name: params_array[i] for i, name in enumerate(param_names)}
+        transform_jacobian = 0.0
+        for transform in reversed(sample_transforms):
+            params_dict, jacobian = transform.inverse(params_dict)
+            transform_jacobian += jacobian
+        return prior.log_prob(params_dict) + transform_jacobian
+    
+    def sharpy_likelihood_fn(params_array):
+        params_dict = {name: params_array[i] for i, name in enumerate(param_names)}
+        for transform in reversed(sample_transforms):
+            params_dict = transform.backward(params_dict)
+        for transform in likelihood_transforms:
+            params_dict = transform.forward(params_dict)
+        return likelihood.evaluate(params_dict, {})
+    
+    return sharpy_prior_fn, sharpy_likelihood_fn
+
+
+def create_sharpy_boundary_conditions(prior, periodic_info):
+    """Create boundary_conditions array for sharpy from periodic_info."""
+    param_names = prior.parameter_names
+    periodic_params = periodic_info.get('periodic_params', [])
+    periodic_set = set(periodic_params)
+    
+    # Create boundary_conditions: 1 for periodic, 0 for non-periodic
+    boundary_conditions = jnp.array([1 if name in periodic_set else 0 for name in param_names])
+    
+    return boundary_conditions
+
+
 def create_periodic_handler(prior, sample_transforms, sampler_type):
     """Create periodic parameter handler based on sampler type.
     
@@ -683,5 +718,16 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         periodic_handler, periodic_info = create_periodic_handler(prior, sample_transform_list, sampler_type)
         config['periodic_handler'] = periodic_handler
         config['periodic_info'] = periodic_info
+    elif sampler_type == "sharpy":
+        sharpy_prior_fn, sharpy_likelihood_fn = create_sharpy_functions(
+            prior, likelihood, sample_transform_list, likelihood_transforms
+        )
+        config['sharpy_prior_fn'] = sharpy_prior_fn
+        config['sharpy_likelihood_fn'] = sharpy_likelihood_fn
+        
+        _, periodic_info = create_periodic_handler(prior, sample_transform_list, "blackjax-smc")
+        config['periodic_info'] = periodic_info
+        boundary_conditions = create_sharpy_boundary_conditions(prior, periodic_info)
+        config['boundary_conditions'] = boundary_conditions
     
     return config

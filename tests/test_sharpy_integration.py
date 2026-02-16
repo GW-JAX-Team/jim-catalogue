@@ -117,21 +117,44 @@ def test_periodic_mapping(prior):
 
 
 def test_function_wrappers(prior, prior_bounds):
-    """Test creating sharpy-compatible function wrappers."""
+    """Test creating sharpy-compatible function wrappers using common_config."""
     logger.info("\n" + "=" * 70)
     logger.info("Test 3: Function Wrapper Creation")
     logger.info("=" * 70)
 
     param_names = prior.parameter_names
     n_dims = len(param_names)
+    
+    # Import the common_config function (requires adding scripts/analysis/jim to path)
+    import sys
+    import os
+    scripts_dir = os.path.join(os.path.dirname(__file__), '..', 'scripts', 'analysis', 'jim')
+    sys.path.insert(0, scripts_dir)
+    from common_config import create_sharpy_functions
+    
+    # Create mock likelihood (for testing, we don't need actual GW likelihood)
+    class MockLikelihood:
+        def evaluate(self, params, data):
+            # Simple Gaussian likelihood for testing
+            return -0.5 * sum((params[k] - 0.5)**2 for k in params.keys())
+    
+    mock_likelihood = MockLikelihood()
+    sample_transforms = []  # No sample transforms for this test
+    likelihood_transforms = []  # No likelihood transforms for this test
+    
+    # Use the function from common_config
+    sharpy_prior_fn, sharpy_likelihood_fn = create_sharpy_functions(
+        prior, mock_likelihood, sample_transforms, likelihood_transforms
+    )
 
-    # Create sharpy-compatible prior function
-    def sharpy_prior(params_array):
-        """Convert jim's prior to sharpy's array-based API."""
-        params_dict = {name: params_array[i] for i, name in enumerate(param_names)}
-        return prior.log_prob(params_dict)
+    # JIT compile
+    prior_fn = jax.jit(sharpy_prior_fn)
+    likelihood_fn = jax.jit(sharpy_likelihood_fn)
 
-    prior_fn = jax.jit(sharpy_prior)
+    # Verify we can extract bounds directly from prior
+    extracted_bounds = np.array([[p.xmin, p.xmax] for p in prior.base_prior])
+    assert np.allclose(extracted_bounds, prior_bounds), "Bounds mismatch"
+    logger.info(f"✓ Extracted bounds match expected bounds")
 
     # Test with a sample
     logger.info("\nTesting prior function wrapper...")
@@ -164,14 +187,6 @@ def test_function_wrappers(prior, prior_bounds):
     log_prob_oob = prior_fn(oob_sample)
     logger.info(f"\n  Out-of-bounds sample (M_c=150): {log_prob_oob}")
     assert jnp.isinf(log_prob_oob) and log_prob_oob < 0, "Should return -inf for out-of-bounds"
-
-    # Create mock likelihood function
-    def sharpy_log_likelihood(params_array):
-        """Mock likelihood (just a simple Gaussian for testing)."""
-        # In real usage, this would apply likelihood_transforms and evaluate GW likelihood
-        return -0.5 * jnp.sum((params_array - test_sample)**2 / 10.0**2)
-
-    likelihood_fn = jax.jit(sharpy_log_likelihood)
 
     # Test likelihood
     logger.info("\nTesting likelihood function wrapper...")
