@@ -27,7 +27,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # Sampler configuration (edit these values directly to change settings)
     n_particles = 2_000
     n_mcmc_steps_per_dim = 100
-    target_ess = 3.0  # Target ESS for adaptive tempering
+    target_ess = 5.0  # Target ESS for adaptive tempering
     initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
     target_acceptance_rate = 0.234  # Optimal acceptance rate
     scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
@@ -134,14 +134,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Get persistent state
         persistent_state = state.sampler_state
 
-        # Compute ESS for full persistent ensemble (Eq. 17 in Karamanis et al. 2025)
-        log_weights, _ = compute_log_persistent_weights(
-            persistent_state.persistent_log_likelihoods,
-            persistent_state.persistent_log_Z,
-            persistent_state.tempering_schedule,
-            persistent_state.iteration,
-            include_current=True,
-        )
+        # Compute ESS for full persistent ensemble
+        log_weights = persistent_state.persistent_weights
         ess_value = compute_persistent_ess(log_weights, normalize_weights=True)
 
         # Extract acceptance rate from info
