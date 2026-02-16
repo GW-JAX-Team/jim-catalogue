@@ -203,19 +203,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # Extract final particles and weights from persistent ensemble
     final_particles = persistent_state.particles
 
-    # Compute weights and ESS for the full persistent ensemble
-    log_weights, _ = compute_log_persistent_weights(
-        persistent_state.persistent_log_likelihoods,
-        persistent_state.persistent_log_Z,
-        persistent_state.tempering_schedule,
-        persistent_state.iteration,
-        include_current=True,
-    )
-    ess = compute_persistent_ess(log_weights, normalize_weights=True)
-
-    # For output: use the final iteration's particle weights, normalized to sum to 1
-    final_log_w = log_weights[persistent_state.iteration]
-    final_weights = jnp.exp(final_log_w - jax.scipy.special.logsumexp(final_log_w))
+    # Use final ESS and log weights from history (already computed in final iteration)
+    ess = float(ess_history[-1])
     
     print(f"\nEvidence: log(Z) = {logZ:.2f}")
     print(f"Effective sample size: {ess:.1f} ({ess/n_particles*100:.1f}%)")
@@ -239,7 +228,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # Create DataFrame with samples and metadata
     samples_dict = physical_particles.copy()
     samples_dict['logL'] = logL
-    samples_dict['weight'] = final_weights
     
     df = pd.DataFrame(samples_dict)
     
