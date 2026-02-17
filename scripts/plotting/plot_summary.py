@@ -35,7 +35,7 @@ WAVEFORM = "IMRPhenomPv2_PM"
 SAMPLER_RUN_IDS = {
     'flowmc': 'batch_adaptive-SS',
     'blackjax-ns-aw': 'batch_final',
-    'blackjax-smc': 'batch_fixed-temp-30_Nparti-2k_Nstep-100_scale-01',
+    'blackjax-smc': 'batch_TESS-030_Nparti-2k_Nstep-100',
     'blackjax-nss': 'batch_Nlive-1k_Nstep-10',
 }
 
