@@ -27,7 +27,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     # Sampler configuration (edit these values directly to change settings)
     n_particles = 1_000
     n_mcmc_steps_per_dim = 100
-    target_ess = 2.0  # Target ESS for adaptive tempering
+    absolute_target_ess = 5_000  # Absolute ESS target for convergence
+    target_ess = absolute_target_ess / n_particles  # Convert to fraction for the SMC algorithm
     initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
     target_acceptance_rate = 0.234  # Optimal acceptance rate
     scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
@@ -302,7 +303,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         axes[0].set_ylabel('Inverse Temperature', fontsize=11)
         axes[0].set_title('SMC Tempering Schedule', fontsize=12)
         axes[0].grid(alpha=0.3)
-        axes[0].set_ylim([0, 1.05])
+        axes[0].set_ylim([0, 1])
         
         # Panel 2: ESS (as fraction) vs step
         axes[1].plot(steps_arr, ess_np, color=palette[2], linewidth=2, marker='s', markersize=4)
@@ -319,7 +320,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         axes[2].set_title('RW Acceptance Rate per Annealing Step', fontsize=12)
         axes[2].legend(fontsize=10)
         axes[2].grid(alpha=0.3)
-        axes[2].set_ylim([0, 1.05])
+        axes[2].set_ylim([0, 1])
         
         # Panel 4: Covariance scale factor vs step
         axes[3].plot(steps_arr, scale_np, color=palette[3], linewidth=2, marker='D', markersize=4)
