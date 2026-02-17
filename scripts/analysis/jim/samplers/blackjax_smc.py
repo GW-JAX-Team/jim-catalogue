@@ -135,7 +135,13 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         persistent_state = state.sampler_state
 
         # Compute ESS for full persistent ensemble
-        log_weights = persistent_state.persistent_weights
+        log_weights, _ = compute_log_persistent_weights(
+            persistent_state.persistent_log_likelihoods,
+            persistent_state.persistent_log_Z,
+            persistent_state.tempering_schedule,
+            persistent_state.iteration,
+            include_current=True,
+        )
         ess_value = compute_persistent_ess(log_weights, normalize_weights=True)
 
         # Extract acceptance rate from info
