@@ -14,6 +14,7 @@ usage() {
     echo "                        1: Quick test with GW150914_095045"
     echo "                        2: GPU memory test with GW230627_015337"
     echo "                        3: Periodic boundary test (14 events)"
+    echo "                        4: SMC debug (3 events)"
     echo "  -m transform_mode     Transform mode for SMC/NSS/FlowMC (default: 0 for FlowMC and SMC, 15 for NSS)"
     echo "                        SMC/NSS/FlowMC can use different transform options (0, 5, 11-15)"
     echo "  -l likelihood_type    Likelihood type (default: 0)"
@@ -66,8 +67,8 @@ while getopts "r:w:t:m:l:" opt; do
 done
 
 # Validate test mode
-if ! [[ "$TEST_MODE" =~ ^[0-3]$ ]]; then
-    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0, 1, 2, or 3."
+if ! [[ "$TEST_MODE" =~ ^[0-4]$ ]]; then
+    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0, 1, 2, 3, or 4."
     usage
 fi
 
@@ -101,6 +102,9 @@ elif [ "$TEST_MODE" -eq 2 ]; then
 elif [ "$TEST_MODE" -eq 3 ]; then
     echo "Test mode 3: periodic boundary test (14 events)"
     EVENT_LIST="GW170818_022509 GW170823_131358 GW190513_205428 GW190519_153544 GW190620_030421 GW190630_185205 GW190706_222641 GW200128_022011 GW200219_094415 GW200311_115853 GW230606_004305 GW230704_021211 GW230824_033047 GW230922_040658"
+elif [ "$TEST_MODE" -eq 4 ]; then
+    echo "Test mode 4: SMC debug (3 events)"
+    EVENT_LIST="GW150914_095045 GW191103_012549 GW200202_154313"
 else
     echo "Getting full event list..."
     EVENT_LIST_FILE="$SCRIPT_DIR/../../data_preparation/event_list.txt"
