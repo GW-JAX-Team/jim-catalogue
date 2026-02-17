@@ -364,7 +364,6 @@ def main():
     parser.add_argument('-l', '--likelihood-type', type=int, default=0, choices=[0, 1],
                         help='Likelihood type: 0=base, 1=phase marginalized (default: 0)')
     parser.add_argument('--base-dir', default='/home/tng/projects/jim-catalogue')
-    
     args = parser.parse_args()
     base = Path(args.base_dir)
     
@@ -392,6 +391,23 @@ def main():
     else:
         run_dir = base / "outdir" / waveform / args.sampler / run_id
         events = [d.name for d in run_dir.iterdir() if d.is_dir()]
+    
+    # Skip events that already have plots
+    plot_dir = base / "plots" / waveform / args.sampler / run_id
+    already_plotted = set()
+    for subdir in ["pass", "fail"]:
+        d = plot_dir / subdir
+        if d.exists():
+            already_plotted.update(p.stem for p in d.glob("*.jpg"))
+    before = len(events)
+    events = [e for e in events if e not in already_plotted]
+    skipped = before - len(events)
+    if skipped:
+        print(f"Skipping {skipped} events with existing plots ({len(events)} remaining)")
+    
+    if not events:
+        print("No events to process.")
+        return
     
     # Prepare arguments for multiprocessing
     plot_args = [(event, args.sampler, run_id, waveform, args.base_dir) for event in events]
