@@ -4,6 +4,7 @@ Configuration loader for jim-catalogue.
 """
 import os
 import pickle
+import glob
 import jax
 import jax.numpy as jnp
 
@@ -629,7 +630,6 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     if not os.path.exists(event_dir):
         raise FileNotFoundError(f"Event data directory not found: {event_dir}")
     
-    import glob
     pattern = os.path.join(event_dir, f"{event_name}_data0_*_generation_data_dump.pickle")
     matches = glob.glob(pattern)
     
@@ -653,8 +653,6 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=likelihood_type)
     prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode, likelihood_type=likelihood_type)
     likelihood = setup_likelihood(data_dump, ifos, waveform, likelihood_type=likelihood_type)
-    
-    
 
     # Create functions
     config = {
