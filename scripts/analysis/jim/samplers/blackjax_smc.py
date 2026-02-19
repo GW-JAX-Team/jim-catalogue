@@ -29,10 +29,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_mcmc_steps_per_dim = 100
     absolute_target_ess = 5_000  # Absolute ESS target for convergence
     target_ess = absolute_target_ess / n_particles  # Convert to fraction for the SMC algorithm
+    # final_target_ess = 1.0 * absolute_target_ess  # Target ESS to reach at final temperature
     initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
     target_acceptance_rate = 0.234  # Optimal acceptance rate
     scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
-    max_delta_per_step = 0.2  # Max temperature increment per step
+    max_delta_per_step = 1.0  # Max temperature increment per step
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Adaptive Persistent Sampling SMC - {event_name}")
@@ -127,6 +128,15 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         persistent_state = state.sampler_state
         # Continue while tempering parameter < 1.0
         return persistent_state.tempering_param < 1.0
+
+    # Run until convergence (tempering_param = 1.0 AND target ESS reached)
+    # def cond_fn(carry):
+    #     state, _, step_count, _, _, ess_history, _, _ = carry
+    #     persistent_state = state.sampler_state
+    #     # Get ESS from previous iteration (0 if first iteration)
+    #     prev_ess = jnp.where(step_count > 0, ess_history[step_count - 1], 0.0)
+    #     # Continue while tempering parameter < 1.0 OR ESS below target
+    #     return jnp.logical_or(persistent_state.tempering_param < 1.0, prev_ess < final_target_ess)
 
     def body_fn(carry):
         state, key, step_count, cov_scale, lmbda_history, ess_history, acceptance_history, scale_history = carry

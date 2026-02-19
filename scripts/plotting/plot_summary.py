@@ -35,7 +35,7 @@ WAVEFORM = "IMRPhenomPv2_PM"
 SAMPLER_RUN_IDS = {
     'flowmc': 'batch_adaptive-SS',
     'blackjax-ns-aw': 'batch_final',
-    'blackjax-smc': 'batch_TESS-030_Nparti-2k_Nstep-100',
+    'blackjax-smc': 'batch_TESS-050_Nparti-1k_Nstep-100',
     'blackjax-nss': 'batch_Nlive-1k_Nstep-10',
 }
 
@@ -861,7 +861,7 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
                      label=SAMPLER_NAMES[s])
         for s in samplers_with_data
     ]
-    ax.legend(handles=legend_elements, loc='upper right', fontsize=9)
+    ax.legend(handles=legend_elements, loc='lower left', fontsize=9)
     
     # Add vertical separator between params and summary
     if n_params > 0:
