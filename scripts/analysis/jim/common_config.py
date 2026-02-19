@@ -483,6 +483,8 @@ def create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms
 def create_periodic_handler(prior, sample_transforms, sampler_type):
     """Create periodic parameter handler based on sampler type.
     
+    For flowmc: Returns dict {param_name: (lower, upper)} for Jim's periodic argument.
+                Samples in PRIOR or transformed space with natural periods.
     For blackjax-ns-aw: Returns stepper function (position, direction, step_size) -> new_position
                         Samples in UNIT CUBE [0,1) space with period=1.0
     For blackjax-nss: Returns stepper function (position, direction, step_size) -> (new_position, step_accepted)
@@ -564,8 +566,16 @@ def create_periodic_handler(prior, sample_transforms, sampler_type):
                 ),
                 proposed, current, periodic_mask, period_values
             )
+    elif sampler_type == "flowmc":
+        # FlowMC/Jim: Returns {param_name: (lower, upper)} for Jim's periodic argument.
+        # Lower bound is 0.0; upper bound equals the period for each angular parameter.
+        periodic_stepper = {
+            key: (0.0, float(period_values[key]))
+            for key, is_periodic in periodic_mask.items()
+            if is_periodic
+        }
     else:
-        raise ValueError(f"Unknown sampler_type: {sampler_type}. Expected 'blackjax-ns-aw', 'blackjax-nss', or 'blackjax-smc'.")
+        raise ValueError(f"Unknown sampler_type: {sampler_type}. Expected 'blackjax-ns-aw', 'blackjax-nss', 'blackjax-smc', or 'flowmc'.")
         
     # Create periodic info for metadata with actual period values
     periodic_params = [key for key, is_periodic in periodic_mask.items() if is_periodic]
@@ -653,6 +663,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=likelihood_type)
     prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode, likelihood_type=likelihood_type)
     likelihood = setup_likelihood(data_dump, ifos, waveform, likelihood_type=likelihood_type)
+    periodic_handler, periodic_info = create_periodic_handler(prior, sample_transform_list, sampler_type)
 
     # Create functions
     config = {
@@ -664,13 +675,12 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         'likelihood': likelihood,
         'sample_transforms': sample_transform_list,
         'likelihood_transforms': likelihood_transforms,
+        'periodic_handler': periodic_handler,
+        'periodic_info': periodic_info
     }
     
     if sampler_type in ["blackjax-smc", "blackjax-ns-aw", "blackjax-nss"]:
         config['logprior_fn'] = create_logprior_fn(prior, sample_transform_list)
         config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transform_list, likelihood_transforms)
-        periodic_handler, periodic_info = create_periodic_handler(prior, sample_transform_list, sampler_type)
-        config['periodic_handler'] = periodic_handler
-        config['periodic_info'] = periodic_info
     
     return config

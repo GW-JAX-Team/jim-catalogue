@@ -63,7 +63,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     mala_step_size = 1e-2  # Global factor, multiplied by step_size_scale
 
     chain_batch_size = 0  # 0 means full batch
-    # periodic = True
     rq_spline_hidden_units = [128, 128]
     rq_spline_n_bins = 10
     rq_spline_n_layers = 8
@@ -107,6 +106,10 @@ def run_flowmc(event_name, config, output_dir, seed=42):
 
     # Apply scaling to all local sampler step sizes
     mala_step_size *= step_size_scale_array
+
+    # Periodic boundary conditions for angular parameters
+    periodic = config['periodic_handler']
+    print(f"Periodic parameters: {list(periodic.keys())}")
     
     print(f"Chains: {n_chains}, Local steps: {n_local_steps}")
     print(f"Global steps: {n_global_steps}, Training loops: {n_training_loops}")
@@ -146,6 +149,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             history_window=history_window,
             n_temperatures=n_temperatures,
             verbose=True,
+            periodic=periodic,
         )
 
         try:
@@ -263,6 +267,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_NFproposal_batch_size': n_NFproposal_batch_size,
         'history_window': history_window,
         'n_temperatures': n_temperatures,
+        'periodic_info': config['periodic_info'],
         # Sampling results
         'sampling_time_minutes': total_time / 60,
         'n_samples_raw': n_samples,
