@@ -7,7 +7,6 @@ import json
 import time
 import jax
 import jax.numpy as jnp
-from jax import lax
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
