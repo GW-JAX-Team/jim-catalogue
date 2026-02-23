@@ -27,7 +27,14 @@ def get_slurm_error_file(output_dir, event_name, sampler_name):
     """
     slurm_job_id = os.environ.get('SLURM_JOB_ID', None)
     if slurm_job_id:
-        return os.path.join(output_dir, f"{event_name}_{sampler_name}.err")
+        # Use SLURM_JOB_NAME if available (matches %x in the --error directive),
+        # otherwise fall back to the legacy {event}_{sampler} pattern.
+        slurm_job_name = os.environ.get('SLURM_JOB_NAME', None)
+        if slurm_job_name:
+            return os.path.join(output_dir, f"{slurm_job_name}.err")
+        # Fallback: reconstruct from path — output_dir is .../sampler/run_id/event
+        run_id = os.path.basename(os.path.dirname(output_dir))
+        return os.path.join(output_dir, f"{event_name}_{sampler_name}_{run_id}.err")
     return None
 
 
