@@ -142,6 +142,9 @@ N_SUBMITTED=0
 N_SKIPPED_DONE=0
 N_SKIPPED_RUNNING=0
 
+# Fetch all currently queued job names matching this sampler/run once
+QUEUED_JOBS=$(squeue -u "$USER" --format="%j" --noheader 2>/dev/null | grep "_${SAMPLER}_${RUN_ID}$" || true)
+
 # Submit jobs for each event
 for EVENT in $EVENT_LIST; do
     # Create event-specific output directory with new structure: sampler/run_id/event
@@ -156,8 +159,7 @@ for EVENT in $EVENT_LIST; do
     
     # Check if already running or pending in SLURM
     JOB_NAME="${EVENT}_${SAMPLER}_${RUN_ID}"
-    RUNNING_JOBS=$(squeue --name="$JOB_NAME" --noheader 2>/dev/null | wc -l)
-    if [ "$RUNNING_JOBS" -gt 0 ]; then
+    if echo "$QUEUED_JOBS" | grep -qx "$JOB_NAME"; then
         echo "Skipping $EVENT: job already in queue"
         N_SKIPPED_RUNNING=$((N_SKIPPED_RUNNING + 1))
         continue
