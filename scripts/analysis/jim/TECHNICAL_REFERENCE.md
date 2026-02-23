@@ -66,7 +66,7 @@ Creates:
 
 **Output:** CSV file with weighted posterior samples
 
-### FlowMC (flowmc)
+### flowMC (flowmc)
 
 **Main Parameters:**
 - `n_chains`: Parallel chains (default: 1000)
@@ -133,7 +133,7 @@ The prior space parameters depend on the reference frames:
 - Internal representation: flat arrays for BlackJAX compatibility
 - Periodic wrapping in unit cube for: phi_jl, phi_12, phase_c, psi, ra/azimuth
 
-### Sampling Space (FlowMC)
+### Sampling Space (flowMC)
 
 **Augmented Space (20 params):**
 - Original 15 prior parameters
@@ -185,7 +185,7 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
   "sampling_time_minutes": 20.58,
   "n_live": 1000,                      // Nested sampling
   "n_particles": 1000,                 // SMC
-  "n_chains": 1000,                    // FlowMC
+  "n_chains": 1000,                    // flowMC
   "n_likelihood_evaluations": 500000,  // All samplers
   ...
 }

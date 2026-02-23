@@ -12,7 +12,7 @@ import sys
 SAMPLERS = {
     'blackjax-ns-aw': 'Nested sampling with acceptance walk',
     'blackjax-nss': 'Nested slice sampling',
-    'flowmc': 'FlowMC with normalizing flows',
+    'flowmc': 'flowMC with normalizing flows',
     'blackjax-smc': 'Sequential Monte Carlo with adaptive tempering',
 }
 
@@ -26,7 +26,7 @@ def create_parser():
 Available samplers:
   blackjax-ns-aw  - BlackJAX Nested sampling with acceptance walk
   blackjax-nss    - BlackJAX Nested slice sampling
-  flowmc          - FlowMC
+  flowmc          - flowMC
   blackjax-smc    - BlackJAX Sequential Monte Carlo with adaptive tempering
 
 Example:
@@ -71,12 +71,12 @@ For batch processing, use submit.sh instead.
         help='Waveform model name (default: IMRPhenomPv2)'
     )
     
-    # FlowMC and BlackJAX SMC options
+    # flowMC and BlackJAX SMC options
     parser.add_argument(
         '--transform-mode',
         type=int,
         default=0,
-        help='FlowMC/BlackJAX SMC: transform mode (default: 0)'
+        help='flowMC/BlackJAX SMC: transform mode (default: 0)'
     )
     
     parser.add_argument(

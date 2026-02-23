@@ -11,7 +11,7 @@ python run_sampler.py blackjax-ns-aw --event GW150914_095045 --run-id test
 # Sequential Monte Carlo
 python run_sampler.py blackjax-smc --event GW150914_095045 --run-id test
 
-# FlowMC
+# flowMC
 python run_sampler.py flowmc --event GW150914_095045 --run-id test
 ```
 
@@ -70,7 +70,7 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 
 - **blackjax-ns-aw**: Nested sampling with acceptance walk kernel
 - **blackjax-smc**: Sequential Monte Carlo with adaptive tempering
-- **flowmc**: FlowMC with normalizing flows
+- **flowmc**: flowMC with normalizing flows
 
 ## More Information
 

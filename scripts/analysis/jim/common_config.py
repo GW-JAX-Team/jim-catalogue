@@ -104,7 +104,7 @@ def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0):
     Parameters
     ----------
     transform_mode : int
-        Transform mode for FlowMC and BlackJAX SMC:
+        Transform mode for flowMC and BlackJAX SMC:
         0 = BoundToUnbound transforms
         1 = Standard transform set with auxiliary variables
         2+ = Reserved for future transform sets
@@ -567,7 +567,7 @@ def create_periodic_handler(prior, sample_transforms, sampler_type):
                 proposed, current, periodic_mask, period_values
             )
     elif sampler_type == "flowmc":
-        # FlowMC/Jim: Returns {param_name: (lower, upper)} for Jim's periodic argument.
+        # flowMC/Jim: Returns {param_name: (lower, upper)} for Jim's periodic argument.
         # Lower bound is 0.0; upper bound equals the period for each angular parameter.
         periodic_stepper = {
             key: (0.0, float(period_values[key]))
@@ -608,7 +608,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     waveform : str, optional
         Waveform model (default: IMRPhenomPv2)
     transform_mode : int, optional
-        FlowMC only: transform mode selection (default: 0)
+        flowMC only: transform mode selection (default: 0)
         0 = BoundToUnbound transforms
         1 = Standard transform set with auxiliary variables
         2 = Alternative transform set (reserved)

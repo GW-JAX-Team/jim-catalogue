@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-FlowMC sampler for jim-catalogue.
+flowMC sampler for jim-catalogue.
 """
 import os
 import json
@@ -30,7 +30,7 @@ from .utils import (
 
 
 def run_flowmc(event_name, config, output_dir, seed=42):
-    """Run FlowMC sampling on a single event.
+    """Run flowMC sampling on a single event.
     
     Parameters
     ----------
@@ -80,7 +80,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     downsample_seed = 123
     
     print("=" * 70)
-    print(f"RUNNING: FlowMC Sampling - {event_name}")
+    print(f"RUNNING: flowMC Sampling - {event_name}")
     print("=" * 70)
     
     # Extract configuration
@@ -156,7 +156,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         try:
             # Run sampling
             total_time_start = time.time()
-            print("Starting FlowMC sampling...")
+            print("Starting flowMC sampling...")
             
             jim.sample()
             

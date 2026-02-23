@@ -21,7 +21,7 @@ python plot_bilby.py -e GW191129_134029
 
 ### `plot_jim.py` - Jim samplers vs Bilby
 
-Compare Jim samplers (FlowMC, Blackjax NS, Blackjax SMC, Blackjax NSS) against Bilby runs.
+Compare Jim samplers (flowMC, Blackjax NS, Blackjax SMC, Blackjax NSS) against Bilby runs.
 
 ```bash
 # Plot all events with most recent run
