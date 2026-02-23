@@ -45,7 +45,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     print(f"Configuration: {n_live} live points, batch size {n_delete}")
     print(f"Termination condition: dlogZ < {termination_dlogz}")
     
-    rng_key = jax.random.PRNGKey(seed)
+    rng_key = jax.random.key(seed)
     rng_key, subkey = jax.random.split(rng_key)
     
     initial_position = prior.sample(subkey, n_live)

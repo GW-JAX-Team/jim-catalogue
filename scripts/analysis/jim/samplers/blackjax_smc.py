@@ -56,7 +56,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     print(f"Initial covariance scale: {initial_cov_scale}, adaptation gain: {scale_adaptation_gain}")
     print(f"Max temperature increment per step: {max_delta_per_step}")
     
-    rng_key = jax.random.PRNGKey(seed)
+    rng_key = jax.random.key(seed)
     rng_key, subkey = jax.random.split(rng_key)
     
     # Sample initial particles from prior

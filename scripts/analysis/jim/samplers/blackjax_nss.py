@@ -50,7 +50,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     print(f"Inner MCMC steps: {num_mcmc_steps} ({num_inner_steps} × {n_dims} dimensions)")
     print(f"Termination condition: dlogZ < {termination_dlogz}")
     
-    rng_key = jax.random.PRNGKey(seed)
+    rng_key = jax.random.key(seed)
     rng_key, subkey = jax.random.split(rng_key)
     
     # Sample initial particles from prior and transform to sampling space
