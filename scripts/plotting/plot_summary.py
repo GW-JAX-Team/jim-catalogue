@@ -53,7 +53,7 @@ palette = color_palette("colorblind")
 COLORS = {
     'flowmc': palette[0],
     'blackjax-ns-aw': palette[2],
-    'blackjax-smc': palette[3],
+    'blackjax-smc': palette[1],
     'blackjax-nss': palette[4],
     'bilby': palette[7],
 }
