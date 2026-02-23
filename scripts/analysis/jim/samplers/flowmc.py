@@ -129,6 +129,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             prior,
             sample_transforms=sample_transforms,
             likelihood_transforms=likelihood_transforms,
+            rng_key=jax.random.PRNGKey(seed),
             n_chains=n_chains,
             n_local_steps=n_local_steps,
             n_global_steps=n_global_steps,

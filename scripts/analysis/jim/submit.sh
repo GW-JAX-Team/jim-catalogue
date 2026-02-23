@@ -137,6 +137,11 @@ if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" 
 fi
 echo "============================="
 
+# Counters
+N_SUBMITTED=0
+N_SKIPPED_DONE=0
+N_SKIPPED_RUNNING=0
+
 # Submit jobs for each event
 for EVENT in $EVENT_LIST; do
     # Create event-specific output directory with new structure: sampler/run_id/event
@@ -145,14 +150,21 @@ for EVENT in $EVENT_LIST; do
     # Check if already completed
     if [ -f "$EVENT_DIR/samples.csv" ] || [ -f "$EVENT_DIR/samples.npz" ]; then
         echo "Skipping $EVENT: output already exists"
+        N_SKIPPED_DONE=$((N_SKIPPED_DONE + 1))
+        continue
+    fi
+    
+    # Check if already running or pending in SLURM
+    JOB_NAME="${EVENT}_${SAMPLER}_${RUN_ID}"
+    RUNNING_JOBS=$(squeue --name="$JOB_NAME" --noheader 2>/dev/null | wc -l)
+    if [ "$RUNNING_JOBS" -gt 0 ]; then
+        echo "Skipping $EVENT: job already in queue"
+        N_SKIPPED_RUNNING=$((N_SKIPPED_RUNNING + 1))
         continue
     fi
     
     # Create output directory
     mkdir -p "$EVENT_DIR"
-    
-    # Job name
-    JOB_NAME="${EVENT}_${SAMPLER}"
     
     # Generate job script from template
     JOB_SCRIPT="slurm_scripts/submit_${JOB_NAME}.sh"
@@ -172,12 +184,23 @@ for EVENT in $EVENT_LIST; do
     chmod +x "$JOB_SCRIPT"
     
     # Submit job
-    sbatch "$JOB_SCRIPT"
-    
-    echo "Submitted job for $EVENT"
-    sleep 0.1
+    if sbatch "$JOB_SCRIPT"; then
+        echo "Submitted job for $EVENT"
+        N_SUBMITTED=$((N_SUBMITTED + 1))
+    else
+        echo "ERROR: sbatch failed for $EVENT"
+    fi
 done
 
+N_TOTAL=$((N_SUBMITTED + N_SKIPPED_DONE + N_SKIPPED_RUNNING))
+N_IN_QUEUE=$(squeue --format="%j" --noheader 2>/dev/null | grep -c "_${SAMPLER}_${RUN_ID}$" || true)
 echo "=============================="
-echo "All jobs submitted!"
+echo "Submission summary"
+echo "=============================="
+echo "Already done:     $N_SKIPPED_DONE"
+echo "Already running:  $N_SKIPPED_RUNNING"
+echo "Submitted:        $N_SUBMITTED"
+echo "Total events:     $N_TOTAL"
+echo ""
+echo "In queue now:     $N_IN_QUEUE"
 echo "=============================="
