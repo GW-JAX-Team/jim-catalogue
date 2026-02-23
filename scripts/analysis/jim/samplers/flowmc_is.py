@@ -226,7 +226,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
 
     # Downsample production samples
     production_downsample_indices = jax.random.choice(
-        jax.random.PRNGKey(downsample_seed),
+        jax.random.key(downsample_seed),
         jnp.arange(n_production_samples),
         shape=(downsample_size,),
         replace=False,
@@ -275,7 +275,7 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
     is_logL_batch_size = min(logL_batch_size, 10000)
     
     # Initialize accumulators for adaptive sampling
-    is_rng_key = jax.random.PRNGKey(is_seed)
+    is_rng_key = jax.random.key(is_seed)
     all_samples_physical = None  # Will hold dict of arrays
     all_log_likelihood = []
     all_log_prior = []
@@ -731,12 +731,12 @@ def run_flowmc(event_name, config, output_dir, seed=42, local_sampler_type="MALA
         # Sample from the trained NF model
         nf_model = jim.sampler.resources["model"]
         n_nf_samples = min(chain_samples.shape[0], 10000)  # Limit for plotting
-        nf_samples = nf_model.sample(jax.random.PRNGKey(42), n_nf_samples)
+        nf_samples = nf_model.sample(jax.random.key(42), n_nf_samples)
         
         # Subsample chain samples for plotting if needed
         if chain_samples.shape[0] > n_nf_samples:
             subsample_idx = jax.random.choice(
-                jax.random.PRNGKey(43), 
+                jax.random.key(43), 
                 jnp.arange(chain_samples.shape[0]), 
                 shape=(n_nf_samples,), 
                 replace=False

@@ -126,7 +126,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             prior,
             sample_transforms=sample_transforms,
             likelihood_transforms=likelihood_transforms,
-            rng_key=jax.random.PRNGKey(seed),
+            rng_key=jax.random.key(seed),
             n_chains=n_chains,
             n_local_steps=n_local_steps,
             n_global_steps=n_global_steps,
@@ -203,7 +203,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
 
     # Downsample
     downsample_indices = jax.random.choice(
-        jax.random.PRNGKey(downsample_seed),
+        jax.random.key(downsample_seed),
         jnp.arange(n_samples),
         shape=(downsample_size,),
         replace=False,
@@ -556,12 +556,12 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         # Sample from the trained NF model
         nf_model = jim.sampler.resources["model"]
         n_nf_samples = min(chain_samples.shape[0], 10000)  # Limit for plotting
-        nf_samples = nf_model.sample(jax.random.PRNGKey(42), n_nf_samples)
+        nf_samples = nf_model.sample(jax.random.key(42), n_nf_samples)
         
         # Subsample chain samples for plotting if needed
         if chain_samples.shape[0] > n_nf_samples:
             subsample_idx = jax.random.choice(
-                jax.random.PRNGKey(43), 
+                jax.random.key(43), 
                 jnp.arange(chain_samples.shape[0]), 
                 shape=(n_nf_samples,), 
                 replace=False
