@@ -196,6 +196,12 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     steps = int(steps)
     final_cov_scale = float(final_cov_scale)
 
+    sampling_end_time = time.time()
+    sampling_time = sampling_end_time - sampling_start_time
+    print(f"SMC sampling completed! Performed {steps} annealing steps.")
+    print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
+    print(f"Final adaptive covariance scale: {final_cov_scale:.6f} (initial: {initial_cov_scale})")
+
     # Trim histories to actual number of steps
     tempering_param_history = lmbda_history[:steps]
     ess_history = ess_history[:steps]
@@ -207,12 +213,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
 
     # Log evidence from persistent state (Eq. 16 in Karamanis et al. 2025)
     logZ = float(persistent_state.log_Z)
-    
-    sampling_end_time = time.time()
-    sampling_time = sampling_end_time - sampling_start_time
-    print(f"SMC sampling completed! Performed {steps} annealing steps.")
-    print(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
-    print(f"Final adaptive covariance scale: {final_cov_scale:.6f} (initial: {initial_cov_scale})")
     
     # Extract final particles and weights from persistent ensemble
     final_particles = persistent_state.particles
