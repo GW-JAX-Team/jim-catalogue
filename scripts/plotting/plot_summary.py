@@ -33,7 +33,7 @@ WAVEFORM = "IMRPhenomPv2_PM"
 # Sampler run IDs to include in summary plots
 # Set to None to use the most recent run for each sampler
 SAMPLER_RUN_IDS = {
-    'flowmc': 'batch_adaptive-SS',
+    'flowmc': 'batch_early-stop',
     'blackjax-ns-aw': 'batch_final',
     'blackjax-smc': 'batch_TESS-050_Nparti-1k_Nstep-100',
     'blackjax-nss': 'batch_Nlive-1k_Nstep-10',
@@ -135,6 +135,7 @@ class SamplerData:
     log_evidence_err: dict = field(default_factory=dict)
     js_divergences: dict = field(default_factory=dict)  # Per-parameter JSD (normalized names)
     n_detectors: dict = field(default_factory=dict)
+    network_snr: dict = field(default_factory=dict)  # Network matched-filter SNR from Bilby posterior
 
 
 def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) -> Optional[SamplerData]:
@@ -249,6 +250,7 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
                 data.log_evidence = cache['log_evidence']
                 data.log_evidence_err = cache['log_evidence_err']
                 data.n_detectors = cache['n_detectors']
+                data.network_snr = cache.get('network_snr', {})
                 
                 return data
         except Exception as e:
@@ -298,7 +300,18 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
                 # For Bilby/dynesty, ESS is just the number of samples (same for all params)
                 n_samples = len(res.posterior)
                 data.ess[event] = n_samples
-                
+
+                # Network matched-filter SNR: median of sqrt(sum_det(|rho_mf|^2))
+                # Uses matched-filter SNR (not optimal) as it reflects the actual
+                # observed signal strength in the data, i.e. how noisy the event is.
+                mf_snr_cols = [c for c in res.posterior.columns if c.endswith('_matched_filter_snr')]
+                if mf_snr_cols:
+                    snr_sq = sum(
+                        np.abs(res.posterior[c].values) ** 2
+                        for c in mf_snr_cols
+                    )
+                    data.network_snr[event] = float(np.median(np.sqrt(snr_sq)))
+
         except Exception as e:
             print(f"  Warning: Failed to load Bilby result for {event}: {e}")
             continue
@@ -315,6 +328,7 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
             'log_evidence': {k: float(v) for k, v in data.log_evidence.items()},
             'log_evidence_err': {k: float(v) for k, v in data.log_evidence_err.items()},
             'n_detectors': {k: int(v) for k, v in data.n_detectors.items()},
+            'network_snr': {k: float(v) for k, v in data.network_snr.items()},
         }
         with open(cache_file, 'w') as f:
             json.dump(cache, f, indent=2)
@@ -352,6 +366,101 @@ def fill_missing_n_detectors(sampler_data: dict, bilby_data: SamplerData):
 # =============================================================================
 # Plotting functions
 # =============================================================================
+
+
+def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
+                     common_events: list, output_dir: Path):
+    """Plot sampling time vs network matched-filter SNR derived from Bilby posteriors.
+
+    Log-log scatter plot with:
+    - X-axis: network matched-filter SNR (median of sqrt(Σ|ρ_mf|²) over posterior)
+    - Y-axis: sampling time (minutes)
+    - Colors: different samplers
+    - Shapes: number of detectors
+
+    Matched-filter SNR uses the actual data (d|h)/(h|h)^½ and therefore reflects
+    the observed signal strength against the noise realisation — a proxy for how
+    'difficult' each event is to analyse.
+    """
+    print("\nPlotting sampling time vs network SNR...")
+
+    network_snr = bilby_data.network_snr
+    if not network_snr:
+        print("  No network SNR available from Bilby — skipping plot")
+        return
+
+    fig, ax = plt.subplots(figsize=(10, 8))
+
+    all_data = {**sampler_data, 'bilby': bilby_data}
+
+    samplers_plotted: set = set()
+    n_dets_plotted: set = set()
+
+    for sampler, data in all_data.items():
+        if data is None:
+            print(f"  Warning: No data for {sampler}")
+            continue
+
+        snr_list = []
+        time_list = []
+        n_det_list = []
+
+        for event in common_events:
+            if event not in network_snr:
+                continue
+            if event not in data.runtime_minutes:
+                continue
+            if event not in data.n_detectors:
+                continue
+
+            snr_list.append(network_snr[event])
+            time_list.append(data.runtime_minutes[event])
+            n_det_list.append(data.n_detectors[event])
+
+        if not snr_list:
+            print(f"  Warning: No valid data points for {sampler}")
+            continue
+
+        print(f"  {sampler}: {len(snr_list)} events")
+        samplers_plotted.add(sampler)
+
+        for n_det in sorted(set(n_det_list)):
+            mask = np.array(n_det_list) == n_det
+            if not np.any(mask):
+                continue
+
+            snr_filtered = np.array(snr_list)[mask]
+            time_filtered = np.array(time_list)[mask]
+            n_dets_plotted.add(n_det)
+
+            ax.scatter(snr_filtered, time_filtered,
+                       color=COLORS[sampler], marker=MARKERS[n_det],
+                       s=50, alpha=0.5, linewidths=0)
+
+    legend_elements = []
+    for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor=COLORS[sampler], markersize=8,
+                                      label=SAMPLER_NAMES[sampler], markeredgewidth=0))
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    for n_det in sorted(n_dets_plotted):
+        legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
+                                      markerfacecolor='black', markersize=8,
+                                      label=f'{n_det} detectors', markeredgewidth=0))
+
+    ax.set_xscale('log')
+    ax.set_yscale('log')
+    ax.set_xlabel('Network Matched-Filter SNR (median over Bilby posterior)', fontsize=12)
+    ax.set_ylabel('Sampling Time (minutes)', fontsize=12)
+    ax.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax.legend(handles=legend_elements, loc='best', fontsize=9)
+
+    plt.tight_layout()
+    output_file = output_dir / "time_vs_snr.pdf"
+    plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved: {output_file.name}")
+
 
 def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData, 
                                    common_events: list, output_dir: Path):
@@ -448,7 +557,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     ax.set_xlabel('Number of Likelihood Evaluations', fontsize=12)
     ax.set_ylabel('Sampling Time (minutes)', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
-    ax.legend(handles=legend_elements, loc='best', fontsize=9)
+    ax.legend(handles=legend_elements, loc='upper left', fontsize=9)
     
     plt.tight_layout()
     output_file = output_dir / "time_vs_likelihood_evals.pdf"
@@ -913,11 +1022,16 @@ def main():
     
     # Fill missing n_detectors from Bilby data
     fill_missing_n_detectors(sampler_data, bilby_data)
-    
+
+    print(f"  Network SNR available for {len(bilby_data.network_snr)} Bilby events")
+
     # Generate all plots
     print("\nGenerating plots...")
     print("-" * 50)
-    
+
+    # Plot 0: Sampling time vs SNR
+    plot_time_vs_snr(sampler_data, bilby_data, common_events, output_dir)
+
     # Plot 1: Sampling time vs likelihood evaluations
     plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir)
     
