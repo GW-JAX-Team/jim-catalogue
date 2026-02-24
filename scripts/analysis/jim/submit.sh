@@ -127,9 +127,9 @@ fi
 
 OUTDIR="$REPO_ROOT/outdir/$WAVEFORM_DIR/$SAMPLER"
 
-echo "=============================="
+echo "==============================="
 echo "Jim Catalogue Job Submission"
-echo "=============================="
+echo "==============================="
 echo "Sampler: $SAMPLER"
 echo "Run ID: $RUN_ID"
 echo "Waveform: $WAVEFORM"
@@ -139,7 +139,7 @@ echo "Likelihood type: $LIKELIHOOD_TYPE (0=base, 1=phase marginalized)"
 if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
 fi
-echo "============================="
+echo "=============================="
 
 # Counters
 N_SUBMITTED=0
@@ -197,12 +197,11 @@ submit_pass() {
             echo "ERROR: sbatch failed for $EVENT (pass $PASS)"
         fi
     done
-
-    echo "$N_PASS"
 }
 
 # Initial submission pass
 submit_pass 1
+sleep "$RETRY_DELAY"
 
 # Retry passes to catch jobs cancelled immediately by the cluster
 for RETRY in $(seq 2 $((MAX_RETRIES + 1))); do
