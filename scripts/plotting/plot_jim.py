@@ -409,6 +409,15 @@ def main():
         print("No events to process.")
         return
     
+    # Load existing JS divergences so skipped events are preserved
+    plot_dir = base / "plots" / waveform / args.sampler / run_id
+    js_csv = plot_dir / "js_divergences.csv"
+    existing_js = {}
+    if js_csv.exists():
+        existing_df = pd.read_csv(js_csv)
+        for _, row in existing_df.iterrows():
+            existing_js[row['event']] = row.to_dict()
+
     # Prepare arguments for multiprocessing
     plot_args = [(event, args.sampler, run_id, waveform, args.base_dir) for event in events]
     
@@ -443,11 +452,12 @@ def main():
     
     # Save all JS divergences to CSV with flagging column
     if all_js_divergences:
-        plot_dir = base / "plots" / waveform / args.sampler / run_id
-        js_csv = plot_dir / "js_divergences.csv"
+        # Merge new results into existing_js (new results overwrite any previous entry)
+        for row in all_js_divergences:
+            existing_js[row['event']] = row
         
-        # Create DataFrame and reorder columns: flagged, event, then parameters
-        js_df = pd.DataFrame(all_js_divergences)
+        # Create DataFrame from merged dict and reorder columns: flagged, event, then parameters
+        js_df = pd.DataFrame(list(existing_js.values()))
         param_cols = [col for col in js_df.columns if col not in ['event', 'flagged']]
         js_df = js_df[['flagged', 'event'] + param_cols]
         
@@ -460,7 +470,10 @@ def main():
         else:
             print(f"No events flagged (all JS divergences < {JSD_THRESHOLD})")
     else:
-        print(f"\nNo JS divergences to save.")
+        if existing_js:
+            print(f"\nNo new JS divergences computed, but {len(existing_js)} existing entries preserved in {js_csv}")
+        else:
+            print(f"\nNo JS divergences to save.")
 
 
 if __name__ == "__main__":
