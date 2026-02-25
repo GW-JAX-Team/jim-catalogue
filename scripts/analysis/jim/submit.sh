@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Submit jobs for jim-catalogue sampler
-# Builds a pending-event list and submits a single SLURM array job.
+# Creates individual job scripts from template and submits them to SLURM
 
 # Define usage
 usage() {
@@ -47,11 +47,12 @@ TEST_MODE=0
 LIKELIHOOD_TYPE=0
 
 # Set transform mode default based on sampler
-# BlackJAX NSS: default is 15; flowMC and others: default is 0
+# BlackJAX SMC and NSS: default is 15
+# flowMC and others: default is 0
 if [ "$SAMPLER" = "blackjax-nss" ]; then
     TRANSFORM_MODE=15
 else
-    TRANSFORM_MODE=0
+TRANSFORM_MODE=0
 fi
 
 # Parse command line arguments
@@ -85,10 +86,10 @@ cd $SCRIPT_DIR
 # Create directories
 mkdir -p slurm_scripts
 
-# Array template file
-ARRAY_TEMPLATE_FILE="template.sh"
-if [ ! -f "$ARRAY_TEMPLATE_FILE" ]; then
-    echo "Error: Array template file $ARRAY_TEMPLATE_FILE not found!"
+# Template file
+TEMPLATE_FILE="template.sh"
+if [ ! -f "$TEMPLATE_FILE" ]; then
+    echo "Error: Template file $TEMPLATE_FILE not found!"
     exit 1
 fi
 
@@ -138,62 +139,101 @@ echo "Likelihood type: $LIKELIHOOD_TYPE (0=base, 1=phase marginalized)"
 if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
 fi
-echo "==============================="
+echo "=============================="
 
-# Build the list of pending events, skipping those already done
-ARRAY_JOB_NAME="${SAMPLER}_${RUN_ID}"
-EVENTS_FILE="slurm_scripts/events_${ARRAY_JOB_NAME}_$(date +%Y%m%d_%H%M%S).txt"
-LOG_DIR="$OUTDIR/$RUN_ID/slurm_logs"
-mkdir -p "$LOG_DIR"
-
+# Counters
+N_SUBMITTED=0
 N_SKIPPED_DONE=0
-> "$EVENTS_FILE"
+N_SKIPPED_RUNNING=0
 
-for EVENT in $EVENT_LIST; do
-    EVENT_DIR="$OUTDIR/$RUN_ID/$EVENT"
-    if [ -f "$EVENT_DIR/samples.csv" ] || [ -f "$EVENT_DIR/samples.npz" ]; then
-        N_SKIPPED_DONE=$((N_SKIPPED_DONE + 1))
-        continue
+# Number of retry passes after the initial submission (to catch immediately-cancelled jobs)
+MAX_RETRIES=10
+RETRY_DELAY=15  # seconds to wait between passes
+
+submit_pass() {
+    local PASS=$1
+    local N_PASS=0
+
+    # Fetch all currently queued job names matching this sampler/run once per pass
+    QUEUED_JOBS=$(squeue -u "$USER" --format="%j" --noheader 2>/dev/null | grep "_${SAMPLER}_${RUN_ID}$" || true)
+
+    for EVENT in $EVENT_LIST; do
+        EVENT_DIR="$OUTDIR/$RUN_ID/$EVENT"
+
+        # Skip if already completed
+        if [ -f "$EVENT_DIR/samples.csv" ] || [ -f "$EVENT_DIR/samples.npz" ]; then
+            [ "$PASS" -eq 1 ] && N_SKIPPED_DONE=$((N_SKIPPED_DONE + 1))
+            continue
+        fi
+
+        # Skip if already in queue
+        JOB_NAME="${EVENT}_${SAMPLER}_${RUN_ID}"
+        if echo "$QUEUED_JOBS" | grep -qx "$JOB_NAME"; then
+            [ "$PASS" -eq 1 ] && N_SKIPPED_RUNNING=$((N_SKIPPED_RUNNING + 1))
+            continue
+        fi
+
+        # Create output directory
+        mkdir -p "$EVENT_DIR"
+
+        # Generate job script from template
+        JOB_SCRIPT="slurm_scripts/submit_${JOB_NAME}.sh"
+        cp "$TEMPLATE_FILE" "$JOB_SCRIPT"
+        sed -i "s|{{{JOB_NAME}}}|$JOB_NAME|g" "$JOB_SCRIPT"
+        sed -i "s|{{{EVENT}}}|$EVENT|g" "$JOB_SCRIPT"
+        sed -i "s|{{{SAMPLER}}}|$SAMPLER|g" "$JOB_SCRIPT"
+        sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$JOB_SCRIPT"
+        sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$JOB_SCRIPT"
+        sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$JOB_SCRIPT"
+        sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$JOB_SCRIPT"
+        sed -i "s|{{{LIKELIHOOD_TYPE}}}|$LIKELIHOOD_TYPE|g" "$JOB_SCRIPT"
+        chmod +x "$JOB_SCRIPT"
+
+        if sbatch "$JOB_SCRIPT"; then
+            echo "Submitted job for $EVENT (pass $PASS)"
+            N_SUBMITTED=$((N_SUBMITTED + 1))
+            N_PASS=$((N_PASS + 1))
+        else
+            echo "ERROR: sbatch failed for $EVENT (pass $PASS)"
+        fi
+    done
+}
+
+# Initial submission pass
+submit_pass 1
+sleep 10
+
+# Retry passes to catch jobs cancelled immediately by the cluster
+for RETRY in $(seq 2 $((MAX_RETRIES + 1))); do
+    N_IN_QUEUE=$(squeue -u "$USER" --format="%j" --noheader 2>/dev/null | grep -c "_${SAMPLER}_${RUN_ID}$" || true)
+    N_DONE=$(find "$OUTDIR/$RUN_ID/" -name "samples.csv" -o -name "samples.npz" 2>/dev/null | wc -l)
+    N_ACCOUNTED=$((N_IN_QUEUE + N_DONE))
+    N_TOTAL_EVENTS=$(echo "$EVENT_LIST" | wc -w)
+
+    if [ "$N_ACCOUNTED" -ge "$N_TOTAL_EVENTS" ]; then
+        break
     fi
-    mkdir -p "$EVENT_DIR"
-    echo "$EVENT" >> "$EVENTS_FILE"
+
+    echo "=============================="
+    echo "Retry pass $((RETRY - 1))/$MAX_RETRIES: $N_ACCOUNTED/$N_TOTAL_EVENTS accounted for, waiting ${RETRY_DELAY}s..."
+    echo "=============================="
+    sleep "$RETRY_DELAY"
+    N_BEFORE=$N_SUBMITTED
+    submit_pass "$RETRY"
+    if [ "$((N_SUBMITTED - N_BEFORE))" -eq 0 ]; then
+        break
+    fi
 done
 
-N_PENDING=$(wc -l < "$EVENTS_FILE")
-
-if [ "$N_PENDING" -eq 0 ]; then
-    echo "All events already done. Nothing to submit."
-    rm "$EVENTS_FILE"
-    echo "==============================="
-    echo "Already done: $N_SKIPPED_DONE"
-    echo "==============================="
-    exit 0
-fi
-
-# Generate the array job script from the template
-ARRAY_SCRIPT="slurm_scripts/array_${ARRAY_JOB_NAME}.sh"
-cp "$ARRAY_TEMPLATE_FILE" "$ARRAY_SCRIPT"
-sed -i "s|{{{ARRAY_JOB_NAME}}}|$ARRAY_JOB_NAME|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{SAMPLER}}}|$SAMPLER|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{LOG_DIR}}}|$LOG_DIR|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{LIKELIHOOD_TYPE}}}|$LIKELIHOOD_TYPE|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{EVENTS_FILE}}}|$(realpath "$EVENTS_FILE")|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{N_EVENTS}}}|$N_PENDING|g" "$ARRAY_SCRIPT"
-chmod +x "$ARRAY_SCRIPT"
-
-# Submit the array job
-SBATCH_OUTPUT=$(sbatch "$ARRAY_SCRIPT")
-echo "$SBATCH_OUTPUT"
-JOB_ID=$(echo "$SBATCH_OUTPUT" | awk '{print $NF}')
-
-echo "==============================="
+N_IN_QUEUE=$(squeue -u "$USER" --format="%j" --noheader 2>/dev/null | grep -c "_${SAMPLER}_${RUN_ID}$" || true)
+N_TOTAL=$((N_SUBMITTED + N_SKIPPED_DONE + N_SKIPPED_RUNNING))
+echo "=============================="
 echo "Submission summary"
-echo "==============================="
-echo "Already done:  $N_SKIPPED_DONE"
-echo "Submitted:     $N_PENDING tasks (array job $JOB_ID)"
-echo "Events file:   $EVENTS_FILE"
-echo "==============================="
+echo "=============================="
+echo "Already done:     $N_SKIPPED_DONE"
+echo "Already running:  $N_SKIPPED_RUNNING"
+echo "Submitted:        $N_SUBMITTED"
+echo "Total events:     $N_TOTAL"
+echo ""
+echo "In queue now:     $N_IN_QUEUE"
+echo "=============================="
