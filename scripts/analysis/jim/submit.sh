@@ -147,7 +147,7 @@ N_SKIPPED_DONE=0
 N_SKIPPED_RUNNING=0
 
 # Number of retry passes after the initial submission (to catch immediately-cancelled jobs)
-MAX_RETRIES=5
+MAX_RETRIES=10
 RETRY_DELAY=10  # seconds to wait between passes
 
 submit_pass() {
