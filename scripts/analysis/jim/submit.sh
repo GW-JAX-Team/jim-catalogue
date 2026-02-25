@@ -16,6 +16,7 @@ usage() {
     echo "                        3: Periodic boundary test (14 events)"
     echo "                        4: SMC debug (3 events)"
     echo "                        5: 30 fastest events"
+    echo "                        <event>: Run a single named event (e.g. GW150914_095045)"
     echo "  -m transform_mode     Transform mode for SMC/NSS/flowMC (default: 0 for flowMC and SMC, 15 for NSS)"
     echo "                        SMC/NSS/flowMC can use different transform options (0, 5, 11-15)"
     echo "  -l likelihood_type    Likelihood type (default: 0)"
@@ -68,8 +69,8 @@ while getopts "r:w:t:m:l:" opt; do
 done
 
 # Validate test mode
-if ! [[ "$TEST_MODE" =~ ^[0-5]$ ]]; then
-    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0, 1, 2, 3, 4, or 5."
+if ! [[ "$TEST_MODE" =~ ^[0-5]$ ]] && ! [[ "$TEST_MODE" =~ ^GW[0-9]+ ]]; then
+    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0-5 or an event name (e.g. GW150914_095045)."
     usage
 fi
 
@@ -94,7 +95,10 @@ if [ ! -f "$TEMPLATE_FILE" ]; then
 fi
 
 # Get event list based on test mode
-if [ "$TEST_MODE" -eq 1 ]; then
+if [[ "$TEST_MODE" =~ ^GW ]]; then
+    echo "Running single event: $TEST_MODE"
+    EVENT_LIST="$TEST_MODE"
+elif [ "$TEST_MODE" -eq 1 ]; then
     echo "Test mode 1: running GW150914_095045 only"
     EVENT_LIST="GW150914_095045"
 elif [ "$TEST_MODE" -eq 2 ]; then
