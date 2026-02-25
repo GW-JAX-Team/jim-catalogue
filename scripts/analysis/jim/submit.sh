@@ -218,8 +218,9 @@ for RETRY in $(seq 2 $((MAX_RETRIES + 1))); do
     echo "Retry pass $((RETRY - 1))/$MAX_RETRIES: $N_ACCOUNTED/$N_TOTAL_EVENTS accounted for, waiting ${RETRY_DELAY}s..."
     echo "=============================="
     sleep "$RETRY_DELAY"
-    N_RETRIED=$(submit_pass "$RETRY")
-    if [ "$N_RETRIED" -eq 0 ]; then
+    N_BEFORE=$N_SUBMITTED
+    submit_pass "$RETRY"
+    if [ "$((N_SUBMITTED - N_BEFORE))" -eq 0 ]; then
         break
     fi
 done
