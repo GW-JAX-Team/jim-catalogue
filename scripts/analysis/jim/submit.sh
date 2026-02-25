@@ -148,7 +148,7 @@ N_SKIPPED_RUNNING=0
 
 # Number of retry passes after the initial submission (to catch immediately-cancelled jobs)
 MAX_RETRIES=10
-RETRY_DELAY=10  # seconds to wait between passes
+RETRY_DELAY=15  # seconds to wait between passes
 
 submit_pass() {
     local PASS=$1
@@ -201,7 +201,7 @@ submit_pass() {
 
 # Initial submission pass
 submit_pass 1
-sleep "$RETRY_DELAY"
+sleep 10
 
 # Retry passes to catch jobs cancelled immediately by the cluster
 for RETRY in $(seq 2 $((MAX_RETRIES + 1))); do
