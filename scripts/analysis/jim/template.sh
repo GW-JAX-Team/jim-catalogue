@@ -2,7 +2,7 @@
 #SBATCH --job-name={{{ARRAY_JOB_NAME}}}
 #SBATCH --output={{{LOG_DIR}}}/%A_%a.out
 #SBATCH --error={{{LOG_DIR}}}/%A_%a.err
-#SBATCH --time=24:00:00
+#SBATCH --time=2:00:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=128G
