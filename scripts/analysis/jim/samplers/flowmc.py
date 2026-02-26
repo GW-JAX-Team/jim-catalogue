@@ -47,7 +47,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_chains = 1000
     n_local_steps = 100
     n_global_steps = 1000
-    n_training_loops = 20
+    n_training_loops = 50
     n_production_loops = 10
     n_epochs = 20
     

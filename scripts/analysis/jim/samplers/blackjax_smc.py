@@ -25,15 +25,15 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     """Run BlackJAX Adaptive Persistent Sampling SMC with adaptive temperature ladder for a single event."""
 
     # Sampler configuration (edit these values directly to change settings)
-    n_particles = 1_000
+    n_particles = 2_000
     n_mcmc_steps_per_dim = 100
-    absolute_target_ess = 5_000  # Absolute ESS target for convergence
+    absolute_target_ess = 10_000  # Absolute ESS target for convergence
     target_ess = absolute_target_ess / n_particles  # Convert to fraction for the SMC algorithm
     # final_target_ess = 1.0 * absolute_target_ess  # Target ESS to reach at final temperature
     initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
     target_acceptance_rate = 0.234  # Optimal acceptance rate
     scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
-    max_delta_per_step = 1.0  # Max temperature increment per step
+    # max_delta_per_step = 1.0  # Max temperature increment per step
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Adaptive Persistent Sampling SMC - {event_name}")
@@ -54,7 +54,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     print(f"Adaptive temperature ladder with target ESS: {target_ess}")
     print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance (target acceptance: {target_acceptance_rate})")
     print(f"Initial covariance scale: {initial_cov_scale}, adaptation gain: {scale_adaptation_gain}")
-    print(f"Max temperature increment per step: {max_delta_per_step}")
+    # print(f"Max temperature increment per step: {max_delta_per_step}")
     
     rng_key = jax.random.key(seed)
     rng_key, subkey = jax.random.split(rng_key)
@@ -113,7 +113,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         initial_parameter_value=extend_params(init_params),
         num_mcmc_steps=n_mcmc_steps,
         target_ess=target_ess,
-        max_delta_per_step=max_delta_per_step,
+        # max_delta_per_step=max_delta_per_step,
     )
     
     state = smc_alg.init(initial_position)  # type: ignore
@@ -271,7 +271,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'final_cov_scale': final_cov_scale,
         'target_acceptance_rate': target_acceptance_rate,
         'scale_adaptation_gain': scale_adaptation_gain,
-        'max_delta_per_step': max_delta_per_step,
+        # 'max_delta_per_step': max_delta_per_step,
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
