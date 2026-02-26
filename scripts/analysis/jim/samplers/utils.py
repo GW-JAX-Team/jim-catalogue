@@ -25,16 +25,13 @@ def get_slurm_error_file(output_dir, event_name, sampler_name):
     str or None
         Path to SLURM error file if SLURM_JOB_ID is set, None otherwise
     """
-    slurm_job_id = os.environ.get('SLURM_JOB_ID', None)
-    if slurm_job_id:
-        # Use SLURM_JOB_NAME if available (matches %x in the --error directive),
-        # otherwise fall back to the legacy {event}_{sampler} pattern.
-        slurm_job_name = os.environ.get('SLURM_JOB_NAME', None)
-        if slurm_job_name:
-            return os.path.join(output_dir, f"{slurm_job_name}.err")
-        # Fallback: reconstruct from path — output_dir is .../sampler/run_id/event
-        run_id = os.path.basename(os.path.dirname(output_dir))
-        return os.path.join(output_dir, f"{event_name}_{sampler_name}_{run_id}.err")
+    array_job_id = os.environ.get('SLURM_ARRAY_JOB_ID', None)
+    array_task_id = os.environ.get('SLURM_ARRAY_TASK_ID', None)
+    if array_job_id and array_task_id:
+        # template.sh uses --error={LOG_DIR}/%A_%a.err
+        # LOG_DIR is one level above the per-event output_dir (sibling "slurm_logs")
+        log_dir = os.path.join(os.path.dirname(output_dir), "slurm_logs")
+        return os.path.join(log_dir, f"{array_job_id}_{array_task_id}.err")
     return None
 
 
