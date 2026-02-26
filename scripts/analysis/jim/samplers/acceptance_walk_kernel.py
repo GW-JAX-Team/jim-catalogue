@@ -108,7 +108,7 @@ def de_rwalk_one_step_unit_cube(
     final_logp = jnp.where(is_accepted, logp_prop, state.logdensity)
     final_logl = jnp.where(is_accepted, logl_prop, state.loglikelihood)
     
-    new_state = StateWithLogLikelihood(final_pos, final_logp, final_logl, state.loglikelihood_birth)
+    new_state = StateWithLogLikelihood(final_pos, final_logp, final_logl, loglikelihood_0)
     likelihood_evals = is_valid.astype(jnp.int32)
     info = DEInfo(is_accepted=is_accepted, evals=n_proposals, likelihood_evals=likelihood_evals)
     
