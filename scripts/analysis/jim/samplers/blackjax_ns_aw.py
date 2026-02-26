@@ -68,7 +68,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     
     def terminate(state):
         """Termination condition: stop when remaining evidence is small."""
-        dlogz = jnp.logaddexp(0, state.logZ_live - state.logZ)
+        dlogz = jnp.logaddexp(0, state.integrator.logZ_live - state.integrator.logZ)
         return jnp.isfinite(dlogz) and dlogz < termination_dlogz
     
     step_fn = jax.jit(nested_sampler.step)
@@ -100,16 +100,16 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
 
     # Transform all particles back to prior space
     print("\nTransforming samples back to prior space...")
-    physical_particles = final_state.particles
+    physical_particles = final_state.particles.position
     for transform in reversed(sample_transforms):
         physical_particles = jax.vmap(transform.backward)(physical_particles)
 
-    logL_birth = final_state.loglikelihood_birth.copy()
+    logL_birth = jnp.array(final_state.particles.loglikelihood_birth)
     logL_birth = jnp.where(jnp.isnan(logL_birth), -jnp.inf, logL_birth)
 
     df = NestedSamples(
         physical_particles,
-        logL=final_state.loglikelihood,
+        logL=final_state.particles.loglikelihood,
         logL_birth=logL_birth,
         logzero=jnp.nan,
         dtype=jnp.float64,
@@ -156,7 +156,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         'logZ_err': logZ_err,
         'kish_ess': kish_ess,  # ESS metrics (Kish ESS from BlackJAX, beta=2 formula)
         'entropy_ess': df.neff(),  # Entropy ESS from anesthetic (beta=1, channel capacity)
-        'n_likelihood_evaluations': int(sum(final_state.inner_kernel_info.n_likelihood_evals))
+        'n_likelihood_evaluations': int(sum(final_state.update_info.n_likelihood_evals))
     }
     
     metadata_file = os.path.join(output_dir, "metadata.json")

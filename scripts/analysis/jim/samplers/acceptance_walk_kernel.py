@@ -11,8 +11,8 @@ import jax
 import jax.numpy as jnp
 
 from blackjax.base import SamplingAlgorithm
-from blackjax.ns.base import PartitionedState, NSState, init as base_init, delete_fn as default_delete_fn
-from blackjax.ns.adaptive import build_kernel as build_adaptive_kernel
+from blackjax.ns.base import StateWithLogLikelihood, NSState, delete_fn as default_delete_fn, init_state_strategy
+from blackjax.ns.adaptive import AdaptiveNSState, build_kernel as build_adaptive_kernel, init as adaptive_init
 
 
 class DEInfo(NamedTuple):
@@ -44,10 +44,10 @@ class DEKernelParams(NamedTuple):
 
 def de_rwalk_one_step_unit_cube(
     rng_key: jax.Array,
-    state: PartitionedState,
+    state: StateWithLogLikelihood,
+    loglikelihood_0: float,
     logprior_fn: callable,
     loglikelihood_fn: callable,
-    loglikelihood_0: float,
     params: DEKernelParams,
     stepper_fn: callable,
     num_survivors: int,
@@ -86,7 +86,7 @@ def de_rwalk_one_step_unit_cube(
         return jnp.logical_and(jnp.logical_not(is_valid), count < max_proposals)
     
     # Run while loop
-    init = (False, rng_key, state.position, state.logprior, jnp.array(0))
+    init = (False, rng_key, state.position, state.logdensity, jnp.array(0))
     is_valid, _, pos_prop, logp_prop, n_proposals = jax.lax.while_loop(cond_fun, body_fun, init)
     
     # Check prior constraint one more time (cheap)
@@ -105,10 +105,10 @@ def de_rwalk_one_step_unit_cube(
     final_pos = jax.tree_util.tree_map(
         lambda p, c: jnp.where(is_accepted, p, c), pos_prop, state.position
     )
-    final_logp = jnp.where(is_accepted, logp_prop, state.logprior)
+    final_logp = jnp.where(is_accepted, logp_prop, state.logdensity)
     final_logl = jnp.where(is_accepted, logl_prop, state.loglikelihood)
     
-    new_state = PartitionedState(final_pos, final_logp, final_logl)
+    new_state = StateWithLogLikelihood(final_pos, final_logp, final_logl, state.loglikelihood_birth)
     likelihood_evals = is_valid.astype(jnp.int32)
     info = DEInfo(is_accepted=is_accepted, evals=n_proposals, likelihood_evals=likelihood_evals)
     
@@ -117,10 +117,10 @@ def de_rwalk_one_step_unit_cube(
 
 def de_rwalk_dynamic_unit_cube(
     rng_key: jax.Array,
-    state: PartitionedState,
+    state: StateWithLogLikelihood,
+    loglikelihood_0: float,
     logprior_fn: callable,
     loglikelihood_fn: callable,
-    loglikelihood_0: float,
     params: DEKernelParams,
     stepper_fn: callable,
     num_survivors: int,
@@ -202,7 +202,7 @@ def update_bilby_walks_fn(
     n_delete: int,
 ):
     """Bilby batch-level adaptation for unit cube sampling."""
-    prev_params = ns_state.inner_kernel_params
+    prev_params = ns_state.inner_kernel_params['params']
     
     # Check sentinel value instead of None (JAX-compatible)
     is_uninitialized = prev_params.n_accept_total < 0
@@ -248,13 +248,13 @@ def update_bilby_walks_fn(
 
     num_walks_int = jnp.minimum(jnp.ceil(new_walks_float).astype(jnp.int32), max_mcmc)
     
-    example_particle = jax.tree_util.tree_map(lambda x: x[0], ns_state.particles)
+    example_particle = jax.tree_util.tree_map(lambda x: x[0], ns_state.particles.position)
     flat_particle, _ = jax.flatten_util.ravel_pytree(example_particle)
     n_dim = flat_particle.shape[0]
     
     return DEKernelParams(
-        live_points=ns_state.particles,
-        loglikelihoods=ns_state.loglikelihood,
+        live_points=ns_state.particles.position,
+        loglikelihoods=ns_state.particles.loglikelihood,
         mix=0.5,
         scale=2.38 / jnp.sqrt(2 * n_dim),
         num_walks=jnp.array(num_walks_int, dtype=jnp.int32),
@@ -283,8 +283,8 @@ def bilby_adaptive_de_sampler_unit_cube(
         
     delete_fn = partial(default_delete_fn, num_delete=num_delete)
 
-    def update_fn(ns_state, *args): # args for compatibility with blackjax.ns.adaptive.build_kernel.kernel
-        return update_bilby_walks_fn(
+    def update_fn(rng_key, ns_state, info, current_params):
+        new_params = update_bilby_walks_fn(
             ns_state=ns_state,
             logprior_fn=logprior_fn,
             loglikelihood_fn=loglikelihood_fn,
@@ -292,64 +292,67 @@ def bilby_adaptive_de_sampler_unit_cube(
             max_mcmc=max_mcmc,
             n_delete=num_delete,
         )
-
-    kernel_with_stepper = partial(
-        de_rwalk_dynamic_unit_cube, 
-        stepper_fn=stepper_fn,
-        num_survivors=num_survivors,
-        max_proposals=max_proposals,
-        max_mcmc=max_mcmc,
+        # Track batch stats from this step
+        batch_n_accept = jnp.sum(info.update_info.n_accept)
+        batch_n_likelihood_evals = jnp.sum(info.update_info.n_likelihood_evals)
+        new_params = new_params._replace(
+            n_accept_total=batch_n_accept,
+            n_likelihood_evals_total=batch_n_likelihood_evals
         )
+        return {'params': new_params}
+
+    def inner_kernel(rng_keys, states, loglikelihood_0, *, params):
+        def single(rng_key, state):
+            return de_rwalk_dynamic_unit_cube(
+                rng_key=rng_key,
+                state=state,
+                loglikelihood_0=loglikelihood_0,
+                logprior_fn=logprior_fn,
+                loglikelihood_fn=loglikelihood_fn,
+                params=params,
+                stepper_fn=stepper_fn,
+                num_survivors=num_survivors,
+                max_proposals=max_proposals,
+                max_mcmc=max_mcmc,
+            )
+        return jax.vmap(single)(rng_keys, states)
 
     base_kernel_step = build_adaptive_kernel(
-        logprior_fn,
-        loglikelihood_fn,
         delete_fn,
-        jax.vmap(kernel_with_stepper, in_axes=(0, 0, None, None, None, None)),
+        inner_kernel,
         update_fn,
     )
 
     def init_fn(particles):
-        state = base_init(
-            particles=particles,
+        _init_state_fn = partial(
+            init_state_strategy,
             logprior_fn=jax.vmap(logprior_fn),
             loglikelihood_fn=jax.vmap(loglikelihood_fn),
         )
-        
-        # Calculate proper scale from particle dimensionality
-        example_particle = jax.tree_util.tree_map(lambda x: x[0], particles)
-        flat_particle, _ = jax.flatten_util.ravel_pytree(example_particle)
-        n_dim = flat_particle.shape[0]
-        scale = 2.38 / jnp.sqrt(2 * n_dim)
-        
-        # Create initial DEKernelParams with sentinel value
-        initial_de_params = DEKernelParams(
-            live_points=particles,
-            loglikelihoods=state.loglikelihood,
-            mix=0.5,
-            scale=scale,
-            num_walks=jnp.array(100, dtype=jnp.int32),
-            walks_float=jnp.array(100.0, dtype=jnp.float32),
-            n_accept_total=jnp.array(-1, dtype=jnp.int32),  # Sentinel flag
-            n_likelihood_evals_total=jnp.array(-1, dtype=jnp.int32),  # Sentinel flag
-        )
-        
-        # Set our sentinel state manually
-        return state._replace(inner_kernel_params=initial_de_params)
-    
-    def step_fn(rng_key, state: NSState):
-        new_state, info = base_kernel_step(rng_key, state)
 
-        inner_info = info.inner_kernel_info
-        batch_n_accept = jnp.sum(inner_info.n_accept)
-        batch_n_likelihood_evals = jnp.sum(inner_info.n_likelihood_evals)
-
-        updated_params = new_state.inner_kernel_params._replace(
-            n_accept_total=batch_n_accept,
-            n_likelihood_evals_total=batch_n_likelihood_evals
-        )
+        def init_params_fn(rng_key, ns_state, info, current_params):
+            # Calculate proper scale from particle dimensionality
+            example_particle = jax.tree_util.tree_map(lambda x: x[0], ns_state.particles.position)
+            flat_particle, _ = jax.flatten_util.ravel_pytree(example_particle)
+            n_dim = flat_particle.shape[0]
+            scale = 2.38 / jnp.sqrt(2 * n_dim)
+            
+            # Create initial DEKernelParams with sentinel value
+            initial_de_params = DEKernelParams(
+                live_points=ns_state.particles.position,
+                loglikelihoods=ns_state.particles.loglikelihood,
+                mix=0.5,
+                scale=scale,
+                num_walks=jnp.array(100, dtype=jnp.int32),
+                walks_float=jnp.array(100.0, dtype=jnp.float32),
+                n_accept_total=jnp.array(-1, dtype=jnp.int32),  # Sentinel flag
+                n_likelihood_evals_total=jnp.array(-1, dtype=jnp.int32),  # Sentinel flag
+            )
+            return {'params': initial_de_params}
         
-        final_state = new_state._replace(inner_kernel_params=updated_params)
-        return final_state, info
+        return adaptive_init(particles, _init_state_fn, update_inner_kernel_params_fn=init_params_fn)
+
+    def step_fn(rng_key, state: AdaptiveNSState):
+        return base_kernel_step(rng_key, state)
 
     return SamplingAlgorithm(init_fn, step_fn)
