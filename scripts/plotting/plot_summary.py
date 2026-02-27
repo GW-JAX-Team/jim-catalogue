@@ -462,6 +462,124 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
     print(f"  Saved: {output_file.name}")
 
 
+def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
+                            common_events: list, output_dir: Path):
+    """Plot sampler runtime vs Bilby runtime for each event.
+
+    Log-log scatter plot with:
+    - X-axis: Bilby (dynesty) runtime (minutes) per event
+    - Y-axis: Jim sampler runtime (minutes) per event
+    - Colors: different Jim samplers
+    - Shapes: number of detectors
+    - Diagonal reference lines at 1x, 0.1x, 0.01x Bilby runtime
+    """
+    print("\nPlotting sampler runtime vs Bilby runtime...")
+
+    bilby_times = bilby_data.runtime_minutes
+    if not bilby_times:
+        print("  No runtime data available from Bilby — skipping plot")
+        return
+
+    fig, ax = plt.subplots(figsize=(8, 8))
+
+    samplers_plotted: set = set()
+    n_dets_plotted: set = set()
+    all_sampler_times: list = []
+    all_bilby_plotted: list = []
+
+    all_bilby = [bilby_times[e] for e in common_events if e in bilby_times]
+    if not all_bilby:
+        print("  No overlapping events — skipping plot")
+        plt.close()
+        return
+
+    for sampler, data in sampler_data.items():
+        if data is None:
+            print(f"  Warning: No data for {sampler}")
+            continue
+
+        bilby_time_list = []
+        sampler_time_list = []
+        n_det_list = []
+
+        for event in common_events:
+            if event not in bilby_times:
+                continue
+            if event not in data.runtime_minutes:
+                continue
+            if event not in data.n_detectors:
+                continue
+
+            bilby_time_list.append(bilby_times[event])
+            sampler_time_list.append(data.runtime_minutes[event])
+            n_det_list.append(data.n_detectors[event])
+
+        if not bilby_time_list:
+            print(f"  Warning: No valid data points for {sampler}")
+            continue
+
+        print(f"  {sampler}: {len(bilby_time_list)} events")
+        samplers_plotted.add(sampler)
+
+        for n_det in sorted(set(n_det_list)):
+            mask = np.array(n_det_list) == n_det
+            if not np.any(mask):
+                continue
+
+            bt_filtered = np.array(bilby_time_list)[mask]
+            st_filtered = np.array(sampler_time_list)[mask]
+            n_dets_plotted.add(n_det)
+
+            ax.scatter(bt_filtered, st_filtered,
+                       color=COLORS[sampler], marker=MARKERS[n_det],
+                       s=50, alpha=0.5, linewidths=0)
+            all_sampler_times.extend(st_filtered.tolist())
+            all_bilby_plotted.extend(bt_filtered.tolist())
+
+    # Add diagonal reference lines — span many decades so they reach the axes edges
+    t_range = np.array([1e-3, 1e6])
+    ax.plot(t_range, t_range, 'k-', lw=1.0, alpha=0.6, label='1× Bilby')
+    for factor, ls in [(0.1, '--'), (0.01, ':')]:
+        ax.plot(t_range, factor * t_range, color='grey', lw=1.0, alpha=0.6,
+                linestyle=ls, label=f'{factor}× Bilby')
+
+    # Build legend
+    legend_elements = []
+    for sampler in sorted(samplers_plotted, key=lambda x: list(sampler_data.keys()).index(x)):
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor=COLORS[sampler], markersize=8,
+                                      label=SAMPLER_NAMES[sampler], markeredgewidth=0))
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    for n_det in sorted(n_dets_plotted):
+        legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
+                                      markerfacecolor='black', markersize=8,
+                                      label=f'{n_det} detectors', markeredgewidth=0))
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    legend_elements.append(Line2D([0], [0], color='k', lw=1.0, label='1× Bilby'))
+    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle='--', label='0.1× Bilby'))
+    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle=':', label='0.01× Bilby'))
+
+    ax.set_xscale('log')
+    ax.set_yscale('log')
+    ax.set_xlabel('Bilby (dynesty) Runtime (minutes)', fontsize=12)
+    ax.set_ylabel('Sampler Runtime (minutes)', fontsize=12)
+    pad = 0.2  # half-decade padding
+    if all_bilby_plotted:
+        ax.set_xlim(10 ** (np.log10(min(all_bilby_plotted)) - pad),
+                    10 ** (np.log10(max(all_bilby_plotted)) + pad))
+    if all_sampler_times:
+        ax.set_ylim(10 ** (np.log10(min(all_sampler_times)) - pad),
+                    10 ** (np.log10(max(all_sampler_times)) + pad))
+    ax.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax.legend(handles=legend_elements, loc='best', fontsize=9)
+
+    plt.tight_layout()
+    output_file = output_dir / "time_vs_bilby_time.pdf"
+    plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved: {output_file.name}")
+
+
 def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData, 
                                    common_events: list, output_dir: Path):
     """Plot sampling time vs number of likelihood evaluations.
@@ -561,6 +679,115 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     
     plt.tight_layout()
     output_file = output_dir / "time_vs_likelihood_evals.pdf"
+    plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved: {output_file.name}")
+
+
+def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerData,
+                                        common_events: list, output_dir: Path):
+    """Plot (sampler time / Bilby time) vs (sampler N_likelihood / Bilby N_likelihood).
+
+    Log-log scatter plot with:
+    - X-axis: sampler likelihood evaluations normalised by Bilby's for the same event
+    - Y-axis: sampler runtime normalised by Bilby's for the same event
+    - Colors: different Jim samplers
+    - Shapes: number of detectors
+    - Diagonal reference line at y = x (equal cost ratio)
+    """
+    print("\nPlotting time ratio vs likelihood ratio relative to Bilby...")
+
+    bilby_times = bilby_data.runtime_minutes
+    bilby_evals = bilby_data.n_likelihood_evals
+
+    if not bilby_times or not bilby_evals:
+        print("  No Bilby runtime/likelihood data available — skipping plot")
+        return
+
+    fig, ax = plt.subplots(figsize=(8, 8))
+
+    samplers_plotted: set = set()
+    n_dets_plotted: set = set()
+    all_x: list = []
+    all_y: list = []
+
+    for sampler, data in sampler_data.items():
+        if data is None:
+            print(f"  Warning: No data for {sampler}")
+            continue
+
+        x_list = []
+        y_list = []
+        n_det_list = []
+
+        for event in common_events:
+            if event not in bilby_times or event not in bilby_evals:
+                continue
+            if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
+                continue
+            if event not in data.n_detectors:
+                continue
+
+            x_list.append(data.n_likelihood_evals[event] / bilby_evals[event])
+            y_list.append(data.runtime_minutes[event] / bilby_times[event])
+            n_det_list.append(data.n_detectors[event])
+
+        if not x_list:
+            print(f"  Warning: No valid data points for {sampler}")
+            continue
+
+        print(f"  {sampler}: {len(x_list)} events")
+        samplers_plotted.add(sampler)
+
+        for n_det in sorted(set(n_det_list)):
+            mask = np.array(n_det_list) == n_det
+            if not np.any(mask):
+                continue
+
+            x_filtered = np.array(x_list)[mask]
+            y_filtered = np.array(y_list)[mask]
+            n_dets_plotted.add(n_det)
+
+            ax.scatter(x_filtered, y_filtered,
+                       color=COLORS[sampler], marker=MARKERS[n_det],
+                       s=50, alpha=0.5, linewidths=0)
+            all_x.extend(x_filtered.tolist())
+            all_y.extend(y_filtered.tolist())
+
+    # Reference line y = x spanning well beyond the data range
+    ref = np.array([1e-6, 1e6])
+    ax.plot(ref, ref, 'k-', lw=1.0, alpha=0.6, label='Same cost/eval as Bilby')
+
+    # Build legend
+    legend_elements = []
+    for sampler in sorted(samplers_plotted, key=lambda s: list(sampler_data.keys()).index(s)):
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor=COLORS[sampler], markersize=8,
+                                      label=SAMPLER_NAMES[sampler], markeredgewidth=0))
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    for n_det in sorted(n_dets_plotted):
+        legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
+                                      markerfacecolor='black', markersize=8,
+                                      label=f'{n_det} detectors', markeredgewidth=0))
+    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    legend_elements.append(Line2D([0], [0], color='k', lw=1.0, label='Bilby'))
+
+    ax.set_xscale('log')
+    ax.set_yscale('log')
+    ax.set_xlabel('Likelihood Evaluations / Bilby Likelihood Evaluations', fontsize=12)
+    ax.set_ylabel('Runtime / Bilby Runtime', fontsize=12)
+    pad = 0.2  # half-decade padding
+    if all_x:
+        ax.set_xlim(10 ** (np.log10(min(all_x)) - pad),
+                    10 ** (np.log10(max(all_x)) + pad))
+    if all_y:
+        ax.set_ylim(10 ** (np.log10(min(all_y)) - pad),
+                    10 ** (np.log10(max(all_y)) + pad))
+    ax.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax.legend(handles=legend_elements, loc='lower right', fontsize=9)
+
+    plt.tight_layout()
+    output_file = output_dir / "time_ratio_vs_likelihood_ratio.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
     print(f"  Saved: {output_file.name}")
@@ -1032,10 +1259,16 @@ def main():
     # Plot 0: Sampling time vs SNR
     plot_time_vs_snr(sampler_data, bilby_data, common_events, output_dir)
 
-    # Plot 1: Sampling time vs likelihood evaluations
+    # Plot 1: Sampler runtime vs Bilby runtime
+    plot_time_vs_bilby_time(sampler_data, bilby_data, common_events, output_dir)
+
+    # Plot 2a: Sampling time vs likelihood evaluations
     plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir)
-    
-    # Plot 2: Time per ESS vs likelihood evals per ESS
+
+    # Plot 2b: Time ratio vs likelihood ratio relative to Bilby
+    plot_time_ratio_vs_likelihood_ratio(sampler_data, bilby_data, common_events, output_dir)
+
+    # Plot 2c: Time per ESS vs likelihood evals per ESS
     plot_time_per_ess_vs_likelihood_per_ess(sampler_data, bilby_data, common_events, output_dir)
     
     # Plot 3: ESS vs sampling time
