@@ -41,3 +41,6 @@ python run_sampler.py {{{SAMPLER}}} \
 # Move logs to event output directory
 mv "{{{LOG_DIR}}}/${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.out" "$EVENT_DIR/" 2>/dev/null || true
 mv "{{{LOG_DIR}}}/${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.err" "$EVENT_DIR/" 2>/dev/null || true
+
+# Print GPU info
+nvidia-smi
