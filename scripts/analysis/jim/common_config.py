@@ -40,7 +40,6 @@ from jimgw.core.single_event.transforms import (
 # Path configurations
 # =============================================================================
 
-import os
 # Use relative path from this script to find repo root
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(_SCRIPT_DIR)))
@@ -591,7 +590,7 @@ def create_periodic_handler(prior, sample_transforms, sampler_type):
 # Complete setup function
 # =============================================================================
 
-def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw", 
+def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
                                    outdir=None, waveform=None,
                                    transform_mode=0, likelihood_type=0):
     """
