@@ -17,7 +17,7 @@ usage() {
     echo "                        4: SMC debug (3 events)"
     echo "                        5: 30 fastest events"
     echo "                        <event>: Run a single named event (e.g. GW150914_095045)"
-    echo "  -m transform_mode     Transform mode for SMC/NSS/flowMC (default: 0 for flowMC and SMC, 15 for NSS)"
+    echo "  -m transform_mode     Transform mode for SMC/NSS/flowMC (default: 0)"
     echo "                        SMC/NSS/flowMC can use different transform options (0, 5, 11-15)"
     echo "  -l likelihood_type    Likelihood type (default: 0)"
     echo "                        0: Base likelihood"
@@ -46,14 +46,7 @@ RUN_ID="test"
 WAVEFORM="IMRPhenomPv2"
 TEST_MODE=0
 LIKELIHOOD_TYPE=0
-
-# Set transform mode default based on sampler
-# BlackJAX NSS: default is 15; flowMC and others: default is 0
-if [ "$SAMPLER" = "blackjax-nss" ]; then
-    TRANSFORM_MODE=15
-else
-    TRANSFORM_MODE=0
-fi
+TRANSFORM_MODE=0
 
 # Parse command line arguments
 while getopts "r:w:t:m:l:" opt; do
