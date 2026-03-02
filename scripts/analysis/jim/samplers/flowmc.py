@@ -197,6 +197,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     assert isinstance(jim, Jim)
     chains = jim.sampler.resources["positions_production"].data
 
+    # Compute actual training loops completed (may be less than n_training_loops due to early stopping)
+    actual_training_loops = jim.sampler.strategies["check_early_stop"]._call_count
+
     samples = chains.reshape(-1, prior.n_dims)
     n_samples = samples.shape[0]
 
@@ -252,6 +255,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_local_steps': n_local_steps,
         'n_global_steps': n_global_steps,
         'n_training_loops': n_training_loops,
+        'n_training_loops_actual': actual_training_loops,
         'n_production_loops': n_production_loops,
         'n_epochs': n_epochs,
         'mala_step_size': mala_step_size.tolist() if isinstance(mala_step_size, jnp.ndarray) else mala_step_size,
@@ -274,7 +278,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'n_samples_downsampled': downsample_size,
         'downsample_seed': downsample_seed,
         'effective_sample_size': {key: float(az.ess(np.array(chains[:, :, i]))) for i, key in enumerate(parameter_names)},
-        'n_likelihood_evaluations': n_chains * (n_local_steps + n_global_steps) * (n_training_loops + n_production_loops)
+        'n_likelihood_evaluations': n_chains * (n_local_steps + n_global_steps) * (actual_training_loops + n_production_loops)
     }
     
     metadata_file = os.path.join(output_dir, "metadata.json")
