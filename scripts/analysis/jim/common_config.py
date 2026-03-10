@@ -11,7 +11,7 @@ import jax.numpy as jnp
 jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.single_event.detector import get_detector_preset
-from jimgw.core.single_event.likelihood import BaseTransientLikelihoodFD, PhaseMarginalizedLikelihoodFD
+from jimgw.core.single_event.likelihood import TransientLikelihoodFD
 from jimgw.core.single_event.waveform import RippleIMRPhenomPv2
 from jimgw.core.single_event.data import Data, PowerSpectrum
 from jimgw.core.prior import (
@@ -428,24 +428,16 @@ def setup_likelihood(data_dump, ifos, waveform, likelihood_type=0):
     f_min = {ifo.name: ifo.minimum_frequency for ifo in data_dump.interferometers}
     f_max = {ifo.name: ifo.maximum_frequency for ifo in data_dump.interferometers}
     
-    if likelihood_type == 0:
-        return BaseTransientLikelihoodFD(
-            ifos,
-            waveform=waveform,
-            trigger_time=trigger_time,
-            f_min=f_min,
-            f_max=f_max,
-        )
-    elif likelihood_type == 1:
-        return PhaseMarginalizedLikelihoodFD(
-            ifos,
-            waveform=waveform,
-            trigger_time=trigger_time,
-            f_min=f_min,
-            f_max=f_max,
-        )
-    else:
+    if likelihood_type not in (0, 1):
         raise ValueError(f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalized.")
+    return TransientLikelihoodFD(
+        ifos,
+        waveform=waveform,
+        trigger_time=trigger_time,
+        f_min=f_min,
+        f_max=f_max,
+        marginalize_phase=(likelihood_type == 1),
+    )
 
 
 # =============================================================================
