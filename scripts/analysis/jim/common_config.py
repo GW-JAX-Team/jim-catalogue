@@ -89,7 +89,7 @@ def setup_detectors(data_dump):
         jim_data = Data.from_fd(
             fd_strain=ifo_bilby.frequency_domain_strain,
             frequencies=ifo_bilby.frequency_array,
-            epoch=ifo_bilby.start_time,
+            start_time=ifo_bilby.start_time,
             name=ifo_name + "_fd_data",
         )
         ifo_jim.set_data(jim_data)
