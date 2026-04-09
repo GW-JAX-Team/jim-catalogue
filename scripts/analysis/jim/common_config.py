@@ -44,7 +44,7 @@ from jimgw.core.single_event.transforms import (
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(_SCRIPT_DIR)))
 DEFAULT_OUTPUT_DIR = os.path.join(_REPO_ROOT, "outdir")
-DEFAULT_WAVEFORM = "IMRPhenomPv2"
+DEFAULT_WAVEFORM = "IMRPhenomXPHM"
 
 # Unit cube bounds for nested sampling
 UNIT_CUBE_MIN, UNIT_CUBE_MAX = 0.0, 1.0
@@ -599,7 +599,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     outdir : str, optional
         Base output directory
     waveform : str, optional
-        Waveform model (default: IMRPhenomPv2)
+        Waveform model (default: IMRPhenomXPHM)
     transform_mode : int, optional
         flowMC only: transform mode selection (default: 0)
         0 = BoundToUnbound transforms

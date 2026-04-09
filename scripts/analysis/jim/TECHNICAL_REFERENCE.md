@@ -23,7 +23,7 @@ config = setup_complete_configuration(
 ```
 
 Creates:
-1. **Waveform**: RippleIMRPhenomPv2 model
+1. **Waveform**: RippleIMRPhenomXPHM model
 2. **IFOs**: Detector objects with strain and PSDs from bilby dump
 3. **Prior**: Combined prior from bilby priors_dict
 4. **Likelihood**: Frequency-domain transient likelihood

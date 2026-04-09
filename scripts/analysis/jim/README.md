@@ -28,7 +28,7 @@ bash submit.sh blackjax-ns-aw
 bash submit.sh flowmc -r my_run
 
 # With custom waveform
-bash submit.sh blackjax-ns-aw -w IMRPhenomPv2 -r my_run
+bash submit.sh blackjax-ns-aw -w IMRPhenomXPHM -r my_run
 ```
 
 **Usage:** `submit.sh <sampler> [-r run_id] [-w waveform] [-t]`
@@ -38,7 +38,7 @@ bash submit.sh blackjax-ns-aw -w IMRPhenomPv2 -r my_run
 
 **Options:**
 - `-r`: Run ID (default: test)
-- `-w`: Waveform (default: IMRPhenomPv2)
+- `-w`: Waveform (default: IMRPhenomXPHM)
 - `-t`: Test mode
 
 ## Configuration

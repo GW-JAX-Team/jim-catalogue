@@ -17,7 +17,7 @@ python plot_bilby.py
 python plot_bilby.py -e GW191129_134029
 ```
 
-**Output:** `plots/IMRPhenomPv2/bilby/{event}.jpg`
+**Output:** `plots/IMRPhenomXPHM/bilby/{event}.jpg`
 
 ### `plot_jim.py` - Jim samplers vs Bilby
 
@@ -38,9 +38,9 @@ python plot_jim.py blackjax-ns-aw
 ```
 
 **Output:**
-- Corner plots (events passing JSD threshold): `plots/IMRPhenomPv2/{sampler}/{run_id}/pass/{event}.jpg`
-- Corner plots (events failing JSD threshold): `plots/IMRPhenomPv2/{sampler}/{run_id}/fail/{event}.jpg`
-- JS divergence CSV: `plots/IMRPhenomPv2/{sampler}/{run_id}/js_divergences.csv`
+- Corner plots (events passing JSD threshold): `plots/IMRPhenomXPHM/{sampler}/{run_id}/pass/{event}.jpg`
+- Corner plots (events failing JSD threshold): `plots/IMRPhenomXPHM/{sampler}/{run_id}/fail/{event}.jpg`
+- JS divergence CSV: `plots/IMRPhenomXPHM/{sampler}/{run_id}/js_divergences.csv`
 
 Events are considered to "pass" if all parameter JS divergences are ≤ 0.1 (JSD_THRESHOLD).
 
@@ -68,14 +68,14 @@ The script uses multiprocessing to parallelize across events, utilizing all 16 a
 
 **plot_bilby.py:**
 - `-e, --event`: Specific event name (default: all available)
-- `--waveform`: Waveform approximant (default: `IMRPhenomPv2`)
+- `--waveform`: Waveform approximant (default: `IMRPhenomXPHM`)
 - `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
 
 **plot_jim.py:**
 - `sampler`: `flowmc`, `blackjax-ns-aw`, `blackjax-smc`, or `blackjax-nss` (positional, required)
 - `-e, --event`: Specific event name (default: all available)
 - `-r, --run-id`: Run ID (default: most recent)
-- `--waveform`: Waveform approximant (default: `IMRPhenomPv2`)
+- `--waveform`: Waveform approximant (default: `IMRPhenomXPHM`)
 - `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
 
 ## Notes

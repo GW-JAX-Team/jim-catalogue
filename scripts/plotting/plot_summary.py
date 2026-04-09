@@ -28,7 +28,7 @@ from bilby.gw.result import CBCResult
 # =============================================================================
 
 # Waveform directory to use
-WAVEFORM = "IMRPhenomPv2_PM"
+WAVEFORM = "IMRPhenomXPHM"
 
 # Sampler run IDs to include in summary plots
 # Set to None to use the most recent run for each sampler

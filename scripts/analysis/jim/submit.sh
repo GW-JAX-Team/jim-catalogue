@@ -8,7 +8,7 @@ usage() {
     echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type]"
     echo "  sampler               Sampler to use: blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc (required)"
     echo "  -r run_id             Run identifier (default: test)"
-    echo "  -w waveform           Waveform model (default: IMRPhenomPv2)"
+    echo "  -w waveform           Waveform model (default: IMRPhenomXPHM)"
     echo "  -t test_mode          Test mode (default: 0)"
     echo "                        0: Full run (all events)"
     echo "                        1: Quick test with GW150914_095045"
@@ -43,7 +43,7 @@ fi
 
 # Default configuration
 RUN_ID="test"
-WAVEFORM="IMRPhenomPv2"
+WAVEFORM="IMRPhenomXPHM"
 TEST_MODE=0
 LIKELIHOOD_TYPE=0
 TRANSFORM_MODE=0
