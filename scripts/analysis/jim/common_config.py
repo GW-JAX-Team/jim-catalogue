@@ -12,7 +12,7 @@ jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.single_event.detector import get_detector_preset
 from jimgw.core.single_event.likelihood import TransientLikelihoodFD
-from jimgw.core.single_event.waveform import RippleIMRPhenomPv2
+from jimgw.core.single_event.waveform import RippleIMRPhenomPv2, RippleIMRPhenomXPHM
 from jimgw.core.single_event.data import Data, PowerSpectrum
 from jimgw.core.prior import (
     CombinePrior,
@@ -57,6 +57,8 @@ def setup_waveform(waveform_name, f_ref):
     """Create waveform model."""
     if waveform_name == "IMRPhenomPv2":
         return RippleIMRPhenomPv2(f_ref=f_ref)
+    elif waveform_name == "IMRPhenomXPHM":
+        return RippleIMRPhenomXPHM(f_ref=f_ref)
     else:
         raise ValueError(f"Unsupported waveform model: {waveform_name}")
 
@@ -399,7 +401,7 @@ def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0):
             ifos = [ifos_dict[reference_frame[:2]], ifos_dict[reference_frame[2:4]]]
         likelihood_transforms.append(
             reverse_bijective_transform(
-                SkyFrameToDetectorFrameSkyPositionTransform(gps_time=trigger_time, ifos=ifos)
+                SkyFrameToDetectorFrameSkyPositionTransform(trigger_time=trigger_time, ifos=ifos)
             )
         )
 
@@ -407,7 +409,7 @@ def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0):
     if time_reference != 'geocent':
         likelihood_transforms.append(
             reverse_bijective_transform(
-                GeocentricArrivalTimeToDetectorArrivalTimeTransform(gps_time=trigger_time, ifo=ifos_dict[time_reference])
+                GeocentricArrivalTimeToDetectorArrivalTimeTransform(trigger_time=trigger_time, ifo=ifos_dict[time_reference])
             )
         )
 
