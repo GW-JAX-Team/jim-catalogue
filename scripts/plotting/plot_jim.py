@@ -390,7 +390,7 @@ def main():
         events = [args.event]
     else:
         run_dir = base / "outdir" / waveform / args.sampler / run_id
-        events = [d.name for d in run_dir.iterdir() if d.is_dir()]
+        events = [d.name for d in run_dir.iterdir() if d.is_dir() and d.name != 'slurm_logs']
     
     # Skip events that already have plots
     plot_dir = base / "plots" / waveform / args.sampler / run_id

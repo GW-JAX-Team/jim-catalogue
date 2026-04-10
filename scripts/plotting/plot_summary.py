@@ -148,8 +148,8 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
     data = SamplerData(sampler=sampler, run_id=run_id)
     
     # Get list of events
-    event_dirs = [d for d in run_dir.iterdir() if d.is_dir()]
-    
+    event_dirs = [d for d in run_dir.iterdir() if d.is_dir() and d.name != 'slurm_logs']
+
     for event_dir in event_dirs:
         event = event_dir.name
         metadata_file = event_dir / "metadata.json"
@@ -258,7 +258,7 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
             print("  Reloading from HDF5 files...")
     
     # Load from HDF5 files
-    event_dirs = [d for d in bilby_dir.iterdir() if d.is_dir()]
+    event_dirs = [d for d in bilby_dir.iterdir() if d.is_dir() and d.name != 'slurm_logs']
     
     for event_dir in event_dirs:
         event = event_dir.name
