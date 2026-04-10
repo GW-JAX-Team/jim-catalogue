@@ -360,7 +360,7 @@ def main():
     parser.add_argument('sampler', choices=['flowmc', 'blackjax-ns-aw', 'blackjax-smc', 'blackjax-nss'])
     parser.add_argument('-e', '--event', help='Specific event (default: all)')
     parser.add_argument('-r', '--run-id', help='Run ID (default: most recent)')
-    parser.add_argument('--waveform', default='IMRPhenomXPHM')
+    parser.add_argument('-w', '--waveform', default='IMRPhenomXPHM')
     parser.add_argument('-l', '--likelihood-type', type=int, default=0, choices=[0, 1],
                         help='Likelihood type: 0=base, 1=phase marginalized (default: 0)')
     parser.add_argument('--base-dir', default='/home/tng/projects/jim-catalogue')
