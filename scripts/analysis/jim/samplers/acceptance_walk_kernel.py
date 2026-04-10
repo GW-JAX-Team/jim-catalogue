@@ -301,7 +301,21 @@ def bilby_adaptive_de_sampler_unit_cube(
         )
         return {'params': new_params}
 
-    def inner_kernel(rng_keys, states, loglikelihood_0, *, params):
+    def inner_kernel(rng_key, state, loglikelihood_0, *, params):
+        choice_key, sample_key = jax.random.split(rng_key)
+        particles = state.particles
+        weights = (particles.loglikelihood > loglikelihood_0).astype(jnp.float32)
+        weights = jnp.where(weights.sum() > 0.0, weights, jnp.ones_like(weights))
+        start_idx = jax.random.choice(
+            choice_key,
+            weights.shape[0],
+            shape=(num_delete,),
+            p=weights / weights.sum(),
+            replace=True,
+        )
+        start_states = jax.tree_util.tree_map(lambda x: x[start_idx], particles)
+        sub_keys = jax.random.split(sample_key, num_delete)
+
         def single(rng_key, state):
             return de_rwalk_dynamic_unit_cube(
                 rng_key=rng_key,
@@ -315,7 +329,7 @@ def bilby_adaptive_de_sampler_unit_cube(
                 max_proposals=max_proposals,
                 max_mcmc=max_mcmc,
             )
-        return jax.vmap(single)(rng_keys, states)
+        return jax.vmap(single)(sub_keys, start_states)
 
     base_kernel_step = build_adaptive_kernel(
         delete_fn,
