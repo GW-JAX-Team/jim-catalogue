@@ -15,13 +15,12 @@ import corner
 from seaborn import color_palette
 from bilby.gw.result import CBCResult
 from multiprocessing import Pool
-from scipy.spatial.distance import jensenshannon
+from pesummary.utils.utils import jensen_shannon_divergence_from_samples
 
 # Fixed settings
 MAX_SAMPLES = 5000
 DPI = 150
 MAX_PROCESSES = 16
-N_BINS = 50  # Number of bins for JS divergence calculation
 JSD_THRESHOLD = 0.1  # Threshold for flagging significant differences
 
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
@@ -215,7 +214,7 @@ def prepare_data(samples, params, jim_to_bilby=None):
     return arr
 
 
-def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby, n_bins=N_BINS):
+def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby):
     """Calculate Jensen-Shannon divergence for each parameter's 1D marginal.
     
     Args:
@@ -223,7 +222,6 @@ def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby, n_
         jim_samples: dict of Jim parameter arrays
         params: list of Bilby parameter names to compare
         jim_to_bilby: dict mapping Jim names to Bilby names
-        n_bins: number of bins for histograms
         
     Returns:
         dict: JS divergence for each parameter
@@ -235,35 +233,13 @@ def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby, n_
         jim_p = bilby_to_jim.get(bilby_p)
         if not jim_p or jim_p not in jim_samples:
             continue
-            
-        # Get samples
+        
         bilby_data = bilby_samples[bilby_p]
         jim_data = jim_samples[jim_p]
         
-        # Define bins based on combined range
-        combined_min = min(bilby_data.min(), jim_data.min())
-        combined_max = max(bilby_data.max(), jim_data.max())
-        bins = np.linspace(combined_min, combined_max, n_bins + 1)
-        
-        # Compute histograms
-        bilby_hist, _ = np.histogram(bilby_data, bins=bins, density=True)
-        jim_hist, _ = np.histogram(jim_data, bins=bins, density=True)
-        
-        # Normalize to probability distributions
-        bilby_hist = bilby_hist / bilby_hist.sum()
-        jim_hist = jim_hist / jim_hist.sum()
-        
-        # Add small epsilon to avoid log(0)
-        epsilon = 1e-10
-        bilby_hist = bilby_hist + epsilon
-        jim_hist = jim_hist + epsilon
-        
-        # Renormalize
-        bilby_hist = bilby_hist / bilby_hist.sum()
-        jim_hist = jim_hist / jim_hist.sum()
-        
-        # Calculate JS divergence
-        jsd = jensenshannon(bilby_hist, jim_hist, base=2) ** 2
+        jsd = jensen_shannon_divergence_from_samples(
+            [bilby_data, jim_data], base=2
+        )
         js_divergences[bilby_p] = float(jsd)
     
     return js_divergences
