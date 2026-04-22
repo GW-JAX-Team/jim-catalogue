@@ -15,7 +15,7 @@ import corner
 from seaborn import color_palette
 from bilby.gw.result import CBCResult
 from multiprocessing import Pool
-from pesummary.utils.utils import jensen_shannon_divergence_from_samples
+from kde_utils import jsd_1d
 
 # Fixed settings
 MAX_SAMPLES = 5000
@@ -226,23 +226,12 @@ def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby):
     Returns:
         dict: JS divergence for each parameter
     """
-    js_divergences = {}
     bilby_to_jim = {v: k for k, v in jim_to_bilby.items()}
-    
-    for bilby_p in params:
-        jim_p = bilby_to_jim.get(bilby_p)
-        if not jim_p or jim_p not in jim_samples:
-            continue
-        
-        bilby_data = bilby_samples[bilby_p]
-        jim_data = jim_samples[jim_p]
-        
-        jsd = jensen_shannon_divergence_from_samples(
-            [bilby_data, jim_data], base=2
-        )
-        js_divergences[bilby_p] = float(jsd)
-    
-    return js_divergences
+    return {
+        bilby_p: jsd_1d(bilby_samples[bilby_p], jim_samples[jim_p], bilby_p)
+        for bilby_p in params
+        if (jim_p := bilby_to_jim.get(bilby_p)) and jim_p in jim_samples
+    }
 
 
 def plot(args_tuple):
