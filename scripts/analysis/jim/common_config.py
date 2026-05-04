@@ -207,121 +207,38 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
     if sampler_type == "blackjax-ns-aw":
         # For BlackJAX NS-AW, we need to transform to unit cube
         sample_transforms = [
-            BoundToBound(
-                name_mapping=(["M_c"], ["M_c_unit_cube"]),
-                original_lower_bound=M_c_min, original_upper_bound=M_c_max,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            BoundToBound(
-                name_mapping=(["q"], ["q_unit_cube"]),
-                original_lower_bound=q_min, original_upper_bound=q_max,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            BoundToBound(
-                name_mapping=(["a_1"], ["a_1_unit_cube"]),
-                original_lower_bound=0.0, original_upper_bound=a_1_max,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            BoundToBound(
-                name_mapping=(["a_2"], ["a_2_unit_cube"]),
-                original_lower_bound=0.0, original_upper_bound=a_2_max,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            CosineTransform(
-                name_mapping=(["tilt_1"], ["cos_tilt_1"]),
-            ),
-            BoundToBound(
-                name_mapping=(["cos_tilt_1"], ["cos_tilt_1_unit_cube"]),
-                original_lower_bound=-1.0, original_upper_bound=1.0,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            CosineTransform(
-                name_mapping=(["tilt_2"], ["cos_tilt_2"]),
-            ),
-            BoundToBound(
-                name_mapping=(["cos_tilt_2"], ["cos_tilt_2_unit_cube"]),
-                original_lower_bound=-1.0, original_upper_bound=1.0,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            BoundToBound(
-                name_mapping=(["phi_jl"], ["phi_jl_unit_cube"]),
-                original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            BoundToBound(
-                name_mapping=(["phi_12"], ["phi_12_unit_cube"]),
-                original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            CosineTransform(
-                name_mapping=(["theta_jn"], ["cos_theta_jn"]),
-            ),
-            BoundToBound(
-                name_mapping=(["cos_theta_jn"], ["cos_theta_jn_unit_cube"]),
-                original_lower_bound=-1.0, original_upper_bound=1.0,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            reverse_bijective_transform(
-                PowerLawTransform(
-                    name_mapping=(["d_L_unit_cube"], ["d_L"]),
-                    xmin=d_L_min,
-                    xmax=d_L_max,
-                    alpha=2.0
-                )
-            ),
-            BoundToBound(
-                name_mapping=(["psi"], ["psi_unit_cube"]),
-                original_lower_bound=0.0, original_upper_bound=jnp.pi,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
-            BoundToBound(
-                name_mapping=([f"{t_param}"], [f"{t_param}_unit_cube"]),
-                original_lower_bound=t_c_min, original_upper_bound=t_c_max,
-                target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-            ),
+            BoundToBound(name_mapping=(["M_c"], ["M_c_unit_cube"]), original_lower_bound=M_c_min, original_upper_bound=M_c_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            BoundToBound(name_mapping=(["q"], ["q_unit_cube"]), original_lower_bound=q_min, original_upper_bound=q_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            BoundToBound(name_mapping=(["a_1"], ["a_1_unit_cube"]), original_lower_bound=0.0, original_upper_bound=a_1_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            BoundToBound(name_mapping=(["a_2"], ["a_2_unit_cube"]), original_lower_bound=0.0, original_upper_bound=a_2_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            CosineTransform(name_mapping=(["tilt_1"], ["cos_tilt_1"])),
+            BoundToBound(name_mapping=(["cos_tilt_1"], ["cos_tilt_1_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            CosineTransform(name_mapping=(["tilt_2"], ["cos_tilt_2"])),
+            BoundToBound(name_mapping=(["cos_tilt_2"], ["cos_tilt_2_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            BoundToBound(name_mapping=(["phi_jl"], ["phi_jl_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            BoundToBound(name_mapping=(["phi_12"], ["phi_12_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            CosineTransform(name_mapping=(["theta_jn"], ["cos_theta_jn"])),
+            BoundToBound(name_mapping=(["cos_theta_jn"], ["cos_theta_jn_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            reverse_bijective_transform(PowerLawTransform(name_mapping=(["d_L_unit_cube"], ["d_L"]), xmin=d_L_min, xmax=d_L_max, alpha=2.0)),
+            BoundToBound(name_mapping=(["psi"], ["psi_unit_cube"]), original_lower_bound=0.0, original_upper_bound=jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            BoundToBound(name_mapping=([f"{t_param}"], [f"{t_param}_unit_cube"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
         ]
         
         # Add phase_c transform only when using base likelihood (not phase marginalized)
         if likelihood_type == 0:
-            sample_transforms.append(
-                BoundToBound(
-                    name_mapping=(["phase_c"], ["phase_c_unit_cube"]),
-                    original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
-                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-                )
-            )
+            sample_transforms.append(BoundToBound(name_mapping=(["phase_c"], ["phase_c_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX))
 
         if reference_frame == 'sky':
             sample_transforms.extend([
-                BoundToBound(
-                    name_mapping=(["ra"], ["ra_unit_cube"]),
-                    original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
-                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-                ),
-                SineTransform(
-                    name_mapping=(["dec"], ["sin_dec"]),
-                ),
-                BoundToBound(
-                    name_mapping=(["sin_dec"], ["sin_dec_unit_cube"]),
-                    original_lower_bound=-1.0, original_upper_bound=1.0,
-                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-                ),
+                BoundToBound(name_mapping=(["ra"], ["ra_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                SineTransform(name_mapping=(["dec"], ["sin_dec"])),
+                BoundToBound(name_mapping=(["sin_dec"], ["sin_dec_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
             ])
         else:
             sample_transforms.extend([
-                BoundToBound(
-                    name_mapping=(["azimuth"], ["azimuth_unit_cube"]),
-                    original_lower_bound=0.0, original_upper_bound=2 * jnp.pi,
-                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-                ),
-                CosineTransform(
-                    name_mapping=(["zenith"], ["cos_zenith"]),
-                ),
-                BoundToBound(
-                    name_mapping=(["cos_zenith"], ["cos_zenith_unit_cube"]),
-                    original_lower_bound=-1.0, original_upper_bound=1.0,
-                    target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX
-                ),
+                BoundToBound(name_mapping=(["azimuth"], ["azimuth_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                CosineTransform(name_mapping=(["zenith"], ["cos_zenith"])),
+                BoundToBound(name_mapping=(["cos_zenith"], ["cos_zenith_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
             ])
         
     elif sampler_type in ["flowmc", "blackjax-smc", "blackjax-nss"]:
@@ -335,9 +252,7 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
             ])
             # Add phase_c transform only when using base likelihood (not phase marginalized)
             if likelihood_type == 0:
-                sample_transforms.append(
-                    BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi)
-                )
+                sample_transforms.append(BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi))
 
         if transform_mode >= 11:
             sample_transforms.extend([
@@ -438,7 +353,7 @@ def setup_likelihood(data_dump, ifos, waveform, likelihood_type=0):
         trigger_time=trigger_time,
         f_min=f_min,
         f_max=f_max,
-        marginalize_phase=(likelihood_type == 1),
+        phase_marginalization=(likelihood_type == 1),
     )
 
 
@@ -446,139 +361,48 @@ def setup_likelihood(data_dump, ifos, waveform, likelihood_type=0):
 # Utility functions for sampling
 # =============================================================================
 
-def create_logprior_fn(prior, sample_transforms):
-    """Create log prior function in sampling space."""
-    def logprior_fn(u_pytree):
-        transform_jacobian = 0.0
-        for transform in reversed(sample_transforms):
-            u_pytree, jacobian = transform.inverse(u_pytree)
-            transform_jacobian += jacobian
-        return prior.log_prob(u_pytree) + transform_jacobian
-    return logprior_fn
+# Canonical periodic parameters and their natural periods.
+# Unit-cube variants (for NS-AW) all have period 1.0.
+_PERIODIC_DICT: dict = {
+    's1_phi': 2.0 * jnp.pi,
+    's2_phi': 2.0 * jnp.pi,
+    'phase_c': 2.0 * jnp.pi,
+    'psi': jnp.pi,
+    'ra': 2.0 * jnp.pi,
+    'azimuth': 2.0 * jnp.pi,
+    'phi_jl': 2.0 * jnp.pi,
+    'phi_12': 2.0 * jnp.pi,
+    's1_phi_unit_cube': 1.0,
+    's2_phi_unit_cube': 1.0,
+    'phase_c_unit_cube': 1.0,
+    'psi_unit_cube': 1.0,
+    'ra_unit_cube': 1.0,
+    'azimuth_unit_cube': 1.0,
+    'phi_jl_unit_cube': 1.0,
+    'phi_12_unit_cube': 1.0,
+}
 
 
-def create_loglikelihood_fn(likelihood, sample_transforms, likelihood_transforms):
-    """Create log likelihood function in sampling space."""
-    def transform_sampling_to_likelihood(parameters):
-        for transform in reversed(sample_transforms):
-            parameters = transform.backward(parameters)
-        for transform in likelihood_transforms:
-            parameters = transform.forward(parameters)
-        return parameters
-    
-    def loglikelihood_fn(u_pytree):
-        x_pytree = transform_sampling_to_likelihood(u_pytree)
-        return likelihood.evaluate(x_pytree, data={})
-    
-    return loglikelihood_fn
+def create_periodic_info(prior, sample_transforms, sampler_type):
+    """Compute periodic parameters in the format expected by ``Jim(periodic=...)``.
 
-
-def create_periodic_handler(prior, sample_transforms, sampler_type):
-    """Create periodic parameter handler based on sampler type.
-    
-    For flowmc: Returns dict {param_name: (lower, upper)} for Jim's periodic argument.
-                Samples in PRIOR or transformed space with natural periods.
-    For blackjax-ns-aw: Returns stepper function (position, direction, step_size) -> new_position
-                        Samples in UNIT CUBE [0,1) space with period=1.0
-    For blackjax-nss: Returns stepper function (position, direction, step_size) -> (new_position, step_accepted)
-                      Samples in PRIOR space with actual periods (2π, π, etc.) when BoundToUnbound transforms are not used
-    For blackjax-smc: Returns wrapper function (proposal, current) -> wrapped_displacement
-                      Samples in PRIOR space with actual periods (2π, π, etc.) when BoundToUnbound transforms are not used
-    
-    periodic_info dict contains:
-        - 'periodic_params': list of parameter names with periodic handling
-        - 'periods': dict mapping parameter names to their period values
+    * flowMC / NSS / SMC → ``{param: (0.0, period), ...}`` or ``None``
+    * NS-AW              → ``[param, ...]`` or ``None``
     """
-    # Determine sampling space parameter names
-    sampling_param_names = prior.parameter_names
+    sampling_param_names = list(prior.parameter_names)
     for transform in sample_transforms:
-        sampling_param_names = transform.propagate_name(sampling_param_names)
-    
-    # Create periodic mask and period dictionaries
-    # When BoundToUnbound transforms are used, the sampling space parameters will be different 
-    # (e.g., phi_jl_unbound instead of phi_jl) and we will not apply periodic wrapping in that case
-    
-    # Initialize dictionaries with all parameters (same structure as position pytree)
-    periodic_mask = {key: False for key in sampling_param_names}
-    period_values = {key: 1.0 for key in sampling_param_names}  # Default for non-periodic
-    
-    # Define periodic parameters and their periods
-    periodic_dict = {
-        # Prior space parameters (angles with natural periods)
-        's1_phi': 2.0 * jnp.pi,
-        's2_phi': 2.0 * jnp.pi,
-        'phase_c': 2.0 * jnp.pi,
-        'psi': jnp.pi,
-        'ra': 2.0 * jnp.pi,
-        'azimuth': 2.0 * jnp.pi,
-        'phi_jl': 2.0 * jnp.pi,
-        'phi_12': 2.0 * jnp.pi,
-        # Unit cube parameters (all have period 1.0)
-        's1_phi_unit_cube': 1.0,
-        's2_phi_unit_cube': 1.0,
-        'phase_c_unit_cube': 1.0,
-        'psi_unit_cube': 1.0,
-        'ra_unit_cube': 1.0,
-        'azimuth_unit_cube': 1.0,
-        'phi_jl_unit_cube': 1.0,
-        'phi_12_unit_cube': 1.0,
-    }
-    
-    # Update mask and period values for parameters that are actually periodic in this sampling space
-    for key in periodic_dict.keys():
-        if key in sampling_param_names:
-            periodic_mask[key] = True
-            period_values[key] = float(periodic_dict[key])
-    
-    if sampler_type == "blackjax-ns-aw":
-        # NS-AW: Works in UNIT CUBE space, all periodic params have period=1.0
-        def periodic_stepper(position, direction, step_size):
-            proposed = jax.tree.map(lambda pos, d: pos + step_size * d, position, direction)
-            return jax.tree.map(
-                lambda prop, mask: jnp.where(mask, jnp.mod(prop, 1.0), prop),
-                proposed, periodic_mask
-            )
-    elif sampler_type == "blackjax-nss":
-        # NSS: Works in PRIOR space, periodic params have their natural periods (2π, π, etc.)
-        def periodic_stepper(position, direction, step_size):
-            proposed = jax.tree.map(lambda pos, d: pos + step_size * d, position, direction)
-            wrapped = jax.tree.map(
-                lambda prop, mask, period: jnp.where(mask, jnp.mod(prop, period), prop),
-                proposed, periodic_mask, period_values
-            )
-            return wrapped, True
-    elif sampler_type == "blackjax-smc":
-        # SMC: Works in PRIOR space, periodic params have their natural periods (2π, π, etc.)
-        # Returns displacement that when added to current position produces wrapped position
-        def periodic_stepper(proposed, current):
-            return jax.tree.map(
-                lambda prop, curr, mask, period: jnp.where(
-                    mask,
-                    jnp.mod(prop + curr, period) - curr,  # Wrapped displacement
-                    prop  # Non-periodic: return displacement as-is
-                ),
-                proposed, current, periodic_mask, period_values
-            )
-    elif sampler_type == "flowmc":
-        # flowMC/Jim: Returns {param_name: (lower, upper)} for Jim's periodic argument.
-        # Lower bound is 0.0; upper bound equals the period for each angular parameter.
-        periodic_stepper = {
-            key: (0.0, float(period_values[key]))
-            for key, is_periodic in periodic_mask.items()
-            if is_periodic
-        }
-    else:
-        raise ValueError(f"Unknown sampler_type: {sampler_type}. Expected 'blackjax-ns-aw', 'blackjax-nss', 'blackjax-smc', or 'flowmc'.")
-        
-    # Create periodic info for metadata with actual period values
-    periodic_params = [key for key, is_periodic in periodic_mask.items() if is_periodic]
-    periods = {key: float(period_values[key]) for key in periodic_params}
-    periodic_info = {
-        'periodic_params': periodic_params,
-        'periods': periods,
+        sampling_param_names = list(transform.propagate_name(sampling_param_names))
+
+    periods = {
+        key: float(_PERIODIC_DICT[key])
+        for key in _PERIODIC_DICT
+        if key in sampling_param_names
     }
 
-    return periodic_stepper, periodic_info
+    if sampler_type == "blackjax-ns-aw":
+        return list(periods.keys()) or None
+    else:
+        return {p: (0.0, period) for p, period in periods.items()} or None
 
 # =============================================================================
 # Complete setup function
@@ -656,10 +480,9 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=likelihood_type)
     prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode, likelihood_type=likelihood_type)
     likelihood = setup_likelihood(data_dump, ifos, waveform, likelihood_type=likelihood_type)
-    periodic_handler, periodic_info = create_periodic_handler(prior, sample_transform_list, sampler_type)
+    periodic = create_periodic_info(prior, sample_transform_list, sampler_type)
 
-    # Create functions
-    config = {
+    return {
         'event_name': event_name,
         'data_dump': data_dump,
         'waveform': waveform,
@@ -668,12 +491,5 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         'likelihood': likelihood,
         'sample_transforms': sample_transform_list,
         'likelihood_transforms': likelihood_transforms,
-        'periodic_handler': periodic_handler,
-        'periodic_info': periodic_info
+        'periodic': periodic,
     }
-    
-    if sampler_type in ["blackjax-smc", "blackjax-ns-aw", "blackjax-nss"]:
-        config['logprior_fn'] = create_logprior_fn(prior, sample_transform_list)
-        config['loglikelihood_fn'] = create_loglikelihood_fn(likelihood, sample_transform_list, likelihood_transforms)
-    
-    return config

@@ -40,7 +40,7 @@ SAMPLER_RUN_IDS = {
 }
 
 # Base directory for the project
-BASE_DIR = Path("/home/tng/projects/jim-catalogue")
+BASE_DIR = Path.home() / "projects/jim-catalogue"
 
 # =============================================================================
 # Fixed settings

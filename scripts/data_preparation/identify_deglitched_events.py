@@ -53,7 +53,7 @@ import h5py
 # Paths
 SCRIPT_DIR = Path(__file__).parent
 EVENT_LIST = SCRIPT_DIR / "event_list.txt"
-RESULT_BASE_DIR = Path("/home/tng/projects/jim-catalogue/LVK_PE_results")
+RESULT_BASE_DIR = Path.home() / "projects/jim-catalogue/LVK_PE_results"
 
 # Catalogue mapping for filtering
 CATALOGUE_PREFIXES = {

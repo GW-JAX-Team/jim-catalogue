@@ -69,14 +69,14 @@ The script uses multiprocessing to parallelize across events, utilizing all 16 a
 **plot_bilby.py:**
 - `-e, --event`: Specific event name (default: all available)
 - `--waveform`: Waveform approximant (default: `IMRPhenomXPHM`)
-- `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
+- `--base-dir`: Base directory (default: `~/projects/jim-catalogue`)
 
 **plot_jim.py:**
 - `sampler`: `flowmc`, `blackjax-ns-aw`, `blackjax-smc`, or `blackjax-nss` (positional, required)
 - `-e, --event`: Specific event name (default: all available)
 - `-r, --run-id`: Run ID (default: most recent)
 - `--waveform`: Waveform approximant (default: `IMRPhenomXPHM`)
-- `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
+- `--base-dir`: Base directory (default: `~/projects/jim-catalogue`)
 
 ## Notes
 
