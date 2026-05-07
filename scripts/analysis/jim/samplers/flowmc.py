@@ -17,7 +17,7 @@ from matplotlib.patches import Patch
 jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.jim import Jim
-from jimgw.samplers.config import FlowMCConfig, MALAConfig
+from jimgw.samplers.config import FlowMCConfig
 from .utils import (
     extract_xla_memory_info,
     calculate_reduced_batch_size,
