@@ -12,7 +12,7 @@ jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.single_event.detector import get_detector_preset
 from jimgw.core.single_event.likelihood import TransientLikelihoodFD
-from jimgw.core.single_event.waveform import RippleIMRPhenomPv2, RippleIMRPhenomXPHM
+from jimgw.core.single_event.waveform import RippleIMRPhenomPv2, RippleIMRPhenomXHM, RippleIMRPhenomXPHM
 from jimgw.core.single_event.data import Data, PowerSpectrum
 from jimgw.core.prior import (
     CombinePrior,
@@ -22,6 +22,7 @@ from jimgw.core.prior import (
     PowerLawPrior,
 )
 from jimgw.core.transforms import (
+    NtoNTransform,
     BoundToBound,
     BoundToUnbound,
     SineTransform,
@@ -56,9 +57,11 @@ UNIT_CUBE_MIN, UNIT_CUBE_MAX = 0.0, 1.0
 def setup_waveform(waveform_name, f_ref):
     """Create waveform model."""
     if waveform_name == "IMRPhenomPv2":
-        return RippleIMRPhenomPv2(f_ref=f_ref)
+        return RippleIMRPhenomPv2(f_ref=f_ref), False
+    elif waveform_name == "IMRPhenomXHM":
+        return RippleIMRPhenomXHM(f_ref=f_ref), True
     elif waveform_name == "IMRPhenomXPHM":
-        return RippleIMRPhenomXPHM(f_ref=f_ref)
+        return RippleIMRPhenomXPHM(f_ref=f_ref), False
     else:
         raise ValueError(f"Unsupported waveform model: {waveform_name}")
 
@@ -99,7 +102,7 @@ def setup_detectors(data_dump):
     return jim_ifos
 
 
-def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0):
+def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0, aligned_spin=False):
     """Create prior distribution from bilby priors_dict.
     
     Parameters
@@ -137,14 +140,20 @@ def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0):
     prior_list.extend([Mc_prior, q_prior])
     
     # Spin parameters
-    a_1_prior = UniformPrior(0.0, a_1_max, parameter_names=["a_1"])
-    a_2_prior = UniformPrior(0.0, a_2_max, parameter_names=["a_2"])
-    tilt_1_prior = SinePrior(parameter_names=["tilt_1"])
-    tilt_2_prior = SinePrior(parameter_names=["tilt_2"])
-    phi_jl_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_jl"])
-    phi_12_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_12"])
-    theta_jn_prior = SinePrior(parameter_names=["theta_jn"])
-    prior_list.extend([a_1_prior, a_2_prior, tilt_1_prior, tilt_2_prior, phi_jl_prior, phi_12_prior, theta_jn_prior])
+    if aligned_spin:
+        s1_z_prior = UniformPrior(-a_1_max, a_1_max, parameter_names=["s1_z"])
+        s2_z_prior = UniformPrior(-a_2_max, a_2_max, parameter_names=["s2_z"])
+        iota_prior = SinePrior(parameter_names=["iota"])
+        prior_list.extend([s1_z_prior, s2_z_prior, iota_prior])
+    else:
+        a_1_prior = UniformPrior(0.0, a_1_max, parameter_names=["a_1"])
+        a_2_prior = UniformPrior(0.0, a_2_max, parameter_names=["a_2"])
+        tilt_1_prior = SinePrior(parameter_names=["tilt_1"])
+        tilt_2_prior = SinePrior(parameter_names=["tilt_2"])
+        phi_jl_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_jl"])
+        phi_12_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phi_12"])
+        theta_jn_prior = SinePrior(parameter_names=["theta_jn"])
+        prior_list.extend([a_1_prior, a_2_prior, tilt_1_prior, tilt_2_prior, phi_jl_prior, phi_12_prior, theta_jn_prior])
     
     # Extrinsic parameters
     dL_prior = PowerLawPrior(d_L_min, d_L_max, 2.0, parameter_names=["d_L"])
@@ -172,7 +181,7 @@ def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0):
     return CombinePrior(prior_list)
 
 
-def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, likelihood_type=0):
+def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, likelihood_type=0, aligned_spin=False):
     """Create transforms from prior to sampling space.
     
     Parameters
@@ -209,20 +218,31 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
         sample_transforms = [
             BoundToBound(name_mapping=(["M_c"], ["M_c_unit_cube"]), original_lower_bound=M_c_min, original_upper_bound=M_c_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
             BoundToBound(name_mapping=(["q"], ["q_unit_cube"]), original_lower_bound=q_min, original_upper_bound=q_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
-            BoundToBound(name_mapping=(["a_1"], ["a_1_unit_cube"]), original_lower_bound=0.0, original_upper_bound=a_1_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
-            BoundToBound(name_mapping=(["a_2"], ["a_2_unit_cube"]), original_lower_bound=0.0, original_upper_bound=a_2_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
-            CosineTransform(name_mapping=(["tilt_1"], ["cos_tilt_1"])),
-            BoundToBound(name_mapping=(["cos_tilt_1"], ["cos_tilt_1_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
-            CosineTransform(name_mapping=(["tilt_2"], ["cos_tilt_2"])),
-            BoundToBound(name_mapping=(["cos_tilt_2"], ["cos_tilt_2_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
-            BoundToBound(name_mapping=(["phi_jl"], ["phi_jl_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
-            BoundToBound(name_mapping=(["phi_12"], ["phi_12_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
-            CosineTransform(name_mapping=(["theta_jn"], ["cos_theta_jn"])),
-            BoundToBound(name_mapping=(["cos_theta_jn"], ["cos_theta_jn_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
             reverse_bijective_transform(PowerLawTransform(name_mapping=(["d_L_unit_cube"], ["d_L"]), xmin=d_L_min, xmax=d_L_max, alpha=2.0)),
             BoundToBound(name_mapping=(["psi"], ["psi_unit_cube"]), original_lower_bound=0.0, original_upper_bound=jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
             BoundToBound(name_mapping=([f"{t_param}"], [f"{t_param}_unit_cube"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
         ]
+
+        if aligned_spin:
+            sample_transforms.extend([
+                BoundToBound(name_mapping=(["s1_z"], ["s1_z_unit_cube"]), original_lower_bound=-a_1_max, original_upper_bound=a_1_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                BoundToBound(name_mapping=(["s2_z"], ["s2_z_unit_cube"]), original_lower_bound=-a_2_max, original_upper_bound=a_2_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                CosineTransform(name_mapping=(["iota"], ["cos_iota"])),
+                BoundToBound(name_mapping=(["cos_iota"], ["cos_iota_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            ])
+        else:
+            sample_transforms.extend([
+                BoundToBound(name_mapping=(["a_1"], ["a_1_unit_cube"]), original_lower_bound=0.0, original_upper_bound=a_1_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                BoundToBound(name_mapping=(["a_2"], ["a_2_unit_cube"]), original_lower_bound=0.0, original_upper_bound=a_2_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                CosineTransform(name_mapping=(["tilt_1"], ["cos_tilt_1"])),
+                BoundToBound(name_mapping=(["cos_tilt_1"], ["cos_tilt_1_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                CosineTransform(name_mapping=(["tilt_2"], ["cos_tilt_2"])),
+                BoundToBound(name_mapping=(["cos_tilt_2"], ["cos_tilt_2_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                BoundToBound(name_mapping=(["phi_jl"], ["phi_jl_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                BoundToBound(name_mapping=(["phi_12"], ["phi_12_unit_cube"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+                CosineTransform(name_mapping=(["theta_jn"], ["cos_theta_jn"])),
+                BoundToBound(name_mapping=(["cos_theta_jn"], ["cos_theta_jn_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            ])
         
         # Add phase_c transform only when using base likelihood (not phase marginalized)
         if likelihood_type == 0:
@@ -242,47 +262,51 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
             ])
         
     elif sampler_type in ["flowmc", "blackjax-smc", "blackjax-nss"]:
-        # For flowMC, BlackJAX SMC, and BlackJAX NSS, we sample in different space with different transform options
-        if transform_mode >= 5:
-            sample_transforms.extend([
-                BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-                BoundToUnbound(name_mapping=(["phi_12"], ["phi_12_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-                BoundToUnbound(name_mapping=(["psi"], ["psi_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
-                BoundToUnbound(name_mapping=([periodic_sky_param], [f"{periodic_sky_param}_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
-            ])
-            # Add phase_c transform only when using base likelihood (not phase marginalized)
-            if likelihood_type == 0:
-                sample_transforms.append(BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi))
+        if aligned_spin:
+            if transform_mode > 0:
+                raise ValueError(f"Transform mode {transform_mode} is not implemented for aligned spin. Use transform_mode=0.")
+        else:
+            # For flowMC, BlackJAX SMC, and BlackJAX NSS, we sample in different space with different transform options when a non-aligned spin waveform is used.
+            if transform_mode >= 5:
+                sample_transforms.extend([
+                    BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
+                    BoundToUnbound(name_mapping=(["phi_12"], ["phi_12_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
+                    BoundToUnbound(name_mapping=(["psi"], ["psi_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                    BoundToUnbound(name_mapping=([periodic_sky_param], [f"{periodic_sky_param}_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
+                ])
+                # Add phase_c transform only when using base likelihood (not phase marginalized)
+                if likelihood_type == 0:
+                    sample_transforms.append(BoundToUnbound(name_mapping=(["phase_c"], ["phase_c_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi))
 
-        if transform_mode >= 11:
-            sample_transforms.extend([
-                BoundToUnbound(name_mapping=(["M_c"], ["M_c_unbound"]), original_lower_bound=M_c_min, original_upper_bound=M_c_max),
-                BoundToUnbound(name_mapping=(["tilt_1"], ["tilt_1_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
-                BoundToUnbound(name_mapping=(["tilt_2"], ["tilt_2_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
-                BoundToUnbound(name_mapping=(["theta_jn"], ["theta_jn_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
-                BoundToUnbound(name_mapping=(["d_L"], ["d_L_unbound"]), original_lower_bound=d_L_min, original_upper_bound=d_L_max),
-            ])
-            if reference_frame == 'sky':
-                sample_transforms.append(BoundToUnbound(name_mapping=(["dec"], ["dec_unbound"]), original_lower_bound=-jnp.pi/2, original_upper_bound=jnp.pi/2))
-            else:
-                sample_transforms.append(BoundToUnbound(name_mapping=(["zenith"], ["zenith_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi))
-    
-        if transform_mode == 12 or transform_mode >= 14:
-            if time_reference == 'geocent':
-                sample_transforms.append(BoundToUnbound(name_mapping=(["t_c"], ["t_c_unbound"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max))
-            else:
-                sample_transforms.append(BoundToUnbound(name_mapping=(["t_det"], ["t_det_unbound"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max))
+            if transform_mode >= 11:
+                sample_transforms.extend([
+                    BoundToUnbound(name_mapping=(["M_c"], ["M_c_unbound"]), original_lower_bound=M_c_min, original_upper_bound=M_c_max),
+                    BoundToUnbound(name_mapping=(["tilt_1"], ["tilt_1_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                    BoundToUnbound(name_mapping=(["tilt_2"], ["tilt_2_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                    BoundToUnbound(name_mapping=(["theta_jn"], ["theta_jn_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi),
+                    BoundToUnbound(name_mapping=(["d_L"], ["d_L_unbound"]), original_lower_bound=d_L_min, original_upper_bound=d_L_max),
+                ])
+                if reference_frame == 'sky':
+                    sample_transforms.append(BoundToUnbound(name_mapping=(["dec"], ["dec_unbound"]), original_lower_bound=-jnp.pi/2, original_upper_bound=jnp.pi/2))
+                else:
+                    sample_transforms.append(BoundToUnbound(name_mapping=(["zenith"], ["zenith_unbound"]), original_lower_bound=0.0, original_upper_bound=jnp.pi))
+        
+            if transform_mode == 12 or transform_mode >= 14:
+                if time_reference == 'geocent':
+                    sample_transforms.append(BoundToUnbound(name_mapping=(["t_c"], ["t_c_unbound"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max))
+                else:
+                    sample_transforms.append(BoundToUnbound(name_mapping=(["t_det"], ["t_det_unbound"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max))
 
-        if transform_mode == 13 or transform_mode >= 14:
-            sample_transforms.extend([
-                BoundToUnbound(name_mapping=(["a_1"], ["a_1_unbound"]), original_lower_bound=0.0, original_upper_bound=a_1_max),
-                BoundToUnbound(name_mapping=(["a_2"], ["a_2_unbound"]), original_lower_bound=0.0, original_upper_bound=a_2_max),
-            ])
+            if transform_mode == 13 or transform_mode >= 14:
+                sample_transforms.extend([
+                    BoundToUnbound(name_mapping=(["a_1"], ["a_1_unbound"]), original_lower_bound=0.0, original_upper_bound=a_1_max),
+                    BoundToUnbound(name_mapping=(["a_2"], ["a_2_unbound"]), original_lower_bound=0.0, original_upper_bound=a_2_max),
+                ])
 
-        if transform_mode == 15:
-            sample_transforms.append(
-                BoundToUnbound(name_mapping=(["q"], ["q_unbound"]), original_lower_bound=q_min, original_upper_bound=q_max),
-            )
+            if transform_mode == 15:
+                sample_transforms.append(
+                    BoundToUnbound(name_mapping=(["q"], ["q_unbound"]), original_lower_bound=q_min, original_upper_bound=q_max),
+                )
 
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
@@ -290,25 +314,27 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
     return sample_transforms
 
 
-def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0):
+def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0, aligned_spin=False):
     """Create transforms from sampling to likelihood space."""
 
     trigger_time = data_dump.trigger_time
     ifos_dict = {ifo.name: ifo for ifo in ifos}
 
-    if likelihood_type == 0:
-        likelihood_transforms = [
-            SpinAnglesToCartesianSpinTransform(freq_ref=f_ref),
-            MassRatioToSymmetricMassRatioTransform,
-        ]
-    elif likelihood_type == 1:
-        likelihood_transforms = [
-            SpinAnglesToCartesianSpinTransform(freq_ref=f_ref, fixed_phase=True),
-            MassRatioToSymmetricMassRatioTransform,
-        ]
-    else:
-        raise ValueError(f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalized.")
+    likelihood_transforms: list[NtoNTransform] = []
 
+    # Spin transform
+    if not aligned_spin:
+        if likelihood_type == 0:
+            likelihood_transforms.append(SpinAnglesToCartesianSpinTransform(freq_ref=f_ref))
+        elif likelihood_type == 1:
+            likelihood_transforms.append(SpinAnglesToCartesianSpinTransform(freq_ref=f_ref, fixed_phase=True))
+        else:
+            raise ValueError(f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalized.")
+    
+    # Mass ratio transform
+    likelihood_transforms.append(MassRatioToSymmetricMassRatioTransform)
+
+    # Sky location transform
     reference_frame = data_dump.meta_data['command_line_args']['reference_frame']
     if reference_frame != 'sky':
         if ifos[0].name != reference_frame[:2] or ifos[1].name != reference_frame[2:4]:
@@ -320,6 +346,7 @@ def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0):
             )
         )
 
+    # Time transform
     time_reference = data_dump.meta_data['command_line_args']['time_reference']
     if time_reference != 'geocent':
         likelihood_transforms.append(
@@ -474,11 +501,11 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     
     # Setup basic components
     f_ref = float(data_dump.meta_data['command_line_args']['reference_frequency'])
-    waveform = setup_waveform(waveform, f_ref)
+    waveform, aligned_spin = setup_waveform(waveform, f_ref)
     ifos = setup_detectors(data_dump)
-    sample_transform_list = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, transform_mode=transform_mode, likelihood_type=likelihood_type)
-    likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=likelihood_type)
-    prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode, likelihood_type=likelihood_type)
+    sample_transform_list = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, transform_mode=transform_mode, likelihood_type=likelihood_type, aligned_spin=aligned_spin)
+    likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=likelihood_type, aligned_spin=aligned_spin)
+    prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode, likelihood_type=likelihood_type, aligned_spin=aligned_spin)
     likelihood = setup_likelihood(data_dump, ifos, waveform, likelihood_type=likelihood_type)
     periodic = create_periodic_info(prior, sample_transform_list, sampler_type)
 
