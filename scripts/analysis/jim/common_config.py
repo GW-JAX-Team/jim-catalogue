@@ -127,8 +127,8 @@ def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0, al
     q_max = float(priors["mass_ratio"].maximum)
     d_L_min = float(priors["luminosity_distance"].minimum)
     d_L_max = float(priors["luminosity_distance"].maximum)
-    a_1_max = float(priors["a_1"].maximum)
-    a_2_max = float(priors["a_2"].maximum)
+    a_1_max = float(priors["chi_1"].maximum) if aligned_spin else float(priors["a_1"].maximum)
+    a_2_max = float(priors["chi_2"].maximum) if aligned_spin else float(priors["a_2"].maximum)
     t_c_min = float(priors["geocent_time"].minimum - trigger_time)
     t_c_max = float(priors["geocent_time"].maximum - trigger_time)
     
@@ -201,8 +201,8 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
     q_max = float(priors["mass_ratio"].maximum)
     d_L_min = float(priors["luminosity_distance"].minimum)
     d_L_max = float(priors["luminosity_distance"].maximum)
-    a_1_max = float(priors["a_1"].maximum)
-    a_2_max = float(priors["a_2"].maximum)
+    a_1_max = float(priors["chi_1"].maximum) if aligned_spin else float(priors["a_1"].maximum)
+    a_2_max = float(priors["chi_2"].maximum) if aligned_spin else float(priors["a_2"].maximum)
     t_c_min = float(priors["geocent_time"].minimum - trigger_time)
     t_c_max = float(priors["geocent_time"].maximum - trigger_time)
 
