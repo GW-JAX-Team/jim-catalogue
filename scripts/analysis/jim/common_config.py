@@ -119,7 +119,9 @@ def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0, al
     """
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
-    
+    time_reference = data_dump.meta_data['command_line_args']['time_reference']
+    time_key = "geocent_time" if time_reference == 'geocent' else f"{time_reference}_time"
+
     # Extract prior bounds
     M_c_min = float(priors["chirp_mass"].minimum)
     M_c_max = float(priors["chirp_mass"].maximum)
@@ -129,9 +131,9 @@ def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0, al
     d_L_max = float(priors["luminosity_distance"].maximum)
     a_1_max = float(priors["chi_1"].maximum) if aligned_spin else float(priors["a_1"].maximum)
     a_2_max = float(priors["chi_2"].maximum) if aligned_spin else float(priors["a_2"].maximum)
-    t_c_min = float(priors["geocent_time"].minimum - trigger_time)
-    t_c_max = float(priors["geocent_time"].maximum - trigger_time)
-    
+    t_min = float(priors[time_key].minimum - trigger_time)
+    t_max = float(priors[time_key].maximum - trigger_time)
+
     prior_list = []
     
     # Mass parameters
@@ -158,8 +160,8 @@ def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0, al
     # Extrinsic parameters
     dL_prior = PowerLawPrior(d_L_min, d_L_max, 2.0, parameter_names=["d_L"])
     t_prior = UniformPrior(
-        t_c_min, t_c_max,  # approximately the same for t_det
-        parameter_names=["t_c" if data_dump.meta_data['command_line_args']['time_reference'] == 'geocent' else "t_det"]
+        t_min, t_max,
+        parameter_names=["t_c" if time_reference == 'geocent' else "t_det"]
     )
     psi_prior = UniformPrior(0.0, jnp.pi, parameter_names=["psi"])
     prior_list.extend([dL_prior, t_prior, psi_prior])
@@ -193,7 +195,9 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
     """
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
-    
+    time_reference = data_dump.meta_data['command_line_args']['time_reference']
+    time_key = "geocent_time" if time_reference == 'geocent' else f"{time_reference}_time"
+
     # Extract prior bounds
     M_c_min = float(priors["chirp_mass"].minimum)
     M_c_max = float(priors["chirp_mass"].maximum)
@@ -203,10 +207,9 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
     d_L_max = float(priors["luminosity_distance"].maximum)
     a_1_max = float(priors["chi_1"].maximum) if aligned_spin else float(priors["a_1"].maximum)
     a_2_max = float(priors["chi_2"].maximum) if aligned_spin else float(priors["a_2"].maximum)
-    t_c_min = float(priors["geocent_time"].minimum - trigger_time)
-    t_c_max = float(priors["geocent_time"].maximum - trigger_time)
+    t_min = float(priors[time_key].minimum - trigger_time)
+    t_max = float(priors[time_key].maximum - trigger_time)
 
-    time_reference = data_dump.meta_data['command_line_args']['time_reference']
     t_param = "t_c" if time_reference == 'geocent' else "t_det"
     reference_frame = data_dump.meta_data['command_line_args']['reference_frame']
     periodic_sky_param = "ra" if reference_frame == 'sky' else "azimuth"
@@ -220,7 +223,7 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
             BoundToBound(name_mapping=(["q"], ["q_unit_cube"]), original_lower_bound=q_min, original_upper_bound=q_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
             reverse_bijective_transform(PowerLawTransform(name_mapping=(["d_L_unit_cube"], ["d_L"]), xmin=d_L_min, xmax=d_L_max, alpha=2.0)),
             BoundToBound(name_mapping=(["psi"], ["psi_unit_cube"]), original_lower_bound=0.0, original_upper_bound=jnp.pi, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
-            BoundToBound(name_mapping=([f"{t_param}"], [f"{t_param}_unit_cube"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
+            BoundToBound(name_mapping=([f"{t_param}"], [f"{t_param}_unit_cube"]), original_lower_bound=t_min, original_upper_bound=t_max, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
         ]
 
         if aligned_spin:
@@ -293,9 +296,9 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
         
             if transform_mode == 12 or transform_mode >= 14:
                 if time_reference == 'geocent':
-                    sample_transforms.append(BoundToUnbound(name_mapping=(["t_c"], ["t_c_unbound"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max))
+                    sample_transforms.append(BoundToUnbound(name_mapping=(["t_c"], ["t_c_unbound"]), original_lower_bound=t_min, original_upper_bound=t_max))
                 else:
-                    sample_transforms.append(BoundToUnbound(name_mapping=(["t_det"], ["t_det_unbound"]), original_lower_bound=t_c_min, original_upper_bound=t_c_max))
+                    sample_transforms.append(BoundToUnbound(name_mapping=(["t_det"], ["t_det_unbound"]), original_lower_bound=t_min, original_upper_bound=t_max))
 
             if transform_mode == 13 or transform_mode >= 14:
                 sample_transforms.extend([
