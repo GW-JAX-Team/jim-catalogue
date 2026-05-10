@@ -23,6 +23,8 @@ DPI = 150
 MAX_PROCESSES = 16
 JSD_THRESHOLD = 0.1  # Threshold for flagging significant differences
 
+ALIGNED_SPIN_WAVEFORMS = {'IMRPhenomXHM'}
+
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
 # Jim names
 PARAMS_JIM_BASE = ['M_c', 'q', 'a_1', 'a_2', 'tilt_1', 'tilt_2', 'phi_jl', 'phi_12',
@@ -35,11 +37,19 @@ PARAMS_BILBY_BASE = ['chirp_mass', 'mass_ratio', 'a_1', 'a_2', 'tilt_1', 'tilt_2
 # Base parameter mapping (time and sky params are added dynamically based on reference frames)
 JIM_TO_BILBY_BASE = dict(zip(PARAMS_JIM_BASE, PARAMS_BILBY_BASE))
 
+# Aligned spin (8 params) - s1_z, s2_z, iota replace the 7 precessing spin params
+PARAMS_JIM_BASE_ALIGNED = ['M_c', 'q', 's1_z', 's2_z', 'iota', 'd_L', 'phase_c', 'psi']
+PARAMS_BILBY_BASE_ALIGNED = ['chirp_mass', 'mass_ratio', 'chi_1', 'chi_2', 'theta_jn',
+                              'luminosity_distance', 'phase', 'psi']
+JIM_TO_BILBY_BASE_ALIGNED = dict(zip(PARAMS_JIM_BASE_ALIGNED, PARAMS_BILBY_BASE_ALIGNED))
+
 LABELS = {
     'chirp_mass': r'$\mathcal{M}_c$ [M$_\odot$]',
     'mass_ratio': r'$q$',
     'a_1': r'$a_1$',
     'a_2': r'$a_2$',
+    'chi_1': r'$\chi_1$',
+    'chi_2': r'$\chi_2$',
     'tilt_1': r'$\theta_1$ [rad]',
     'tilt_2': r'$\theta_2$ [rad]',
     'phi_jl': r'$\phi_{JL}$ [rad]',
@@ -68,7 +78,7 @@ COLORS = {
     'blackjax-nss': palette[3],   # Red
     'bilby': palette[0]        # Blue
 }
-NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS', 'blackjax-smc': 'BlackJAX SMC', 'blackjax-nss': 'BlackJAX NSS'}
+NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS AW', 'blackjax-smc': 'BlackJAX SMC', 'blackjax-nss': 'BlackJAX NSS'}
 
 
 def load_jim(path):
@@ -105,22 +115,26 @@ def load_bilby(path):
     return df, time_reference, reference_frame
 
 
-def get_param_mapping(time_reference, reference_frame):
+def get_param_mapping(time_reference, reference_frame, aligned_spin=False):
     """Get parameter mapping based on reference frames.
-    
+
     Creates a mapping dict from Jim parameter names to Bilby parameter names.
     Adds time parameter (t_c/t_det) and sky parameters (ra,dec/azimuth,zenith)
     based on the reference frames used in the analysis.
-    
+
     Args:
         time_reference: 'geocent' or detector name (e.g., 'H1', 'L1')
         reference_frame: 'sky' or detector pair (e.g., 'H1L1')
-        
+        aligned_spin: if True, use aligned-spin parameter mapping
+
     Returns:
         dict: Mapping from Jim parameter names to Bilby parameter names
     """
     # Start with base parameters
-    jim_to_bilby = JIM_TO_BILBY_BASE.copy()
+    if aligned_spin:
+        jim_to_bilby = JIM_TO_BILBY_BASE_ALIGNED.copy()
+    else:
+        jim_to_bilby = JIM_TO_BILBY_BASE.copy()
     
     # Add time parameter
     if time_reference == 'geocent':
@@ -142,22 +156,23 @@ def get_param_mapping(time_reference, reference_frame):
     return jim_to_bilby
 
 
-def get_common_params(jim_samples, bilby_samples, jim_to_bilby):
+def get_common_params(jim_samples, bilby_samples, jim_to_bilby, aligned_spin=False):
     """Get common parameters in preferred order.
-    
+
     Returns list of Bilby parameter names that exist in both Jim and Bilby samples,
-    in a consistent order: base params (12) + time (1) + sky (2) + logL (1) = 16 total.
-    
+    in a consistent order: base params + time (1) + sky (2) + logL (1).
+
     Args:
         jim_samples: dict of Jim parameter arrays
-        bilby_samples: dict of Bilby parameter arrays  
+        bilby_samples: dict of Bilby parameter arrays
         jim_to_bilby: dict mapping Jim names to Bilby names
-        
+        aligned_spin: if True, use aligned-spin parameter ordering
+
     Returns:
         list: Bilby parameter names that are common to both samples
     """
     # Build ordered list - start with base params, then add time and sky
-    ordered_jim = list(PARAMS_JIM_BASE)
+    ordered_jim = list(PARAMS_JIM_BASE_ALIGNED if aligned_spin else PARAMS_JIM_BASE)
     
     # Add time param (t_c or t_det)
     if 't_c' in jim_to_bilby:
@@ -236,32 +251,32 @@ def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby):
 
 def plot(args_tuple):
     """Generate plot for one event."""
-    event, sampler, run_id, waveform, base_dir = args_tuple
+    event, sampler, run_id, waveform, base_dir, aligned_spin = args_tuple
     base = Path(base_dir)
-    
+
     # Load Jim
     jim_file = base / "outdir" / waveform / sampler / run_id / event / "samples.csv"
     if not jim_file.exists():
         print(f"✗ {event}: No Jim result")
         return (False, None, None)
-    
+
     jim_samples = load_jim(jim_file)
-    
+
     # Load Bilby
     bilby_dir = base / "outdir" / waveform / "bilby" / event
     result_file = list(bilby_dir.glob("result/*_result.hdf5"))
     if not result_file:
         print(f"✗ {event}: No Bilby result")
         return (False, None, None)
-    
+
     bilby_df, time_reference, reference_frame = load_bilby(result_file[0])
     bilby_samples = {col: bilby_df[col].values for col in bilby_df.columns}
-    
+
     # Get parameter mapping for this event's reference frames
-    jim_to_bilby = get_param_mapping(time_reference, reference_frame)
-    
+    jim_to_bilby = get_param_mapping(time_reference, reference_frame, aligned_spin=aligned_spin)
+
     # Get common parameters
-    common = get_common_params(jim_samples, bilby_samples, jim_to_bilby)
+    common = get_common_params(jim_samples, bilby_samples, jim_to_bilby, aligned_spin=aligned_spin)
     if not common:
         print(f"✗ {event}: No common parameters")
         return (False, None, None)
@@ -347,9 +362,13 @@ def main():
             return
         run_id = sorted(runs, key=lambda x: x.stat().st_mtime)[-1].name
     
+    aligned_spin = args.waveform in ALIGNED_SPIN_WAVEFORMS
+
     print(f"Using run: {run_id}")
     print(f"Using waveform directory: {waveform}")
-    
+    if aligned_spin:
+        print("Aligned spin waveform detected: using chi_1/chi_2/theta_jn parameters")
+
     # Get events
     if args.event:
         events = [args.event]
@@ -384,7 +403,7 @@ def main():
             existing_js[row['event']] = row.to_dict()
 
     # Prepare arguments for multiprocessing
-    plot_args = [(event, args.sampler, run_id, waveform, args.base_dir) for event in events]
+    plot_args = [(event, args.sampler, run_id, waveform, args.base_dir, aligned_spin) for event in events]
     
     # Determine number of processes
     n_processes = min(MAX_PROCESSES, len(events))
