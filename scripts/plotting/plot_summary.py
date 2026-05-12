@@ -11,6 +11,7 @@ Usage:
 Output: plots/{waveform}/summary/{plot_name}.pdf
 """
 
+import argparse
 import json
 from pathlib import Path
 from dataclasses import dataclass, field
@@ -1216,15 +1217,26 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
 # =============================================================================
 
 def main():
+    parser = argparse.ArgumentParser(description="Generate summary comparison plots for different samplers.")
+    parser.add_argument(
+        "-e", "--exclude", nargs="+", metavar="EVENT", default=[],
+        help="Event names to exclude from all summary plots (e.g. --exclude GW150914 GW151012)"
+    )
+    args = parser.parse_args()
+    excluded_events = set(args.exclude)
+
     base_dir = Path(BASE_DIR)
     waveform = WAVEFORM
-    
+
     print(f"Generating summary plots for: {waveform}")
     print(f"Base directory: {base_dir}")
+    if excluded_events:
+        print(f"Excluding events: {sorted(excluded_events)}")
     print()
-    
-    # Create output directory
-    output_dir = base_dir / "plots" / waveform / "summary"
+
+    # Create output directory; append exclusion count to name when events are excluded
+    summary_dir = "summary" if not excluded_events else f"summary_excl{len(excluded_events)}"
+    output_dir = base_dir / "plots" / waveform / summary_dir
     output_dir.mkdir(parents=True, exist_ok=True)
     
     # Load Bilby reference data
@@ -1245,6 +1257,11 @@ def main():
     
     # Get common events
     common_events = get_common_events(sampler_data, bilby_data)
+    if excluded_events:
+        unknown = excluded_events - set(common_events)
+        if unknown:
+            print(f"  Warning: excluded events not found in common set: {sorted(unknown)}")
+        common_events = [e for e in common_events if e not in excluded_events]
     print(f"\nCommon events across all samplers: {len(common_events)}")
     
     # Fill missing n_detectors from Bilby data
