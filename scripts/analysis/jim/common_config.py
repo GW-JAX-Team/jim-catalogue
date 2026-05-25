@@ -12,7 +12,7 @@ jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.single_event.detector import get_detector_preset
 from jimgw.core.single_event.likelihood import TransientLikelihoodFD
-from jimgw.core.single_event.waveform import RippleIMRPhenomPv2, RippleIMRPhenomXHM, RippleIMRPhenomXPHM
+from jimgw.core.single_event.waveform import RippleIMRPhenomPv2, RippleIMRPhenomXHM, RippleIMRPhenomXP, RippleIMRPhenomXPHM
 from jimgw.core.single_event.data import Data, PowerSpectrum
 from jimgw.core.prior import (
     CombinePrior,
