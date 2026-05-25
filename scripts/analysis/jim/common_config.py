@@ -62,6 +62,8 @@ def setup_waveform(waveform_name, f_ref):
         return RippleIMRPhenomXHM(f_ref=f_ref), True
     elif waveform_name == "IMRPhenomXPHM":
         return RippleIMRPhenomXPHM(f_ref=f_ref), False
+    elif waveform_name == "IMRPhenomXP":
+        return RippleIMRPhenomXP(f_ref=f_ref), False
     else:
         raise ValueError(f"Unsupported waveform model: {waveform_name}")
 
