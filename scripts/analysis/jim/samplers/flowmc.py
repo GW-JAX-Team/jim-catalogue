@@ -69,7 +69,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_max_examples = 30000
     local_thinning = 1
     global_thinning = 100
-    n_NFproposal_batch_size = 100
+    n_NFproposal_batch_size = 32
     history_window = 100
 
     # Downsampling configuration
