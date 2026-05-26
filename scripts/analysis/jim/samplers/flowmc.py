@@ -69,7 +69,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_max_examples = 30000
     local_thinning = 1
     global_thinning = 100
-    n_NFproposal_batch_size = 32
+    n_NFproposal_batch_size = 10
     history_window = 100
 
     # Downsampling configuration
@@ -152,31 +152,45 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             jim.sample()
             break  # Success, exit retry loop
 
-        except (jax.errors.JaxRuntimeError, ValueError) as e:
+        except Exception as e:
             error_msg = str(e)
 
-            # Check if this is an OOM error
-            if "RESOURCE_EXHAUSTED" in error_msg or "Out of memory" in error_msg:
+            # Check if this is an OOM error (covers RESOURCE_EXHAUSTED runtime errors
+            # and INTERNAL autotuning failures that embed OOM messages)
+            oom_keywords = (
+                "RESOURCE_EXHAUSTED",
+                "Out of memory",
+                "Autotuning failed",
+                "Failed to get configs",
+            )
+            if any(kw in error_msg for kw in oom_keywords):
+                if retry_count >= max_retries:
+                    print_oom_failure_info(retry_count, max_retries, slurm_error_file)
+                    raise
+
                 # Extract XLA memory info from SLURM error file (with debug output)
                 memory_info = extract_xla_memory_info(slurm_error_file, debug=True)
 
-                if memory_info and retry_count < max_retries:
+                if memory_info:
                     min_required_bytes, attempted_bytes = memory_info
                     new_batch_size = calculate_reduced_batch_size(
                         min_required_bytes, attempted_bytes, n_NFproposal_batch_size
                     )
-
                     print_oom_retry_info(
                         retry_count, max_retries, min_required_bytes, attempted_bytes,
                         n_NFproposal_batch_size, new_batch_size
                     )
-
-                    n_NFproposal_batch_size = new_batch_size
-                    continue
                 else:
-                    # Could not extract memory info or max retries exceeded
-                    print_oom_failure_info(retry_count, max_retries, slurm_error_file)
-                    raise
+                    # No memory info in error file (e.g., autotuning OOM without
+                    # gpu_hlo_schedule warning); fall back to halving the batch size.
+                    new_batch_size = max(1, n_NFproposal_batch_size // 2)
+                    print(f"\n{'='*70}")
+                    print(f"OOM ERROR (no memory info) - Retry {retry_count + 1}/{max_retries}")
+                    print(f"Halving batch size: {n_NFproposal_batch_size} -> {new_batch_size}")
+                    print(f"{'='*70}\n")
+
+                n_NFproposal_batch_size = new_batch_size
+                continue
             else:
                 # Not an OOM error, re-raise immediately
                 raise
