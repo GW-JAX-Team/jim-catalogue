@@ -82,20 +82,31 @@ def extract_xla_memory_info(slurm_error_file, debug=False, max_attempts=3, delay
             print(stderr_content[-2000:])
             print(f"{'='*70}\n")
         
-        # Extract XLA memory warning: "Can't reduce memory use below X bytes...only reduced to Y bytes"
-        # Pattern handles both "by rematerialization; only" and "...only" variations
-        # Use findall to get all matches, then take the last one (most recent)
-        xla_pattern = r"Can't reduce memory use below .+?\((\d+) bytes\).+?only reduced to .+?\((\d+) bytes\)"
-        matches = re.findall(xla_pattern, stderr_content, re.DOTALL)
-        
-        if matches:
-            # Take the last match (most recent OOM warning)
-            last_match = matches[-1]
+        # Pattern 1: XLA rematerialisation warning (classic OOM during execution)
+        # "Can't reduce memory use below X bytes...only reduced to Y bytes"
+        xla_rematl_pattern = r"Can't reduce memory use below .+?\((\d+) bytes\).+?only reduced to .+?\((\d+) bytes\)"
+        rematl_matches = re.findall(xla_rematl_pattern, stderr_content, re.DOTALL)
+        if rematl_matches:
+            last_match = rematl_matches[-1]
             min_required_bytes = int(last_match[0])
             attempted_bytes = int(last_match[1])
             if debug:
-                print(f"DEBUG: Successfully extracted memory info on attempt {attempt + 1}")
-                print(f"DEBUG: Found {len(matches)} XLA warning(s), using most recent")
+                print(f"DEBUG: Found rematerialisation OOM pattern ({len(rematl_matches)} match(es))")
+            return (min_required_bytes, attempted_bytes)
+
+        # Pattern 2: XLA HLO schedule warning (OOM during JIT compilation / autotuning)
+        # "The byte size of input/output arguments (X) exceeds the base limit (Y)."
+        # attempted_bytes = total I/O buffer required; min_required_bytes = GPU base limit.
+        hlo_pattern = r"byte size of input/output arguments \((\d+)\) exceeds the base limit \((\d+)\)"
+        hlo_matches = re.findall(hlo_pattern, stderr_content)
+        if hlo_matches:
+            # All occurrences report the same limit; take the last (most recent compilation)
+            last_match = hlo_matches[-1]
+            attempted_bytes = int(last_match[0])
+            min_required_bytes = int(last_match[1])
+            if debug:
+                print(f"DEBUG: Found HLO schedule OOM pattern ({len(hlo_matches)} match(es))")
+                print(f"DEBUG: Total I/O buffer: {attempted_bytes:.2e} bytes, base limit: {min_required_bytes:.2e} bytes")
             return (min_required_bytes, attempted_bytes)
         
         # If no match found, wait and retry (file might still be flushing)
