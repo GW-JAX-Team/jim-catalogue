@@ -34,10 +34,10 @@ WAVEFORM = "IMRPhenomXPHM"
 # Sampler run IDs to include in summary plots
 # Set to None to use the most recent run for each sampler
 SAMPLER_RUN_IDS = {
-    'flowmc': 'batch_early-stop',
-    'blackjax-ns-aw': 'batch_final',
-    'blackjax-smc': 'batch_TESS-050_Nparti-1k_Nstep-100',
-    'blackjax-nss': 'batch_Nlive-1k_Nstep-10',
+    'flowmc': 'batch_init',
+    'blackjax-ns-aw': 'batch_init',
+    'blackjax-smc': 'batch_Nparti-5k_TESS-20k',
+    'blackjax-nss': 'batch_init',
 }
 
 # Base directory for the project
@@ -755,9 +755,9 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
             all_x.extend(x_filtered.tolist())
             all_y.extend(y_filtered.tolist())
 
-    # Reference line y = x spanning well beyond the data range
-    ref = np.array([1e-6, 1e6])
-    ax.plot(ref, ref, 'k-', lw=1.0, alpha=0.6, label='Same cost/eval as Bilby')
+    # Reference lines at 1x cost ratio
+    ax.axvline(1, color='k', lw=1.0, linestyle='--', label='Equal Likelihood Evals')
+    ax.axhline(1, color='k', lw=1.0, linestyle='--', label='Equal Runtime')
 
     # Build legend
     legend_elements = []
@@ -771,7 +771,6 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
                                       markerfacecolor='black', markersize=8,
                                       label=f'{n_det} detectors', markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
-    legend_elements.append(Line2D([0], [0], color='k', lw=1.0, label='Bilby'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
