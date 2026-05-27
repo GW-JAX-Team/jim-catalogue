@@ -35,9 +35,9 @@ WAVEFORM = "IMRPhenomXPHM"
 # Set to None to use the most recent run for each sampler
 SAMPLER_RUN_IDS = {
     'flowmc': 'batch_init',
-    'blackjax-ns-aw': 'batch_init',
+    'blackjax-ns-aw': 'batch_Nlive-1k',
     'blackjax-smc': 'batch_Nparti-5k_TESS-20k',
-    'blackjax-nss': 'batch_init',
+    'blackjax-nss': 'batch_Nlive-1k',
 }
 
 # Base directory for the project
@@ -1211,6 +1211,175 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     print(f"  Saved: {output_file.name}")
 
 
+def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
+                             common_events: list, output_dir: Path):
+    """Compare log-evidence between jim samplers and Bilby across all events.
+
+    Produces four figures (flowMC excluded — no evidence estimate):
+      evidence_residuals_ns.pdf / evidence_scatter_ns.pdf  — NS-AW and NSS
+      evidence_residuals_smc.pdf / evidence_scatter_smc.pdf — SMC only
+
+    Violin plots show the pull distribution = (logZ_sampler - logZ_Bilby) / σ_Bilby.
+    Scatter plots show per-event pulls (uniform x-spacing, sorted by Bilby log-Z).
+    """
+    print("\nPlotting evidence comparison...")
+
+    evidence_samplers = {
+        s: d for s, d in sampler_data.items()
+        if s != 'flowmc' and d is not None and d.log_evidence
+    }
+
+    if not evidence_samplers or not bilby_data.log_evidence:
+        print("  No evidence data available — skipping plot")
+        return
+
+    bilby_ev  = bilby_data.log_evidence
+    bilby_err = bilby_data.log_evidence_err
+
+    # Collect all events with Bilby σ > 0 and at least one sampler result
+    candidate_events = [
+        e for e in bilby_ev
+        if bilby_err.get(e, 0.0) > 0
+        and any(e in d.log_evidence for d in evidence_samplers.values())
+    ]
+    if not candidate_events:
+        print("  No events with Bilby uncertainty — skipping plot")
+        return
+
+    # Sort events by ascending Bilby log-Z for the scatter x-axis
+    events_sorted = sorted(candidate_events, key=lambda e: bilby_ev[e])
+    event_to_idx  = {e: i for i, e in enumerate(events_sorted)}
+    n_ev = len(events_sorted)
+
+    # Build per-sampler pull arrays
+    pull_data: dict[str, dict] = {}
+    for sampler, data in evidence_samplers.items():
+        evs, p_list, pe_list = [], [], []
+        for event in events_sorted:
+            if event not in data.log_evidence:
+                continue
+            bv = bilby_ev[event]
+            be = bilby_err[event]
+            sv = data.log_evidence[event]
+            se = data.log_evidence_err.get(event, 0.0)
+            evs.append(event)
+            p_list.append((sv - bv) / be)
+            pe_list.append(se / be)
+        if not evs:
+            continue
+        pull_data[sampler] = {
+            'events':    evs,
+            'pulls':     np.array(p_list),
+            'pull_errs': np.array(pe_list),
+        }
+        p_arr = pull_data[sampler]['pulls']
+        print(f"  {sampler}: {len(evs)} events  "
+              f"median pull={np.median(p_arr):.2f}  std={np.std(p_arr):.2f}")
+
+    if not pull_data:
+        print("  No pull data — skipping plot")
+        return
+
+    y_label = (
+        r'$(\log Z_\mathrm{sampler} - \log Z_\mathrm{Bilby})'
+        r'\;/\;\sigma_\mathrm{Bilby}$'
+    )
+    x_label = r'Bilby $\log Z$ (events sorted low$\to$high)'
+
+    # Split samplers into two groups
+    ns_keys  = [s for s in pull_data if 'smc' not in s]
+    smc_keys = [s for s in pull_data if 'smc' in s]
+    groups   = [('ns', ns_keys), ('smc', smc_keys)]
+
+    rng = np.random.default_rng(0)
+
+    for suffix, sampler_keys in groups:
+        if not sampler_keys:
+            continue
+
+        # ---------------------------------------------------------------- #
+        # Violin                                                            #
+        # ---------------------------------------------------------------- #
+        positions = np.arange(1, len(sampler_keys) + 1)
+        violin_vals = [pull_data[s]['pulls'] for s in sampler_keys]
+
+        fig_v, ax_v = plt.subplots(figsize=(max(5, 2 * len(sampler_keys) + 1), 5))
+        parts = ax_v.violinplot(violin_vals, positions=positions,
+                                showmedians=True, showextrema=False)
+        for body, sampler in zip(parts['bodies'], sampler_keys):
+            body.set_facecolor(COLORS[sampler])
+            body.set_edgecolor(COLORS[sampler])
+            body.set_alpha(0.4)
+        parts['cmedians'].set_color('k')
+        parts['cmedians'].set_linewidth(1.8)
+
+        ax_v.boxplot(violin_vals, positions=positions, widths=0.12,
+                     patch_artist=False, showfliers=False,
+                     medianprops=dict(color='k', lw=1.8),
+                     whiskerprops=dict(lw=0.8), capprops=dict(lw=0.8),
+                     boxprops=dict(lw=0.8))
+
+        for pos, sampler in zip(positions, sampler_keys):
+            p = pull_data[sampler]['pulls']
+            jitter = rng.uniform(-0.12, 0.12, size=len(p))
+            ax_v.scatter(pos + jitter, p, s=8, color=COLORS[sampler],
+                         alpha=0.35, linewidths=0, zorder=3)
+
+        ax_v.axhspan(-1, 1, color='grey', alpha=0.12, zorder=0, label=r'$\pm 1\sigma$')
+        ax_v.axhspan(-2, 2, color='grey', alpha=0.06, zorder=0, label=r'$\pm 2\sigma$')
+        ax_v.axhline(0.0, color='k', lw=1.0, linestyle='--', alpha=0.5)
+        ax_v.set_xticks(positions)
+        ax_v.set_xticklabels([SAMPLER_NAMES[s] for s in sampler_keys], fontsize=10)
+        ax_v.set_ylabel(y_label, fontsize=11)
+        ax_v.grid(True, alpha=0.3, linestyle='--', axis='y')
+        ax_v.legend(loc='upper right', fontsize=9)
+
+        fig_v.tight_layout()
+        out_v = output_dir / f"evidence_residuals_{suffix}.pdf"
+        fig_v.savefig(out_v, dpi=DPI, bbox_inches='tight')
+        plt.close(fig_v)
+        print(f"  Saved: {out_v.name}")
+
+        # ---------------------------------------------------------------- #
+        # Scatter                                                           #
+        # ---------------------------------------------------------------- #
+        fig_sc, ax_sc = plt.subplots(figsize=(min(14, max(8, n_ev * 0.08)), 5))
+        ax_sc.axhspan(-1, 1, color='grey', alpha=0.12, zorder=0, label=r'$\pm 1\sigma$')
+        ax_sc.axhspan(-2, 2, color='grey', alpha=0.06, zorder=0, label=r'$\pm 2\sigma$')
+        ax_sc.axhline(0.0, color='k', lw=1.0, linestyle='--', alpha=0.5)
+
+        n_sam   = len(sampler_keys)
+        offsets = np.linspace(-0.25, 0.25, n_sam) if n_sam > 1 else [0.0]
+
+        for i, sampler in enumerate(sampler_keys):
+            d  = pull_data[sampler]
+            xs = [event_to_idx[e] + offsets[i] for e in d['events']]
+            ax_sc.errorbar(
+                xs, d['pulls'], yerr=d['pull_errs'],
+                fmt='o', color=COLORS[sampler], label=SAMPLER_NAMES[sampler],
+                markersize=3, capsize=1.5, linewidth=0.5, elinewidth=0.5, alpha=0.65,
+                zorder=2,
+            )
+
+        n_ticks  = min(8, n_ev)
+        tick_idx = np.round(np.linspace(0, n_ev - 1, n_ticks)).astype(int)
+        ax_sc.set_xticks(tick_idx)
+        ax_sc.set_xticklabels(
+            [f"{bilby_ev[events_sorted[i]]:.0f}" for i in tick_idx], fontsize=8,
+        )
+        ax_sc.set_xlim(-0.5, n_ev - 0.5)
+        ax_sc.set_xlabel(x_label, fontsize=11)
+        ax_sc.set_ylabel(y_label, fontsize=11)
+        ax_sc.grid(True, alpha=0.3, linestyle='--', axis='y')
+        ax_sc.legend(loc='best', fontsize=9)
+
+        fig_sc.tight_layout()
+        out_sc = output_dir / f"evidence_scatter_{suffix}.pdf"
+        fig_sc.savefig(out_sc, dpi=DPI, bbox_inches='tight')
+        plt.close(fig_sc)
+        print(f"  Saved: {out_sc.name}")
+
+
 # =============================================================================
 # Main function
 # =============================================================================
@@ -1295,6 +1464,9 @@ def main():
     
     # Plot 5: JS divergence violin plots
     plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_dir)
+
+    # Plot 6a/6b: Evidence comparison — scatter and per-event residuals (NS/SMC vs Bilby)
+    plot_evidence_comparison(sampler_data, bilby_data, common_events, output_dir)
     
     print("-" * 50)
     print(f"\nAll plots saved to: {output_dir}")
