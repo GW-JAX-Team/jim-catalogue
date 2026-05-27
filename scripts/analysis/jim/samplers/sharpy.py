@@ -26,9 +26,9 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     """Run Sharpy SMC sampler with NUTS kernel for a single event."""
 
     # Sampler configuration
-    n_particles = 9_000 # number of particles
-    alpha = 0.95        # ESS threshold fraction
-    step_size = 0.3     # NUTS step size
+    n_particles = 6_000 # number of particles
+    alpha       = 0.85     # ESS threshold fraction
+    step_size   = 0.2  # NUTS step size
 
     logger.info("=" * 70)
     logger.info(f"RUNNING: Sharpy SMC with NUTS Kernel - {event_name}")
@@ -96,7 +96,7 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     # Extract IID posterior samples (from rejection sampling)
     logger.info("Extracting IID posterior samples from rejection sampling...")
     posterior_samples = np.array(result_dict['posterior_samples'])
-    logL = np.array(result_dict['posterior_log_likelihoods'])
+    # logL = np.array(result_dict['posterior_log_likelihoods'])
     
     n_samples = len(posterior_samples)
     logger.info(f"Number of IID posterior samples: {n_samples}")
@@ -109,7 +109,7 @@ def run_sharpy(event_name, config, output_dir, seed=42):
 
     # Create DataFrame with samples and metadata
     df = pd.DataFrame(samples_dict)
-    df['logL'] = np.array(logL)
+    # df['logL'] = np.array(logL)
     df['weight'] = weights
 
     # Save samples to CSV file
