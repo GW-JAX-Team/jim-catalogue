@@ -67,6 +67,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     sampling_time = diagnostics['sampling_time']
     steps = diagnostics['n_iterations']
     logZ = diagnostics['log_Z']
+    logZ_err = diagnostics['log_Z_error']
     n_likelihood_evaluations = diagnostics['n_likelihood_evaluations']
     acceptance_history = diagnostics['acceptance_history']
     cov_scale_history = diagnostics['cov_scale_history']
@@ -77,7 +78,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     print(f"SMC sampling completed! Performed {steps} annealing steps.")
     print(f"Sampling time: {sampling_time // 60:.1f} minutes {sampling_time % 60:.1f} seconds")
     print(f"Final adaptive covariance scale: {final_cov_scale:.6f} (initial: {initial_cov_scale})")
-    print(f"\nEvidence: log(Z) = {logZ:.2f}")
+    print(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
     print(f"Likelihood evaluations: {n_likelihood_evaluations:,}")
 
     # Get posterior samples (already backward-transformed to prior space)
@@ -122,6 +123,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_samples': len(df),
         'n_annealing_steps': steps,
         'logZ': logZ,
+        'logZ_err': logZ_err,
         'effective_sample_size': effective_sample_size,
         'n_likelihood_evaluations': n_likelihood_evaluations,
     }
