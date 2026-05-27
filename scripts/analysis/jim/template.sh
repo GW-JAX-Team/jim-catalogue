@@ -2,7 +2,7 @@
 #SBATCH --job-name={{{ARRAY_JOB_NAME}}}
 #SBATCH --output={{{LOG_DIR}}}/%A_%a.out
 #SBATCH --error={{{LOG_DIR}}}/%A_%a.err
-#SBATCH --time=05:00:00
+#SBATCH --time=12:00:00
 #SBATCH --partition=gpu_h100
 #SBATCH --gpus=1
 #SBATCH --array=1-{{{N_EVENTS}}}
