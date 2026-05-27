@@ -17,9 +17,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     """Run BlackJAX Adaptive Persistent Sampling SMC with adaptive temperature ladder for a single event."""
 
     # Sampler configuration (edit these values directly to change settings)
-    n_particles = 5_000
+    n_particles = 2_000
     n_mcmc_steps_per_dim = 100
-    target_ess = 20_000  # Absolute ESS target for convergence
+    target_ess = 10_000  # Absolute ESS target for convergence
     initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
     target_acceptance_rate = 0.234  # Optimal acceptance rate
     scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
