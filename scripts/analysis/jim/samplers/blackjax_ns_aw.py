@@ -19,7 +19,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     """Run BlackJAX nested sampling with acceptance walk for a single event."""
 
     # Sampler configuration (edit these values directly to change settings)
-    n_live = 1000
+    n_live = 700
     n_delete_frac = 0.5
     n_target = 60  # Target accepted steps per chain
     max_mcmc = 5000  # Maximum MCMC steps per chain

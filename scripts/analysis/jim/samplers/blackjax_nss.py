@@ -24,7 +24,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     """
 
     # Sampler configuration (edit these values directly to change settings)
-    n_live = 1000  # Number of live points
+    n_live = 700  # Number of live points
     n_delete_frac = 0.5  # Fraction of live points to delete per iteration
     num_inner_steps_per_dim = 20  # Number of inner MCMC steps per dimension
     termination_dlogz = 0.1  # Termination condition (same as NS-AW)
