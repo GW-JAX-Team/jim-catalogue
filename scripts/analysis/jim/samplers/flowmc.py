@@ -4,6 +4,7 @@ flowMC sampler for jim-catalogue.
 """
 import os
 import json
+import traceback
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -18,13 +19,6 @@ jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.jim import Jim
 from jimgw.samplers.config import FlowMCConfig
-from .utils import (
-    extract_xla_memory_info,
-    calculate_reduced_batch_size,
-    print_oom_retry_info,
-    print_oom_failure_info,
-    get_slurm_error_file,
-)
 
 
 def run_flowmc(event_name, config, output_dir, seed=42):
@@ -60,7 +54,10 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     # MALA-specific settings
     mala_step_size_base = 1e-2  # Global factor, multiplied by step_size_scale
 
-    chain_batch_size = 0  # 0 means full batch
+    # Start at full vmap (chain_batch_size=n_chains) for best throughput.
+    # On OOM, the retry loop halves chain_batch_size until it fits in GPU memory.
+    # Worst case (GW230627, 1000 chains): needs 3 halvings → 1000→500→250→125.
+    chain_batch_size = n_chains
     rq_spline_hidden_units = [128, 128]
     rq_spline_n_bins = 10
     rq_spline_n_layers = 8
@@ -69,6 +66,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_max_examples = 30000
     local_thinning = 1
     global_thinning = 100
+    # Empirically safe at chain_batch_size=n_chains=1000 for catalog events up to
+    # ~57000 freq bins. For extreme events (n_freq~114000), MALA OOMs first and the
+    # retry loop reduces chain_batch_size, which also reduces NF-step memory.
     n_NFproposal_batch_size = 10
     history_window = 100
 
@@ -110,13 +110,15 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     print(f"Production loops: {n_production_loops}")
 
     max_retries = 5
-
-    # Get SLURM error file for OOM debugging
-    slurm_error_file = get_slurm_error_file(output_dir, event_name, 'flowmc')
+    oom_keywords = (
+        "RESOURCE_EXHAUSTED",
+        "Out of memory",
+        "Autotuning failed",
+        "Failed to get configs",
+    )
 
     jim = None
     for retry_count in range(max_retries + 1):
-        # Configure and initialize Jim
         jim = Jim(
             likelihood,
             prior,
@@ -148,51 +150,36 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         )
 
         try:
-            print("Starting flowMC sampling...")
+            print(f"Starting flowMC sampling (chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size})...")
             jim.sample()
-            break  # Success, exit retry loop
+            break
 
         except Exception as e:
-            error_msg = str(e)
-
-            # Check if this is an OOM error (covers RESOURCE_EXHAUSTED runtime errors
-            # and INTERNAL autotuning failures that embed OOM messages)
-            oom_keywords = (
-                "RESOURCE_EXHAUSTED",
-                "Out of memory",
-                "Autotuning failed",
-                "Failed to get configs",
-            )
-            if any(kw in error_msg for kw in oom_keywords):
+            if any(kw in str(e) for kw in oom_keywords):
                 if retry_count >= max_retries:
-                    print_oom_failure_info(retry_count, max_retries, slurm_error_file)
+                    print(f"\n{'='*70}")
+                    print(f"OOM ERROR - Failed after {max_retries} retries")
+                    print(f"Final: chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size}")
+                    print(f"{'='*70}\n")
                     raise
 
-                # Extract XLA memory info from SLURM error file (with debug output)
-                memory_info = extract_xla_memory_info(slurm_error_file, debug=True)
+                tb_str = traceback.format_exc()
+                nf_oom = 'NF_proposal' in tb_str
 
-                if memory_info:
-                    min_required_bytes, attempted_bytes = memory_info
-                    new_batch_size = calculate_reduced_batch_size(
-                        min_required_bytes, attempted_bytes, n_NFproposal_batch_size
-                    )
-                    print_oom_retry_info(
-                        retry_count, max_retries, min_required_bytes, attempted_bytes,
-                        n_NFproposal_batch_size, new_batch_size
-                    )
+                print(f"\n{'='*70}")
+                print(f"OOM ERROR ({'NF step' if nf_oom else 'MALA step'}) - Retry {retry_count + 1}/{max_retries}")
+                if nf_oom and n_NFproposal_batch_size > 1:
+                    new_nf = max(1, n_NFproposal_batch_size // 2)
+                    print(f"Halving n_NFproposal_batch_size: {n_NFproposal_batch_size} -> {new_nf}")
+                    print(f"(chain_batch_size stays at {chain_batch_size})")
+                    n_NFproposal_batch_size = new_nf
                 else:
-                    # No memory info in error file (e.g., autotuning OOM without
-                    # gpu_hlo_schedule warning); fall back to halving the batch size.
-                    new_batch_size = max(1, n_NFproposal_batch_size // 2)
-                    print(f"\n{'='*70}")
-                    print(f"OOM ERROR (no memory info) - Retry {retry_count + 1}/{max_retries}")
-                    print(f"Halving batch size: {n_NFproposal_batch_size} -> {new_batch_size}")
-                    print(f"{'='*70}\n")
-
-                n_NFproposal_batch_size = new_batch_size
+                    new_cb = max(1, chain_batch_size // 2)
+                    print(f"Halving chain_batch_size: {chain_batch_size} -> {new_cb}")
+                    chain_batch_size = new_cb
+                print(f"{'='*70}\n")
                 continue
             else:
-                # Not an OOM error, re-raise immediately
                 raise
 
     # Post-process and save results
