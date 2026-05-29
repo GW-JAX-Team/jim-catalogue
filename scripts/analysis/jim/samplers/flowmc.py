@@ -54,10 +54,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     # MALA-specific settings
     mala_step_size_base = 1e-2  # Global factor, multiplied by step_size_scale
 
-    # Start at full vmap (chain_batch_size=n_chains) for best throughput.
-    # On OOM, the retry loop halves chain_batch_size until it fits in GPU memory.
-    # Worst case (GW230627, 1000 chains): needs 3 halvings → 1000→500→250→125.
-    chain_batch_size = n_chains
+    # chain_batch_size is set by the n_freq lookup below after extracting the likelihood.
     rq_spline_hidden_units = [128, 128]
     rq_spline_n_bins = 10
     rq_spline_n_layers = 8
@@ -66,10 +63,8 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_max_examples = 30000
     local_thinning = 1
     global_thinning = 100
-    # Empirically safe at chain_batch_size=n_chains=1000 for catalog events up to
-    # ~57000 freq bins. For extreme events (n_freq~114000), MALA OOMs first and the
-    # retry loop reduces chain_batch_size, which also reduces NF-step memory.
-    n_NFproposal_batch_size = 10
+    # n_NFproposal_batch_size is computed from n_freq and chain_batch_size below,
+    # after the likelihood is extracted.
     history_window = 100
 
     # Downsampling configuration
@@ -84,6 +79,31 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     prior = config['prior']
     sample_transforms = config['sample_transforms']
     likelihood_transforms = config['likelihood_transforms']
+
+    # Set chain_batch_size based on n_freq to avoid MALA kernel OOM without retries.
+    # Thresholds from observed failures across the XPHM catalog on H100 (80 GB):
+    #   n_freq > 100k (e.g. GW190924, GW230627): chain_batch=31
+    #   n_freq >  50k (e.g. GW191105):           chain_batch=125
+    #   otherwise:                                chain_batch=n_chains (full vmap)
+    n_freq = len(likelihood.frequencies)
+    if n_freq > 100_000:
+        chain_batch_size = 31
+    elif n_freq > 50_000:
+        chain_batch_size = 125
+    else:
+        chain_batch_size = n_chains
+
+    # Set NFbatch to use ~80% of the H100 pool (60 GiB) for the NF proposal step.
+    # N_EFF=6.52 calibrated from: chain_batch=1000, n_freq=57422, NFbatch=10 being safe
+    # (back-calculated so the formula reproduces that empirical point at 100% pool usage).
+    # The 0.8 factor adds a 20% margin for BFC fragmentation after JIT compilation.
+    _N_EFF = 6.52
+    _GPU_POOL = 60e9
+    n_NFproposal_batch_size = max(1, min(
+        n_global_steps,
+        int(0.8 * _GPU_POOL / (chain_batch_size * n_freq * 16 * _N_EFF)),
+    ))
+    print(f"n_freq={n_freq} → chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size}")
 
     # Get parameter names in sampling space (after all transforms)
     parameter_names = list(prior.parameter_names)
