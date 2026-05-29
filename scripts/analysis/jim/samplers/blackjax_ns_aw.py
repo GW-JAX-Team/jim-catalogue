@@ -25,6 +25,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     max_mcmc = 5000  # Maximum MCMC steps per chain
     max_proposals = 1000  # Max attempts to generate valid unit cube sample
     termination_dlogz = 0.1  # Termination condition
+    checkpoint_interval = 600.0  # Seconds between checkpoint writes (10 min)
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Nested Sampling (Acceptance Walk) - {event_name}")
@@ -52,6 +53,8 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
             max_mcmc=max_mcmc,
             max_proposals=max_proposals,
             termination_dlogz=termination_dlogz,
+            checkpoint_dir=output_dir,
+            checkpoint_interval=checkpoint_interval,
         ),
         periodic=periodic,
         seed=seed,

@@ -54,6 +54,8 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     # MALA-specific settings
     mala_step_size_base = 1e-2  # Global factor, multiplied by step_size_scale
 
+    checkpoint_interval = 600.0  # Seconds between checkpoint writes (10 min)
+
     # chain_batch_size is set by the n_freq lookup below after extracting the likelihood.
     rq_spline_hidden_units = [128, 128]
     rq_spline_n_bins = 10
@@ -161,6 +163,8 @@ def run_flowmc(event_name, config, output_dir, seed=42):
                 global_thinning=global_thinning,
                 n_NFproposal_batch_size=n_NFproposal_batch_size,
                 history_window=history_window,
+                checkpoint_dir=output_dir,
+                checkpoint_interval=checkpoint_interval,
                 verbose=True,
             ),
             sample_transforms=sample_transforms,
