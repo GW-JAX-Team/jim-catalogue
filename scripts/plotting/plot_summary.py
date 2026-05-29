@@ -35,9 +35,9 @@ WAVEFORM = "IMRPhenomXPHM"
 # Set to None to use the most recent run for each sampler
 SAMPLER_RUN_IDS = {
     'flowmc': 'batch_init',
-    'blackjax-ns-aw': 'batch_Nlive-1k',
-    'blackjax-smc': 'batch_Nparti-5k_TESS-20k',
-    'blackjax-nss': 'batch_Nlive-1k',
+    'blackjax-ns-aw': 'batch_Nlive-0k7',
+    'blackjax-smc': 'batch_Nparti-2k_TESS-10k',
+    'blackjax-nss': 'batch_Nlive-0k7',
 }
 
 # Base directory for the project
