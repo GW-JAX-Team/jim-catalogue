@@ -39,10 +39,21 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_dims = len(prior.parameter_names)
     n_mcmc_steps = n_mcmc_steps_per_dim * n_dims
 
+    # Set batch_size to avoid BFC contiguous-block OOM.
+    # Calibrated from: 2000 × 28353 × 16 × N_eff = 1.69 GiB OOM → N_eff = 1.886.
+    # Use 80% of the observed failure allocation as safe target.
+    n_freq = len(likelihood.frequencies)
+    _N_EFF_SMC = 1.886
+    _BFC_SAFE_SMC = 0.8 * 1.69e9  # 80% of observed-failure allocation
+    batch_size = max(1, min(n_particles, int(_BFC_SAFE_SMC / (n_freq * 16 * _N_EFF_SMC))))
+    if batch_size >= n_particles:
+        batch_size = 0  # no batching needed
+
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Adaptive temperature ladder with target ESS: {target_ess}")
     print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance (target acceptance: {target_acceptance_rate})")
     print(f"Initial covariance scale: {initial_cov_scale}, adaptation gain: {scale_adaptation_gain}")
+    print(f"n_freq={n_freq} → batch_size={batch_size or 'full vmap'}")
 
     jim = Jim(
         likelihood,
@@ -58,6 +69,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
             scale_adaptation_gain=scale_adaptation_gain,
             checkpoint_dir=output_dir,
             checkpoint_interval=checkpoint_interval,
+            batch_size=batch_size,
         ),
         periodic=periodic,
         seed=seed,
