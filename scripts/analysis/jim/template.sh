@@ -27,6 +27,9 @@ source ~/.venv/jim/bin/activate
 # Print GPU info
 nvidia-smi
 
+# Use CUDA async allocator: avoids BFC fragmentation OOM when JAX's pool is large
+export TF_GPU_ALLOCATOR=cuda_malloc_async
+
 # Run the sampler
 python run_sampler.py {{{SAMPLER}}} \
 --event "$EVENT" \
