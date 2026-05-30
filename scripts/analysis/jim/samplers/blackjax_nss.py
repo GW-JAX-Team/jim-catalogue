@@ -27,7 +27,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     n_live = 1000  # Number of live points
     num_inner_steps_per_dim = 20  # Number of inner MCMC steps per dimension
     termination_dlogz = 0.1  # Termination condition (same as NS-AW)
-    checkpoint_interval = 600.0  # Seconds between checkpoint writes (10 min)
+    checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Nested Slice Sampling (NSS) - {event_name}")

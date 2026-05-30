@@ -23,7 +23,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
     target_acceptance_rate = 0.234  # Optimal acceptance rate
     scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
-    checkpoint_interval = 600.0  # Seconds between checkpoint writes (10 min)
+    checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Adaptive Persistent Sampling SMC - {event_name}")
