@@ -192,12 +192,12 @@ def run_flowmc(event_name, config, output_dir, seed=42):
                 history_window=history_window,
                 checkpoint_dir=output_dir,
                 checkpoint_interval=checkpoint_interval,
-                verbose=True,
             ),
             sample_transforms=sample_transforms,
             likelihood_transforms=likelihood_transforms,
             periodic=periodic,
             seed=seed,
+            verbose=True,
         )
 
         try:
