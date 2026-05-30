@@ -95,12 +95,14 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     else:
         chain_batch_size = n_chains
 
-    # Set NFbatch to use ~80% of the H100 pool (60 GiB) for the NF proposal step.
-    # N_EFF=6.52 calibrated from: chain_batch=1000, n_freq=57422, NFbatch=10 being safe
-    # (back-calculated so the formula reproduces that empirical point at 100% pool usage).
-    # The 0.8 factor adds a 20% margin for BFC fragmentation after JIT compilation.
+    # Set NFbatch to keep the NF proposal step within the XLA autotuner's memory budget.
+    # N_EFF=6.52 calibrated from: chain_batch=1000, n_freq=57422, NFbatch=10 being safe.
+    # _GPU_POOL reduced from 60→50 GiB: at chain_batch<1000 the NF step consumes a much
+    # larger fraction of the pool (up to 48 GiB at chain_batch=125), leaving the XLA
+    # autotuner insufficient scratch space (~6-7 GiB needed per kernel profile).
+    # The retry handler halves NFbatch on any fatal OOM as a safety net.
     _N_EFF = 6.52
-    _GPU_POOL = 60e9
+    _GPU_POOL = 50e9
     n_NFproposal_batch_size = max(1, min(
         n_global_steps,
         int(0.8 * _GPU_POOL / (chain_batch_size * n_freq * 16 * _N_EFF)),
