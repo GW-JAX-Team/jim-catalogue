@@ -142,8 +142,32 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         "Failed to get configs",
     )
 
+    # Checkpoint and batch-config sidecar paths.
+    # The sidecar records which chain_batch_size / n_NFproposal_batch_size actually ran
+    # (after any OOM retries), so a resumed job can restore them without re-running the
+    # retry loop and wasting an hour of recompilation per OOM attempt.
+    os.makedirs(output_dir, exist_ok=True)
+    _checkpoint_path = os.path.join(output_dir, "checkpoint.pkl")
+    _batch_config_path = os.path.join(output_dir, "batch_config.json")
+
+    if os.path.exists(_checkpoint_path) and os.path.exists(_batch_config_path):
+        with open(_batch_config_path) as _f:
+            _cached = json.load(_f)
+        chain_batch_size = _cached["chain_batch_size"]
+        n_NFproposal_batch_size = _cached["n_NFproposal_batch_size"]
+        print(f"Resuming from checkpoint — restoring saved batch config: "
+              f"chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size}")
+        max_retries = 0  # Do not retry on resume; config must match the checkpoint.
+
     jim = None
     for retry_count in range(max_retries + 1):
+        # Write the current config before attempting so a resumed run can restore it.
+        with open(_batch_config_path, 'w') as _f:
+            json.dump({
+                "chain_batch_size": chain_batch_size,
+                "n_NFproposal_batch_size": n_NFproposal_batch_size,
+            }, _f)
+
         jim = Jim(
             likelihood,
             prior,
