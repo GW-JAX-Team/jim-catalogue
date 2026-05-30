@@ -27,8 +27,13 @@ source ~/.venv/jim/bin/activate
 # Print GPU info
 nvidia-smi
 
-# Use CUDA async allocator: avoids BFC fragmentation OOM when JAX's pool is large
-export TF_GPU_ALLOCATOR=cuda_malloc_async
+# Use CUDA async allocator to prevent BFC fragmentation OOM: XLA's BFC allocator
+# accumulates fragmentation during JIT auto-tuning (many small alloc/free cycles),
+# leaving no contiguous block for the ~3.4 GiB NS init vmap even when total free
+# memory is sufficient. cuda_async uses CUDA's stream-ordered allocator which
+# handles fragmentation internally and grows on demand up to the full GPU capacity.
+export XLA_PYTHON_CLIENT_ALLOCATOR=cuda_async
+export XLA_PYTHON_CLIENT_PREALLOCATE=false
 
 # Run the sampler
 python run_sampler.py {{{SAMPLER}}} \
