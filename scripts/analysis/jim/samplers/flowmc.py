@@ -191,7 +191,17 @@ def run_flowmc(event_name, config, output_dir, seed=42):
                     raise
 
                 tb_str = traceback.format_exc()
-                nf_oom = 'NF_proposal' in tb_str
+                e_str = str(e)
+                # XLA HLO errors never contain 'NF_proposal'. Distinguish by op_name pattern:
+                # - NF proposal step: "...closed_call/vmap(jit(_where))..." (vmap after closed_call)
+                # - MALA gradient step: "...closed_call/while/body/closed_call..." (nested while)
+                nf_oom = (
+                    'NF_proposal' in tb_str
+                    or (
+                        'closed_call/vmap(jit' in e_str
+                        and 'closed_call/while/body/closed_call' not in e_str
+                    )
+                )
 
                 print(f"\n{'='*70}")
                 print(f"OOM ERROR ({'NF step' if nf_oom else 'MALA step'}) - Retry {retry_count + 1}/{max_retries}")
