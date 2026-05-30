@@ -95,17 +95,18 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     else:
         chain_batch_size = n_chains
 
-    # Set NFbatch to keep the NF proposal step within the XLA autotuner's memory budget.
-    # N_EFF=6.52 calibrated from: chain_batch=1000, n_freq=57422, NFbatch=10 being safe.
-    # _GPU_POOL reduced from 60→50 GiB: at chain_batch<1000 the NF step consumes a much
-    # larger fraction of the pool (up to 48 GiB at chain_batch=125), leaving the XLA
-    # autotuner insufficient scratch space (~6-7 GiB needed per kernel profile).
-    # The retry handler halves NFbatch on any fatal OOM as a safety net.
-    _N_EFF = 6.52
-    _GPU_POOL = 50e9
+    # Set NFbatch so the NF proposal tensor stays within the XLA autotuner's scratch budget.
+    # XLA OOM errors name the binding tensor as c128[chain_batch, n_NF, n_freq].
+    # Empirical boundary on H100 (XPHM, cuda_async allocator):
+    #   1.81 GiB raw tensor → OK  (chain_batch=31,  n_NF=64,  n_freq=57025)
+    #   1.66 GiB raw tensor → OK  (chain_batch=7,   n_NF=130, n_freq=114049)
+    #   3.56 GiB raw tensor → OOM (chain_batch=15,  n_NF=130, n_freq=114049)
+    #   3.62 GiB raw tensor → OOM (chain_batch=62,  n_NF=64,  n_freq=57025)
+    # Limit to 2 GiB: safe margin below the 3.56 GiB failure, above the 1.81 GiB success.
+    _NF_TENSOR_LIMIT = 2e9  # bytes, complex128 (16 bytes/element)
     n_NFproposal_batch_size = max(1, min(
         n_global_steps,
-        int(0.8 * _GPU_POOL / (chain_batch_size * n_freq * 16 * _N_EFF)),
+        int(_NF_TENSOR_LIMIT / (chain_batch_size * n_freq * 16)),
     ))
     print(f"n_freq={n_freq} → chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size}")
 
