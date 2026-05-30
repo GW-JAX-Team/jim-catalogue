@@ -24,8 +24,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     """
 
     # Sampler configuration (edit these values directly to change settings)
-    n_live = 700  # Number of live points
-    n_delete_frac = 0.5  # Fraction of live points to delete per iteration
+    n_live = 1000  # Number of live points
     num_inner_steps_per_dim = 20  # Number of inner MCMC steps per dimension
     termination_dlogz = 0.1  # Termination condition (same as NS-AW)
     checkpoint_interval = 600.0  # Seconds between checkpoint writes (10 min)
@@ -44,8 +43,18 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     n_dims = len(prior.parameter_names)
     num_mcmc_steps = num_inner_steps_per_dim * n_dims
 
-    print(f"Configuration: {n_live} live points, batch size {int(n_live * n_delete_frac)}")
+    # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit.
+    # Same calibration as NS-AW: N_EFF=6.5 for XPHM forward pass (slice sampling is also forward-pass).
+    n_freq = len(likelihood.frequencies)
+    _N_EFF = 6.5
+    _BFC_SAFE = 0.8 * 2.07e9  # 80% of observed-failure allocation
+    n_delete_safe = max(1, int(_BFC_SAFE / (n_freq * 16 * _N_EFF)))
+    n_delete_frac = min(0.5, n_delete_safe / n_live)
+    n_delete = int(n_live * n_delete_frac)
+
+    print(f"Configuration: {n_live} live points, n_delete_frac={n_delete_frac:.3f} ({n_delete} points/step)")
     print(f"Inner MCMC steps: {num_mcmc_steps} ({num_inner_steps_per_dim} × {n_dims} dimensions)")
+    print(f"n_freq={n_freq} → n_delete_safe={n_delete_safe}")
     print(f"Termination condition: dlogZ < {termination_dlogz}")
 
     jim = Jim(

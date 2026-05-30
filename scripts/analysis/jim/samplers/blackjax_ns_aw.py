@@ -19,8 +19,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     """Run BlackJAX nested sampling with acceptance walk for a single event."""
 
     # Sampler configuration (edit these values directly to change settings)
-    n_live = 700
-    n_delete_frac = 0.5
+    n_live = 1000
     n_target = 60  # Target accepted steps per chain
     max_mcmc = 5000  # Maximum MCMC steps per chain
     max_proposals = 1000  # Max attempts to generate valid unit cube sample
@@ -38,7 +37,18 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     likelihood_transforms = config['likelihood_transforms']
     periodic = config['periodic']
 
-    print(f"Configuration: {n_live} live points, batch size {int(n_live * n_delete_frac)}")
+    # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit.
+    # Calibrated from: n_delete=350 at n_freq=56705 uses ~2.07 GiB (borderline OOM).
+    # N_EFF=6.5 matches flowMC NF-step empirical calibration for XPHM forward pass.
+    n_freq = len(likelihood.frequencies)
+    _N_EFF = 6.5
+    _BFC_SAFE = 0.8 * 2.07e9  # 80% of observed-failure allocation
+    n_delete_safe = max(1, int(_BFC_SAFE / (n_freq * 16 * _N_EFF)))
+    n_delete_frac = min(0.5, n_delete_safe / n_live)
+    n_delete = int(n_live * n_delete_frac)
+
+    print(f"Configuration: {n_live} live points, n_delete_frac={n_delete_frac:.3f} ({n_delete} points/step)")
+    print(f"n_freq={n_freq} → n_delete_safe={n_delete_safe}")
     print(f"Termination condition: dlogZ < {termination_dlogz}")
 
     jim = Jim(
