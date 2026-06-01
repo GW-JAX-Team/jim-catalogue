@@ -12,11 +12,12 @@ usage() {
     echo "  -t test_mode          Test mode (default: 0)"
     echo "                        0: Full run (all events)"
     echo "                        1: Quick test with GW150914_095045"
-    echo "                        2: Fastest 50 events by Bilby runtime"
-    echo "                        3: Next 40 events by Bilby runtime"
-    echo "                        4: Next 30 events by Bilby runtime"
-    echo "                        5: Next 20 events by Bilby runtime"
-    echo "                        6: Slowest 10 events by Bilby runtime"
+    echo "                        2: Bilby runtime (50 events, rank 1-50)"
+    echo "                        3: Bilby runtime (40 events, rank 51-90)"
+    echo "                        4: Bilby runtime (30 events, rank 91-120)"
+    echo "                        5: Bilby runtime (20 events, rank 121-140)"
+    echo "                        6: Bilby runtime (8 events, rank 141-148)"
+    echo "                        7: Bilby runtime (2 events, rank 149-150)"
     echo "                        <event>: Run a single named event (e.g. GW150914_095045)"
     echo "  -m transform_mode     Transform mode for SMC/NSS/flowMC (default: 0)"
     echo "                        SMC/NSS/flowMC can use different transform options (0, 5, 11-15)"
@@ -62,8 +63,8 @@ while getopts "r:w:t:m:l:" opt; do
 done
 
 # Validate test mode
-if ! [[ "$TEST_MODE" =~ ^[0-6]$ ]] && ! [[ "$TEST_MODE" =~ ^GW[0-9]+ ]]; then
-    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0-6 or an event name (e.g. GW150914_095045)."
+if ! [[ "$TEST_MODE" =~ ^[0-7]$ ]] && ! [[ "$TEST_MODE" =~ ^GW[0-9]+ ]]; then
+    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0-7 or an event name (e.g. GW150914_095045)."
     usage
 fi
 
@@ -95,8 +96,7 @@ elif [ "$TEST_MODE" -eq 1 ]; then
     echo "Test mode 1: running GW150914_095045 only"
     EVENT_LIST="GW150914_095045"
 elif [ "$TEST_MODE" -eq 2 ]; then
-    # Fastest 50 by Bilby runtime
-    echo "Test mode 2: fastest 50 events by Bilby runtime"
+    echo "Test mode 2: Bilby runtime (50 events, rank 1-50)"
     EVENT_LIST="GW190413_134308 GW190421_213856 GW190521_030229 GW190602_175927 GW190620_030421 \
 GW190701_203306 GW190706_222641 GW190719_215514 GW190731_140936 GW190803_022701 GW190805_211137 \
 GW190910_112807 GW191230_180458 GW200128_022011 GW200216_220804 GW230601_224134 GW230608_205047 \
@@ -107,8 +107,7 @@ GW231001_140220 GW231004_232346 GW231005_021030 GW231028_153006 GW231029_111508 
 GW231118_071402 GW231119_075248 GW231127_165300 GW231206_233134 GW231213_111417 GW231223_032836 \
 GW231230_170116 GW240104_164932 GW240107_013215"
 elif [ "$TEST_MODE" -eq 3 ]; then
-    # Next 40 by Bilby runtime
-    echo "Test mode 3: next 40 events by Bilby runtime"
+    echo "Test mode 3: Bilby runtime (40 events, rank 51-90)"
     EVENT_LIST="GW170823_131358 GW190413_052954 GW190503_185404 GW190513_205428 GW190519_153544 \
 GW190521_074359 GW190527_092055 GW190727_060333 GW190828_063405 GW190929_012149 GW191109_010717 \
 GW191127_050227 GW191222_033537 GW200112_155838 GW200208_130117 GW200209_085452 GW200219_094415 \
@@ -117,8 +116,7 @@ GW230811_032116 GW230911_195324 GW230914_111401 GW230920_071124 GW230922_020344 
 GW230927_043729 GW231005_091549 GW231008_142521 GW231113_122623 GW231123_135430 GW231129_081745 \
 GW231206_233901 GW231221_135041 GW231226_101520 GW231231_154016 GW240109_050431"
 elif [ "$TEST_MODE" -eq 4 ]; then
-    # Next 30 by Bilby runtime
-    echo "Test mode 4: next 30 events by Bilby runtime"
+    echo "Test mode 4: Bilby runtime (30 events, rank 91-120)"
     EVENT_LIST="GW150914_095045 GW151012_095443 GW170104_101158 GW170814_103043 GW170818_022509 \
 GW190408_181802 GW190512_180714 GW190517_055101 GW190630_185205 GW190828_065509 GW190915_235702 \
 GW190925_232845 GW191215_223052 GW200225_060421 GW200302_015811 GW200311_115853 GW230605_065343 \
@@ -126,17 +124,18 @@ GW230624_113103 GW230702_185453 GW230706_104333 GW230712_090405 GW230723_101834 
 GW230919_215712 GW230927_153832 GW231014_040532 GW231108_125142 GW231110_040320 GW231114_043211 \
 GW231118_005626"
 elif [ "$TEST_MODE" -eq 5 ]; then
-    # Next 20 by Bilby runtime
-    echo "Test mode 5: next 20 events by Bilby runtime"
+    echo "Test mode 5: Bilby runtime (20 events, rank 121-140)"
     EVENT_LIST="GW170608_020116 GW190412_053044 GW190707_093326 GW190708_232457 GW190725_174728 \
 GW190728_064510 GW190930_133541 GW191103_012549 GW191129_134029 GW200129_065458 GW200316_215756 \
 GW230630_234532 GW230729_082317 GW230731_215307 GW230904_051013 GW231018_233037 GW231020_142947 \
 GW231104_133418 GW231113_200417 GW231223_202619"
 elif [ "$TEST_MODE" -eq 6 ]; then
-    # Slowest 10 by Bilby runtime
-    echo "Test mode 6: slowest 10 events by Bilby runtime"
-    EVENT_LIST="GW151226_033853 GW190924_021846 GW191105_143521 GW191204_171526 GW191216_213338 \
-GW200202_154313 GW230627_015337 GW231118_090602 GW231223_075055 GW231224_024321"
+    echo "Test mode 6: Bilby runtime (8 events, rank 141-148)"
+    EVENT_LIST="GW151226_033853 GW191105_143521 GW191204_171526 GW191216_213338 \
+GW200202_154313 GW231118_090602 GW231223_075055 GW231224_024321"
+elif [ "$TEST_MODE" -eq 7 ]; then
+    echo "Test mode 7: Bilby runtime (2 events, rank 149-150)"
+    EVENT_LIST="GW190924_021846 GW230627_015337"
 else
     echo "Getting full event list..."
     EVENT_LIST_FILE="$SCRIPT_DIR/../../data_preparation/event_list.txt"
