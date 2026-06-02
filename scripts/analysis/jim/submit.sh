@@ -5,7 +5,7 @@
 
 # Define usage
 usage() {
-    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type]"
+    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type] [-n]"
     echo "  sampler               Sampler to use: blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc (required)"
     echo "  -r run_id             Run identifier (default: test)"
     echo "  -w waveform           Waveform model (default: IMRPhenomXPHM)"
@@ -24,6 +24,7 @@ usage() {
     echo "  -l likelihood_type    Likelihood type (default: 0)"
     echo "                        0: Base likelihood"
     echo "                        1: Phase marginalized likelihood"
+    echo "  -n                    Dry run: build event list and generate array script, but do not submit"
     exit 1
 }
 
@@ -49,15 +50,17 @@ WAVEFORM="IMRPhenomXPHM"
 TEST_MODE=0
 LIKELIHOOD_TYPE=0
 TRANSFORM_MODE=0
+DRY_RUN=0
 
 # Parse command line arguments
-while getopts "r:w:t:m:l:" opt; do
+while getopts "r:w:t:m:l:n" opt; do
     case $opt in
         r) RUN_ID=$OPTARG ;;
         w) WAVEFORM=$OPTARG ;;
         t) TEST_MODE=$OPTARG ;;
         m) TRANSFORM_MODE=$OPTARG ;;
         l) LIKELIHOOD_TYPE=$OPTARG ;;
+        n) DRY_RUN=1 ;;
         ?) usage ;;
     esac
 done
@@ -213,15 +216,23 @@ sed -i "s|{{{EVENTS_FILE}}}|$(realpath "$EVENTS_FILE")|g" "$ARRAY_SCRIPT"
 sed -i "s|{{{N_EVENTS}}}|$N_PENDING|g" "$ARRAY_SCRIPT"
 chmod +x "$ARRAY_SCRIPT"
 
-# Submit the array job
-SBATCH_OUTPUT=$(sbatch "$ARRAY_SCRIPT")
-echo "$SBATCH_OUTPUT"
-JOB_ID=$(echo "$SBATCH_OUTPUT" | awk '{print $NF}')
-
 echo "==============================="
 echo "Submission summary"
 echo "==============================="
 echo "Already done:  $N_SKIPPED_DONE"
-echo "Submitted:     $N_PENDING tasks (array job $JOB_ID)"
+echo "Pending:       $N_PENDING tasks"
 echo "Events file:   $EVENTS_FILE"
+echo "Array script:  $ARRAY_SCRIPT"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY RUN — not submitting. Run without -n to submit."
+    echo "==============================="
+    exit 0
+fi
+
+# Submit the array job
+SBATCH_OUTPUT=$(sbatch "$ARRAY_SCRIPT")
+echo "$SBATCH_OUTPUT"
+JOB_ID=$(echo "$SBATCH_OUTPUT" | awk '{print $NF}')
+echo "Submitted:     array job $JOB_ID"
 echo "==============================="
