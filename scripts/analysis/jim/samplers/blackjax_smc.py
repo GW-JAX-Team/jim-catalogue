@@ -12,6 +12,8 @@ jax.config.update("jax_enable_x64", True)
 from jimgw.core.jim import Jim
 from jimgw.samplers.config import BlackJAXSMCConfig
 
+from common_config import WAVEFORMS_NEEDING_BATCHING
+
 
 def run_blackjax_smc(event_name, config, output_dir, seed=42):
     """Run BlackJAX Adaptive Persistent Sampling SMC with adaptive temperature ladder for a single event."""
@@ -40,14 +42,20 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_mcmc_steps = n_mcmc_steps_per_dim * n_dims
 
     # Set batch_size to avoid BFC contiguous-block OOM.
+    # Only the memory-heavy XPHM forward pass needs batching; lighter waveforms
+    # (XHM, XAS, XP, Pv2) run the full vmap (batch_size=0).
     # Calibrated from: 2000 × 28353 × 16 × N_eff = 1.69 GiB OOM → N_eff = 1.886.
     # Use 80% of the observed failure allocation as safe target.
     n_freq = len(likelihood.frequencies)
-    _N_EFF_SMC = 1.886
-    _BFC_SAFE_SMC = 0.8 * 1.69e9  # 80% of observed-failure allocation
-    batch_size = max(1, min(n_particles, int(_BFC_SAFE_SMC / (n_freq * 16 * _N_EFF_SMC))))
-    if batch_size >= n_particles:
-        batch_size = 0  # no batching needed
+    needs_batching = config['waveform_name'] in WAVEFORMS_NEEDING_BATCHING
+    if needs_batching:
+        _N_EFF_SMC = 1.886
+        _BFC_SAFE_SMC = 0.8 * 1.69e9  # 80% of observed-failure allocation
+        batch_size = max(1, min(n_particles, int(_BFC_SAFE_SMC / (n_freq * 16 * _N_EFF_SMC))))
+        if batch_size >= n_particles:
+            batch_size = 0  # no batching needed
+    else:
+        batch_size = 0  # full vmap
 
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Adaptive temperature ladder with target ESS: {target_ess}")

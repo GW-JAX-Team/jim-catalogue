@@ -14,6 +14,8 @@ from blackjax.ns.utils import ess as ns_ess
 from jimgw.core.jim import Jim
 from jimgw.samplers.config import BlackJAXNSSConfig
 
+from common_config import WAVEFORMS_NEEDING_BATCHING
+
 
 def run_blackjax_nss(event_name, config, output_dir, seed=42):
     """Run BlackJAX Nested Slice Sampling (NSS) for a single event.
@@ -45,16 +47,22 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
 
     # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit.
     # Same calibration as NS-AW: N_EFF=6.5 for XPHM forward pass (slice sampling is also forward-pass).
+    # Only the memory-heavy XPHM forward pass needs this reduction; lighter waveforms
+    # (XHM, XAS, XP, Pv2) use the full n_delete_frac=0.5.
     n_freq = len(likelihood.frequencies)
-    _N_EFF = 6.5
-    _BFC_SAFE = 0.8 * 2.07e9  # 80% of observed-failure allocation
-    n_delete_safe = max(1, int(_BFC_SAFE / (n_freq * 16 * _N_EFF)))
-    n_delete_frac = min(0.5, n_delete_safe / n_live)
+    needs_batching = config['waveform_name'] in WAVEFORMS_NEEDING_BATCHING
+    if needs_batching:
+        _N_EFF = 6.5
+        _BFC_SAFE = 0.8 * 2.07e9  # 80% of observed-failure allocation
+        n_delete_safe = max(1, int(_BFC_SAFE / (n_freq * 16 * _N_EFF)))
+        n_delete_frac = min(0.5, n_delete_safe / n_live)
+    else:
+        n_delete_frac = 0.5
     n_delete = int(n_live * n_delete_frac)
 
     print(f"Configuration: {n_live} live points, n_delete_frac={n_delete_frac:.3f} ({n_delete} points/step)")
     print(f"Inner MCMC steps: {num_mcmc_steps} ({num_inner_steps_per_dim} × {n_dims} dimensions)")
-    print(f"n_freq={n_freq} → n_delete_safe={n_delete_safe}")
+    print(f"n_freq={n_freq}, needs_batching={needs_batching}")
     print(f"Termination condition: dlogZ < {termination_dlogz}")
 
     jim = Jim(

@@ -12,7 +12,7 @@ jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.single_event.detector import get_detector_preset
 from jimgw.core.single_event.likelihood import TransientLikelihoodFD
-from jimgw.core.single_event.waveform import RippleIMRPhenomPv2, RippleIMRPhenomXHM, RippleIMRPhenomXP, RippleIMRPhenomXPHM
+from jimgw.core.single_event.waveform import RippleIMRPhenomPv2, RippleIMRPhenomXAS, RippleIMRPhenomXHM, RippleIMRPhenomXP, RippleIMRPhenomXPHM
 from jimgw.core.single_event.data import Data, PowerSpectrum
 from jimgw.core.prior import (
     CombinePrior,
@@ -47,6 +47,12 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(_SCRIPT_DIR)))
 DEFAULT_OUTPUT_DIR = os.path.join(_REPO_ROOT, "outdir")
 DEFAULT_WAVEFORM = "IMRPhenomXPHM"
 
+# Waveforms whose forward pass is memory-heavy enough to require per-step batching
+# (reduced flowMC chain_batch_size / NS n_delete) to avoid GPU OOM on H100. Empirically
+# only XPHM (precession + higher modes) needs this; XHM, XAS, XP, and Pv2 run with full
+# vmap. flowMC's NF-proposal batch is a separate mechanism that applies to all waveforms.
+WAVEFORMS_NEEDING_BATCHING = frozenset({"IMRPhenomXPHM"})
+
 # Unit cube bounds for nested sampling
 UNIT_CUBE_MIN, UNIT_CUBE_MAX = 0.0, 1.0
 
@@ -60,6 +66,8 @@ def setup_waveform(waveform_name, f_ref):
         return RippleIMRPhenomPv2(f_ref=f_ref), False
     elif waveform_name == "IMRPhenomXHM":
         return RippleIMRPhenomXHM(f_ref=f_ref), True
+    elif waveform_name == "IMRPhenomXAS":
+        return RippleIMRPhenomXAS(f_ref=f_ref), True
     elif waveform_name == "IMRPhenomXPHM":
         return RippleIMRPhenomXPHM(f_ref=f_ref), False
     elif waveform_name == "IMRPhenomXP":
@@ -506,6 +514,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     
     # Setup basic components
     f_ref = float(data_dump.meta_data['command_line_args']['reference_frequency'])
+    waveform_name = waveform  # preserve the string before it is replaced by the object
     waveform, aligned_spin = setup_waveform(waveform, f_ref)
     ifos = setup_detectors(data_dump)
     sample_transform_list = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, transform_mode=transform_mode, likelihood_type=likelihood_type, aligned_spin=aligned_spin)
@@ -518,6 +527,8 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         'event_name': event_name,
         'data_dump': data_dump,
         'waveform': waveform,
+        'waveform_name': waveform_name,
+        'aligned_spin': aligned_spin,
         'ifos': ifos,
         'prior': prior,
         'likelihood': likelihood,

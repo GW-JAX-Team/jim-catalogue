@@ -20,6 +20,8 @@ jax.config.update("jax_enable_x64", True)
 from jimgw.core.jim import Jim
 from jimgw.samplers.config import FlowMCConfig
 
+from common_config import WAVEFORMS_NEEDING_BATCHING
+
 
 def run_flowmc(event_name, config, output_dir, seed=42):
     """Run flowMC sampling on a single event.
@@ -83,31 +85,44 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     likelihood_transforms = config['likelihood_transforms']
 
     # Set chain_batch_size based on n_freq to avoid MALA kernel OOM without retries.
-    # Thresholds from observed failures across the XPHM catalog on H100 (80 GB):
+    # Only the memory-heavy XPHM forward pass needs chain batching; lighter waveforms
+    # (XHM, XAS, XP, Pv2) run the full vmap. Thresholds from observed failures across
+    # the XPHM catalog on H100 (80 GB):
     #   n_freq > 100k (e.g. GW190924, GW230627): chain_batch=31
     #   n_freq >  50k (e.g. GW191105):           chain_batch=125
     #   otherwise:                                chain_batch=n_chains (full vmap)
     n_freq = len(likelihood.frequencies)
-    if n_freq > 100_000:
+    needs_batching = config['waveform_name'] in WAVEFORMS_NEEDING_BATCHING
+    if needs_batching and n_freq > 100_000:
         chain_batch_size = 31
-    elif n_freq > 50_000:
+    elif needs_batching and n_freq > 50_000:
         chain_batch_size = 125
     else:
         chain_batch_size = n_chains
 
     # Set NFbatch so the NF proposal tensor stays within the XLA autotuner's scratch budget.
-    # XLA OOM errors name the binding tensor as c128[chain_batch, n_NF, n_freq].
-    # Empirical boundary on H100 (XPHM, cuda_async allocator):
+    # The NF proposal step evaluates the likelihood over c128[chain_batch, n_NF, n_freq].
+    # For XPHM the per-eval forward-pass intermediates are huge, so this output tensor must
+    # be capped tightly. Empirical boundary on H100 (XPHM, cuda_async allocator):
     #   1.81 GiB raw tensor → OK  (chain_batch=31,  n_NF=64,  n_freq=57025)
     #   1.66 GiB raw tensor → OK  (chain_batch=7,   n_NF=130, n_freq=114049)
     #   3.56 GiB raw tensor → OOM (chain_batch=15,  n_NF=130, n_freq=114049)
     #   3.62 GiB raw tensor → OOM (chain_batch=62,  n_NF=64,  n_freq=57025)
     # Limit to 2 GiB: safe margin below the 3.56 GiB failure, above the 1.81 GiB success.
-    _NF_TENSOR_LIMIT = 2e9  # bytes, complex128 (16 bytes/element)
-    n_NFproposal_batch_size = max(1, min(
-        n_global_steps,
-        int(_NF_TENSOR_LIMIT / (chain_batch_size * n_freq * 16)),
-    ))
+    #
+    # Lighter waveforms (XHM, XAS, XP, Pv2) have small forward-pass intermediates, so the
+    # XPHM-calibrated limit is far too conservative and would throttle throughput. Use a
+    # fixed batch instead — high enough for good throughput, and the NF-OOM retry loop below
+    # halves it for the rare very-high-n_freq event if it ever bites.
+    _FIXED_NF_BATCH = 100  # non-XPHM NF proposal batch (tune for throughput vs. memory)
+    if needs_batching:
+        _NF_TENSOR_LIMIT = 2e9  # bytes, complex128 (16 bytes/element)
+        n_NFproposal_batch_size = max(1, min(
+            n_global_steps,
+            int(_NF_TENSOR_LIMIT / (chain_batch_size * n_freq * 16)),
+        ))
+    else:
+        n_NFproposal_batch_size = min(n_global_steps, _FIXED_NF_BATCH)
     print(f"n_freq={n_freq} → chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size}")
 
     # Get parameter names in sampling space (after all transforms)
