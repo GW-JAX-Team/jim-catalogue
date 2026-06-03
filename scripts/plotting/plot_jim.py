@@ -253,6 +253,14 @@ def plot(args_tuple):
     """Generate plot for one event."""
     event, sampler, run_id, waveform, base_dir, aligned_spin = args_tuple
     base = Path(base_dir)
+    try:
+        return _plot_impl(event, sampler, run_id, waveform, base, aligned_spin)
+    except Exception as e:
+        print(f"✗ {event}: Unexpected error — {e}")
+        return (False, event, {})
+
+
+def _plot_impl(event, sampler, run_id, waveform, base, aligned_spin):
 
     # Load Jim
     jim_file = base / "outdir" / waveform / sampler / run_id / event / "samples.csv"
@@ -283,17 +291,29 @@ def plot(args_tuple):
     
     # Calculate JS divergences
     js_divergences = calculate_js_divergence(bilby_samples, jim_samples, common, jim_to_bilby)
-    
+
+    # Determine output path before rendering — skip corner plot if already saved
+    passes_threshold = all(jsd <= JSD_THRESHOLD for jsd in js_divergences.values())
+    subdir = "pass" if passes_threshold else "fail"
+    output = base / "plots" / waveform / sampler / run_id / subdir / f"{event}.jpg"
+    existing_plot = next(
+        (base / "plots" / waveform / sampler / run_id / s / f"{event}.jpg"
+         for s in ["pass", "fail"]
+         if (base / "plots" / waveform / sampler / run_id / s / f"{event}.jpg").exists()),
+        None
+    )
+    if existing_plot is not None:
+        print(f"✓ {existing_plot} (JSD only)")
+        return (True, event, js_divergences)
+
     # Prepare data
     jim_data = prepare_data(jim_samples, common, jim_to_bilby=jim_to_bilby)
     bilby_data = prepare_data(bilby_samples, common)
-    
+
     # Plot
     labels = [LABELS[p] for p in common]
-    
-    # Create custom titles with JS divergence values
     titles = [f"JSD = {js_divergences[p]:.3f}" for p in common]
-    
+
     fig = corner.corner(
         bilby_data, color=COLORS['bilby'], alpha=0.6,
         plot_density=False, plot_datapoints=False,
@@ -311,24 +331,18 @@ def plot(args_tuple):
         hist_kwargs={'alpha': 0.8, 'density': True},
         contour_kwargs={'alpha': 0.8}
     )
-    
+
     legend = [
         Patch(facecolor=COLORS[sampler], alpha=0.8, label=NAMES[sampler]),
         Patch(facecolor=COLORS['bilby'], alpha=0.6, label='Bilby')
     ]
     fig.legend(handles=legend, loc='upper right')
     plt.suptitle(f'{event}: {NAMES[sampler]} vs Bilby', y=0.98)
-    
-    # Determine if event passes threshold (all JSD values below threshold)
-    passes_threshold = all(jsd <= JSD_THRESHOLD for jsd in js_divergences.values())
-    subdir = "pass" if passes_threshold else "fail"
-    
-    # Save to appropriate subdirectory
-    output = base / "plots" / waveform / sampler / run_id / subdir / f"{event}.jpg"
+
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=DPI, bbox_inches='tight')
     plt.close(fig)
-    
+
     print(f"✓ {output}")
     
     # Return success status and JS divergences
@@ -344,6 +358,8 @@ def main():
     parser.add_argument('-l', '--likelihood-type', type=int, default=0, choices=[0, 1],
                         help='Likelihood type: 0=base, 1=phase marginalized (default: 0)')
     parser.add_argument('--base-dir', default=str(Path.home() / 'projects/jim-catalogue'))
+    parser.add_argument('--recompute-jsd', action='store_true',
+                        help='Recompute JSD for all events, skipping re-saving plots that already exist')
     args = parser.parse_args()
     base = Path(args.base_dir)
     
@@ -376,23 +392,26 @@ def main():
         run_dir = base / "outdir" / waveform / args.sampler / run_id
         events = [d.name for d in run_dir.iterdir() if d.is_dir() and d.name != 'slurm_logs']
     
-    # Skip events that already have plots
+    # Skip events that already have plots (unless recomputing JSD)
     plot_dir = base / "plots" / waveform / args.sampler / run_id
-    already_plotted = set()
-    for subdir in ["pass", "fail"]:
-        d = plot_dir / subdir
-        if d.exists():
-            already_plotted.update(p.stem for p in d.glob("*.jpg"))
-    before = len(events)
-    events = [e for e in events if e not in already_plotted]
-    skipped = before - len(events)
-    if skipped:
-        print(f"Skipping {skipped} events with existing plots ({len(events)} remaining)")
-    
-    if not events:
-        print("No events to process.")
-        return
-    
+    if args.recompute_jsd:
+        print(f"--recompute-jsd: processing all {len(events)} events (plots will not be re-saved)")
+    else:
+        already_plotted = set()
+        for subdir in ["pass", "fail"]:
+            d = plot_dir / subdir
+            if d.exists():
+                already_plotted.update(p.stem for p in d.glob("*.jpg"))
+        before = len(events)
+        events = [e for e in events if e not in already_plotted]
+        skipped = before - len(events)
+        if skipped:
+            print(f"Skipping {skipped} events with existing plots ({len(events)} remaining)")
+
+        if not events:
+            print("No events to process.")
+            return
+
     # Load existing JS divergences so skipped events are preserved
     plot_dir = base / "plots" / waveform / args.sampler / run_id
     js_csv = plot_dir / "js_divergences.csv"
