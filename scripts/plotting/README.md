@@ -4,6 +4,30 @@ Generate posterior comparison plots for jim-catalogue.
 
 ## Scripts
 
+### `plot_diagnostics.py` - Sampler Config Comparison
+
+Compare multiple sampler configurations by plotting median runtime vs median max JSD. Produces a Pareto-frontier plot to identify the best accuracy/speed trade-off across different batch runs.
+
+```bash
+# Default (IMRPhenomXPHM, blackjax-smc)
+python plot_diagnostics.py
+
+# Custom waveform and sampler
+python plot_diagnostics.py -w IMRPhenomXAS -s blackjax-ns-aw
+```
+
+**Output:** `plots/{waveform}/{sampler}/summary/config_comparison_{all,common}.pdf`
+
+### `plot_summary.py` - Cross-Sampler Summary
+
+Generates a suite of summary plots comparing all samplers against Bilby reference results. Edit the `SAMPLER_RUN_IDS` dict at the top of the file to select which run ID to use for each sampler.
+
+```bash
+python plot_summary.py
+```
+
+**Output:** `plots/{waveform}/summary/` — multiple PDFs including runtime vs SNR, runtime vs likelihood evaluations, and accuracy comparisons.
+
 ### `plot_bilby.py` - Bilby vs LVK PE
 
 Compare Bilby runs against official LVK parameter estimation results.
@@ -17,11 +41,11 @@ python plot_bilby.py
 python plot_bilby.py -e GW191129_134029
 ```
 
-**Output:** `plots/IMRPhenomPv2/bilby/{event}.jpg`
+**Output:** `plots/IMRPhenomXPHM/bilby/{event}.jpg`
 
 ### `plot_jim.py` - Jim samplers vs Bilby
 
-Compare Jim samplers (FlowMC, Blackjax NS, Blackjax SMC, Blackjax NSS) against Bilby runs.
+Compare Jim samplers (flowMC, Blackjax NS, Blackjax SMC, Blackjax NSS) against Bilby runs.
 
 ```bash
 # Plot all events with most recent run
@@ -38,9 +62,9 @@ python plot_jim.py blackjax-ns-aw
 ```
 
 **Output:**
-- Corner plots (events passing JSD threshold): `plots/IMRPhenomPv2/{sampler}/{run_id}/pass/{event}.jpg`
-- Corner plots (events failing JSD threshold): `plots/IMRPhenomPv2/{sampler}/{run_id}/fail/{event}.jpg`
-- JS divergence CSV: `plots/IMRPhenomPv2/{sampler}/{run_id}/js_divergences.csv`
+- Corner plots (events passing JSD threshold): `plots/IMRPhenomXPHM/{sampler}/{run_id}/pass/{event}.jpg`
+- Corner plots (events failing JSD threshold): `plots/IMRPhenomXPHM/{sampler}/{run_id}/fail/{event}.jpg`
+- JS divergence CSV: `plots/IMRPhenomXPHM/{sampler}/{run_id}/js_divergences.csv`
 
 Events are considered to "pass" if all parameter JS divergences are ≤ 0.1 (JSD_THRESHOLD).
 
@@ -68,15 +92,15 @@ The script uses multiprocessing to parallelize across events, utilizing all 16 a
 
 **plot_bilby.py:**
 - `-e, --event`: Specific event name (default: all available)
-- `--waveform`: Waveform approximant (default: `IMRPhenomPv2`)
-- `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
+- `--waveform`: Waveform approximant (default: `IMRPhenomXPHM`)
+- `--base-dir`: Base directory (default: `~/projects/jim-catalogue`)
 
 **plot_jim.py:**
 - `sampler`: `flowmc`, `blackjax-ns-aw`, `blackjax-smc`, or `blackjax-nss` (positional, required)
 - `-e, --event`: Specific event name (default: all available)
 - `-r, --run-id`: Run ID (default: most recent)
-- `--waveform`: Waveform approximant (default: `IMRPhenomPv2`)
-- `--base-dir`: Base directory (default: `/home/tng/projects/jim-catalogue`)
+- `--waveform`: Waveform approximant (default: `IMRPhenomXPHM`)
+- `--base-dir`: Base directory (default: `~/projects/jim-catalogue`)
 
 ## Notes
 

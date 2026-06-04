@@ -54,10 +54,9 @@ def run_sharpy(event_name, config, output_dir, seed=42):
     logger.info(f"Number of parameters: {n_dims}")
     logger.info("MCMC Kernel: NUTS with locally-adapted mass matrix")
 
-    # Log periodic boundary information
-    logger.info("\nPeriodic boundary conditions:")
-    periodic_info = config.get('periodic_info', {})
-    periodic_params = periodic_info.get('periodic_params', [])
+    # Periodic boundary information — config['periodic'] is {param: (lower, upper)} or None
+    periodic_info = config.get('periodic', {}) or {}
+    periodic_params = list(periodic_info.keys())
     logger.info(f"Periodic parameters: {periodic_params}")
     logger.info(f"Boundary conditions: {boundary_conditions}")
 
@@ -128,7 +127,7 @@ def run_sharpy(event_name, config, output_dir, seed=42):
         'likelihood_transforms': [transform.__repr__() for transform in likelihood_transforms],
         # Periodic parameter handling
         'periodic_params': periodic_params,
-        'periodic_periods': periodic_info.get('periods', {}),
+        'periodic_periods': {p: upper for p, (_, upper) in periodic_info.items()} if periodic_info else {},
         # Sampler configuration
         'n_particles': n_particles,
         'alpha': alpha,

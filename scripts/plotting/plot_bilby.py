@@ -176,10 +176,10 @@ def plot(args_tuple):
 def main():
     parser = argparse.ArgumentParser(description="Plot Bilby vs LVK PE results")
     parser.add_argument('-e', '--event', help='Specific event (default: all)')
-    parser.add_argument('--waveform', default='IMRPhenomPv2')
+    parser.add_argument('--waveform', default='IMRPhenomXPHM')
     parser.add_argument('-l', '--likelihood-type', type=int, default=0, choices=[0, 1],
                         help='Likelihood type: 0=base, 1=phase marginalized (default: 0)')
-    parser.add_argument('--base-dir', default='/home/tng/projects/jim-catalogue')
+    parser.add_argument('--base-dir', default=str(Path.home() / 'projects/jim-catalogue'))
     
     args = parser.parse_args()
     base = Path(args.base_dir)

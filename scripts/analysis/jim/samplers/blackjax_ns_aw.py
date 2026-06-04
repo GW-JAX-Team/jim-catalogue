@@ -4,139 +4,112 @@ BlackJAX nested sampling with acceptance walk kernel.
 """
 import os
 import json
-import time
 import jax
-import jax.random
-import jax.numpy as jnp
-import tqdm
-from blackjax.ns.utils import finalise, ess as ns_ess
-from anesthetic.samples import NestedSamples
-import logging
-
-# Set up logging
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
+import pandas as pd
 
 jax.config.update("jax_enable_x64", True)
 
-from samplers.acceptance_walk_kernel import bilby_adaptive_de_sampler_unit_cube as acceptance_walk_sampler
+from blackjax.ns.utils import ess as ns_ess
+
+from jimgw.core.jim import Jim
+from jimgw.samplers.config import BlackJAXNSAWConfig
+
+from common_config import WAVEFORMS_NEEDING_BATCHING
 
 
 def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     """Run BlackJAX nested sampling with acceptance walk for a single event."""
-    
+
     # Sampler configuration (edit these values directly to change settings)
     n_live = 1000
-    n_delete_frac = 0.5
     n_target = 60  # Target accepted steps per chain
     max_mcmc = 5000  # Maximum MCMC steps per chain
     max_proposals = 1000  # Max attempts to generate valid unit cube sample
     termination_dlogz = 0.1  # Termination condition
-    
-    logger.info("=" * 70)
-    logger.info(f"RUNNING: BlackJAX Nested Sampling (Acceptance Walk) - {event_name}")
-    logger.info("=" * 70)
+    checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
+
+    print("=" * 70)
+    print(f"RUNNING: BlackJAX Nested Sampling (Acceptance Walk) - {event_name}")
+    print("=" * 70)
 
     # Extract configuration
     prior = config['prior']
+    likelihood = config['likelihood']
     sample_transforms = config['sample_transforms']
-    logprior_fn = config['logprior_fn']
-    loglikelihood_fn = config['loglikelihood_fn']
-    periodic_handler = config['periodic_handler']
+    likelihood_transforms = config['likelihood_transforms']
+    periodic = config['periodic']
 
-    # Configure nested sampler
+    # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit.
+    # Only the memory-heavy XPHM forward pass needs this reduction; lighter waveforms
+    # (XHM, XAS, XP, Pv2) use the full n_delete_frac=0.5.
+    # Calibrated from: n_delete=350 at n_freq=56705 uses ~2.07 GiB (borderline OOM).
+    # N_EFF=6.5 matches flowMC NF-step empirical calibration for XPHM forward pass.
+    n_freq = len(likelihood.frequencies)
+    needs_batching = config['waveform_name'] in WAVEFORMS_NEEDING_BATCHING
+    if needs_batching:
+        _N_EFF = 6.5
+        _BFC_SAFE = 0.8 * 2.07e9  # 80% of observed-failure allocation
+        n_delete_safe = max(1, int(_BFC_SAFE / (n_freq * 16 * _N_EFF)))
+        n_delete_frac = min(0.5, n_delete_safe / n_live)
+    else:
+        n_delete_frac = 0.5
     n_delete = int(n_live * n_delete_frac)
 
-    logger.info(f"Configuration: {n_live} live points, batch size {n_delete}")
-    logger.info(f"Termination condition: dlogZ < {termination_dlogz}")
-    
-    rng_key = jax.random.PRNGKey(seed)
-    rng_key, subkey = jax.random.split(rng_key)
-    
-    initial_position = prior.sample(subkey, n_live)
-    for transform in sample_transforms:
-        initial_position = jax.vmap(transform.forward)(initial_position)
-    
-    # Initialize nested sampler
-    nested_sampler = acceptance_walk_sampler(
-        logprior_fn=logprior_fn,
-        loglikelihood_fn=loglikelihood_fn,
-        nlive=n_live,
-        n_target=n_target,
-        max_mcmc=max_mcmc,
-        num_delete=n_delete,
-        stepper_fn=periodic_handler,
-        max_proposals=max_proposals
+    print(f"Configuration: {n_live} live points, n_delete_frac={n_delete_frac:.3f} ({n_delete} points/step)")
+    print(f"n_freq={n_freq}, needs_batching={needs_batching}")
+    print(f"Termination condition: dlogZ < {termination_dlogz}")
+
+    jim = Jim(
+        likelihood,
+        prior,
+        sample_transforms=sample_transforms,
+        likelihood_transforms=likelihood_transforms,
+        sampler_config=BlackJAXNSAWConfig(
+            n_live=n_live,
+            n_delete_frac=n_delete_frac,
+            n_target=n_target,
+            max_mcmc=max_mcmc,
+            max_proposals=max_proposals,
+            termination_dlogz=termination_dlogz,
+            checkpoint_dir=output_dir,
+            checkpoint_interval=checkpoint_interval,
+        ),
+        periodic=periodic,
+        seed=seed,
     )
-    
-    state = nested_sampler.init(initial_position)
-    
-    def terminate(state):
-        """Termination condition: stop when remaining evidence is small."""
-        dlogz = jnp.logaddexp(0, state.logZ_live - state.logZ)
-        return jnp.isfinite(dlogz) and dlogz < termination_dlogz
-    
-    step_fn = jax.jit(nested_sampler.step)
 
-    # Run nested sampling
-    logger.info("Starting nested sampling...")
-    sampling_start_time = time.time()
-    dead = []
-    with tqdm.tqdm(desc="Dead points", unit=" dead points") as pbar:
-        while not terminate(state):
-            rng_key, subkey = jax.random.split(rng_key, 2)
-            state, dead_info = step_fn(subkey, state)
-            dead.append(dead_info)
-            pbar.update(n_delete)
-    
-    sampling_end_time = time.time()
-    sampling_time = sampling_end_time - sampling_start_time
-    logger.info(f"Nested sampling completed! Generated {len(dead) * n_delete} dead points.")
-    logger.info(f"Sampling time: {(sampling_time)//60:.1f} minutes {(sampling_time)%60:.1f} seconds")
+    print("Starting nested sampling...")
+    jim.sample()
 
-    # Finalize results
-    logger.info("\nFinalizing nested sampling results...")
-    final_state = finalise(state, dead)
+    diagnostics = jim.get_diagnostics()
+    sampling_time = diagnostics['sampling_time']
+    logZ = diagnostics['log_Z']
+    logZ_err = diagnostics['log_Z_error']
+    n_likelihood_evaluations = diagnostics['n_likelihood_evaluations']
+    n_iterations = diagnostics['n_iterations']
 
-    # Compute ESS using BlackJAX (Kish ESS, beta=2)
-    rng_key, ess_key = jax.random.split(rng_key)
-    kish_ess = float(ns_ess(ess_key, final_state))
-    logger.info(f"Kish ESS = {kish_ess:.1f}")
+    # ESS: Kish ESS from BlackJAX (beta=2) and entropy ESS from anesthetic (beta=1)
+    kish_ess = float(ns_ess(jax.random.key(seed+1), jim.sampler._final_state))
+    entropy_ess = float(jim.sampler._nested_samples.neff())
 
-    # Transform all particles back to prior space
-    logger.info("\nTransforming samples back to prior space...")
-    physical_particles = final_state.particles
-    for transform in reversed(sample_transforms):
-        physical_particles = jax.vmap(transform.backward)(physical_particles)
+    print(f"Nested sampling completed! {n_iterations} iterations.")
+    print(f"Sampling time: {sampling_time // 60:.1f} minutes {sampling_time % 60:.1f} seconds")
+    print(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
+    print(f"Kish ESS = {kish_ess:.1f}, Entropy ESS = {entropy_ess:.1f}")
+    print(f"Likelihood evaluations: {n_likelihood_evaluations:,}")
 
-    logL_birth = final_state.loglikelihood_birth.copy()
-    logL_birth = jnp.where(jnp.isnan(logL_birth), -jnp.inf, logL_birth)
+    # Get posterior samples (already backward-transformed to prior space)
+    print("\nExtracting posterior samples...")
+    samples_dict = jim.get_samples()
+    logL = samples_dict.pop('log_likelihood')
 
-    df = NestedSamples(
-        physical_particles,
-        logL=final_state.loglikelihood,
-        logL_birth=logL_birth,
-        logzero=jnp.nan,
-        dtype=jnp.float64,
-    )
-    
-    # Compute log evidence from anesthetic with bootstrap error
-    logZ_samples = df.logZ(nsamples=1000)
-    logZ = float(logZ_samples.mean())
-    logZ_err = float(logZ_samples.std())
-    logger.info(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
-    
+    df = pd.DataFrame(samples_dict)
+    df['logL'] = logL
+
     # Save samples to CSV file
-    samples = df.posterior_points()
-    
     os.makedirs(output_dir, exist_ok=True)
     output_file = os.path.join(output_dir, "samples.csv")
-    
-    samples.to_csv(output_file, index=False)
+    df.to_csv(output_file, index=False)
 
     # Save metadata to JSON file
     metadata = {
@@ -146,13 +119,13 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         # Jim configuration
         'prior': prior.__repr__(),
         'sample_transforms': [transform.__repr__() for transform in sample_transforms],
-        'likelihood_transforms': [transform.__repr__() for transform in config['likelihood_transforms']],
-        # Periodic parameter handling
-        'periodic_params': config.get('periodic_info', {}).get('periodic_params', []),
-        'periodic_periods': config.get('periodic_info', {}).get('periods', {}),
+        'likelihood_transforms': [transform.__repr__() for transform in likelihood_transforms],
+        # Periodic parameter handling (unit cube: all periods = 1.0)
+        'periodic_params': periodic or [],
+        'periodic_periods': {p: 1.0 for p in periodic} if periodic else {},
         # Sampler configuration
         'n_live': n_live,
-        'n_delete': n_delete,
+        'n_delete': int(n_live * n_delete_frac),
         'n_delete_frac': n_delete_frac,
         'n_target': n_target,
         'max_mcmc': max_mcmc,
@@ -160,18 +133,18 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         'termination_dlogz': termination_dlogz,
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
-        'n_samples': len(samples),
+        'n_samples': len(df),
         'logZ': logZ,
         'logZ_err': logZ_err,
-        'kish_ess': kish_ess,  # ESS metrics (Kish ESS from BlackJAX, beta=2 formula)
-        'entropy_ess': df.neff(),  # Entropy ESS from anesthetic (beta=1, channel capacity)
-        'n_likelihood_evaluations': int(sum(final_state.inner_kernel_info.n_likelihood_evals))
+        'kish_ess': kish_ess,
+        'entropy_ess': entropy_ess,
+        'n_likelihood_evaluations': n_likelihood_evaluations,
     }
-    
+
     metadata_file = os.path.join(output_dir, "metadata.json")
     with open(metadata_file, 'w') as f:
         json.dump(metadata, f, indent=4)
 
-    logger.info(f"Saved results to: {output_file}")
+    print(f"Saved results to: {output_file}")
 
     return

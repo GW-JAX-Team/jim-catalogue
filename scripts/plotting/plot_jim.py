@@ -15,23 +15,15 @@ import corner
 from seaborn import color_palette
 from bilby.gw.result import CBCResult
 from multiprocessing import Pool
-from scipy.spatial.distance import jensenshannon
-import logging
-
-# Set up logging
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
+from kde_utils import jsd_1d
 
 # Fixed settings
 MAX_SAMPLES = 5000
 DPI = 150
 MAX_PROCESSES = 16
-N_BINS = 50  # Number of bins for JS divergence calculation
 JSD_THRESHOLD = 0.1  # Threshold for flagging significant differences
+
+ALIGNED_SPIN_WAVEFORMS = {'IMRPhenomXHM'}
 
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
 # Jim names
@@ -45,11 +37,19 @@ PARAMS_BILBY_BASE = ['chirp_mass', 'mass_ratio', 'a_1', 'a_2', 'tilt_1', 'tilt_2
 # Base parameter mapping (time and sky params are added dynamically based on reference frames)
 JIM_TO_BILBY_BASE = dict(zip(PARAMS_JIM_BASE, PARAMS_BILBY_BASE))
 
+# Aligned spin (8 params) - s1_z, s2_z, iota replace the 7 precessing spin params
+PARAMS_JIM_BASE_ALIGNED = ['M_c', 'q', 's1_z', 's2_z', 'iota', 'd_L', 'phase_c', 'psi']
+PARAMS_BILBY_BASE_ALIGNED = ['chirp_mass', 'mass_ratio', 'chi_1', 'chi_2', 'theta_jn',
+                              'luminosity_distance', 'phase', 'psi']
+JIM_TO_BILBY_BASE_ALIGNED = dict(zip(PARAMS_JIM_BASE_ALIGNED, PARAMS_BILBY_BASE_ALIGNED))
+
 LABELS = {
     'chirp_mass': r'$\mathcal{M}_c$ [M$_\odot$]',
     'mass_ratio': r'$q$',
     'a_1': r'$a_1$',
     'a_2': r'$a_2$',
+    'chi_1': r'$\chi_1$',
+    'chi_2': r'$\chi_2$',
     'tilt_1': r'$\theta_1$ [rad]',
     'tilt_2': r'$\theta_2$ [rad]',
     'phi_jl': r'$\phi_{JL}$ [rad]',
@@ -78,7 +78,7 @@ COLORS = {
     'blackjax-nss': palette[3],   # Red
     'bilby': palette[0]        # Blue
 }
-NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS', 'blackjax-smc': 'BlackJAX SMC', 'blackjax-nss': 'BlackJAX NSS'}
+NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS AW', 'blackjax-smc': 'BlackJAX SMC', 'blackjax-nss': 'BlackJAX NSS'}
 
 
 def load_jim(path):
@@ -115,22 +115,26 @@ def load_bilby(path):
     return df, time_reference, reference_frame
 
 
-def get_param_mapping(time_reference, reference_frame):
+def get_param_mapping(time_reference, reference_frame, aligned_spin=False):
     """Get parameter mapping based on reference frames.
-    
+
     Creates a mapping dict from Jim parameter names to Bilby parameter names.
     Adds time parameter (t_c/t_det) and sky parameters (ra,dec/azimuth,zenith)
     based on the reference frames used in the analysis.
-    
+
     Args:
         time_reference: 'geocent' or detector name (e.g., 'H1', 'L1')
         reference_frame: 'sky' or detector pair (e.g., 'H1L1')
-        
+        aligned_spin: if True, use aligned-spin parameter mapping
+
     Returns:
         dict: Mapping from Jim parameter names to Bilby parameter names
     """
     # Start with base parameters
-    jim_to_bilby = JIM_TO_BILBY_BASE.copy()
+    if aligned_spin:
+        jim_to_bilby = JIM_TO_BILBY_BASE_ALIGNED.copy()
+    else:
+        jim_to_bilby = JIM_TO_BILBY_BASE.copy()
     
     # Add time parameter
     if time_reference == 'geocent':
@@ -152,22 +156,23 @@ def get_param_mapping(time_reference, reference_frame):
     return jim_to_bilby
 
 
-def get_common_params(jim_samples, bilby_samples, jim_to_bilby):
+def get_common_params(jim_samples, bilby_samples, jim_to_bilby, aligned_spin=False):
     """Get common parameters in preferred order.
-    
+
     Returns list of Bilby parameter names that exist in both Jim and Bilby samples,
-    in a consistent order: base params (12) + time (1) + sky (2) + logL (1) = 16 total.
-    
+    in a consistent order: base params + time (1) + sky (2) + logL (1).
+
     Args:
         jim_samples: dict of Jim parameter arrays
-        bilby_samples: dict of Bilby parameter arrays  
+        bilby_samples: dict of Bilby parameter arrays
         jim_to_bilby: dict mapping Jim names to Bilby names
-        
+        aligned_spin: if True, use aligned-spin parameter ordering
+
     Returns:
         list: Bilby parameter names that are common to both samples
     """
     # Build ordered list - start with base params, then add time and sky
-    ordered_jim = list(PARAMS_JIM_BASE)
+    ordered_jim = list(PARAMS_JIM_BASE_ALIGNED if aligned_spin else PARAMS_JIM_BASE)
     
     # Add time param (t_c or t_det)
     if 't_c' in jim_to_bilby:
@@ -224,7 +229,7 @@ def prepare_data(samples, params, jim_to_bilby=None):
     return arr
 
 
-def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby, n_bins=N_BINS):
+def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby):
     """Calculate Jensen-Shannon divergence for each parameter's 1D marginal.
     
     Args:
@@ -232,97 +237,83 @@ def calculate_js_divergence(bilby_samples, jim_samples, params, jim_to_bilby, n_
         jim_samples: dict of Jim parameter arrays
         params: list of Bilby parameter names to compare
         jim_to_bilby: dict mapping Jim names to Bilby names
-        n_bins: number of bins for histograms
         
     Returns:
         dict: JS divergence for each parameter
     """
-    js_divergences = {}
     bilby_to_jim = {v: k for k, v in jim_to_bilby.items()}
-    
-    for bilby_p in params:
-        jim_p = bilby_to_jim.get(bilby_p)
-        if not jim_p or jim_p not in jim_samples:
-            continue
-            
-        # Get samples
-        bilby_data = bilby_samples[bilby_p]
-        jim_data = jim_samples[jim_p]
-        
-        # Define bins based on combined range
-        combined_min = min(bilby_data.min(), jim_data.min())
-        combined_max = max(bilby_data.max(), jim_data.max())
-        bins = np.linspace(combined_min, combined_max, n_bins + 1)
-        
-        # Compute histograms
-        bilby_hist, _ = np.histogram(bilby_data, bins=bins, density=True)
-        jim_hist, _ = np.histogram(jim_data, bins=bins, density=True)
-        
-        # Normalize to probability distributions
-        bilby_hist = bilby_hist / bilby_hist.sum()
-        jim_hist = jim_hist / jim_hist.sum()
-        
-        # Add small epsilon to avoid log(0)
-        epsilon = 1e-10
-        bilby_hist = bilby_hist + epsilon
-        jim_hist = jim_hist + epsilon
-        
-        # Renormalize
-        bilby_hist = bilby_hist / bilby_hist.sum()
-        jim_hist = jim_hist / jim_hist.sum()
-        
-        # Calculate JS divergence
-        jsd = jensenshannon(bilby_hist, jim_hist, base=2) ** 2
-        js_divergences[bilby_p] = float(jsd)
-    
-    return js_divergences
+    return {
+        bilby_p: jsd_1d(bilby_samples[bilby_p], jim_samples[jim_p], bilby_p)
+        for bilby_p in params
+        if (jim_p := bilby_to_jim.get(bilby_p)) and jim_p in jim_samples
+    }
 
 
 def plot(args_tuple):
     """Generate plot for one event."""
-    event, sampler, run_id, waveform, base_dir = args_tuple
+    event, sampler, run_id, waveform, base_dir, aligned_spin = args_tuple
     base = Path(base_dir)
-    
+    try:
+        return _plot_impl(event, sampler, run_id, waveform, base, aligned_spin)
+    except Exception as e:
+        print(f"✗ {event}: Unexpected error — {e}")
+        return (False, event, {})
+
+
+def _plot_impl(event, sampler, run_id, waveform, base, aligned_spin):
+
     # Load Jim
     jim_file = base / "outdir" / waveform / sampler / run_id / event / "samples.csv"
     if not jim_file.exists():
-        logger.info(f"✗ {event}: No Jim result")
+        print(f"✗ {event}: No Jim result")
         return (False, None, None)
-    
+
     jim_samples = load_jim(jim_file)
-    
+
     # Load Bilby
     bilby_dir = base / "outdir" / waveform / "bilby" / event
     result_file = list(bilby_dir.glob("result/*_result.hdf5"))
     if not result_file:
-        logger.info(f"✗ {event}: No Bilby result")
+        print(f"✗ {event}: No Bilby result")
         return (False, None, None)
-    
+
     bilby_df, time_reference, reference_frame = load_bilby(result_file[0])
     bilby_samples = {col: bilby_df[col].values for col in bilby_df.columns}
-    
+
     # Get parameter mapping for this event's reference frames
-    jim_to_bilby = get_param_mapping(time_reference, reference_frame)
-    
+    jim_to_bilby = get_param_mapping(time_reference, reference_frame, aligned_spin=aligned_spin)
+
     # Get common parameters
-    common = get_common_params(jim_samples, bilby_samples, jim_to_bilby)
+    common = get_common_params(jim_samples, bilby_samples, jim_to_bilby, aligned_spin=aligned_spin)
     if not common:
-        logger.info(f"✗ {event}: No common parameters")
+        print(f"✗ {event}: No common parameters")
         return (False, None, None)
     
     # Calculate JS divergences
     js_divergences = calculate_js_divergence(bilby_samples, jim_samples, common, jim_to_bilby)
-    
+
+    # Determine output path before rendering — skip corner plot if already saved
+    passes_threshold = all(jsd <= JSD_THRESHOLD for jsd in js_divergences.values())
+    subdir = "pass" if passes_threshold else "fail"
+    output = base / "plots" / waveform / sampler / run_id / subdir / f"{event}.jpg"
+    existing_plot = next(
+        (base / "plots" / waveform / sampler / run_id / s / f"{event}.jpg"
+         for s in ["pass", "fail"]
+         if (base / "plots" / waveform / sampler / run_id / s / f"{event}.jpg").exists()),
+        None
+    )
+    if existing_plot is not None:
+        print(f"✓ {existing_plot} (JSD only)")
+        return (True, event, js_divergences)
+
     # Prepare data
     jim_data = prepare_data(jim_samples, common, jim_to_bilby=jim_to_bilby)
     bilby_data = prepare_data(bilby_samples, common)
-    
+
     # Plot
     labels = [LABELS[p] for p in common]
-    
-    # Create custom titles with JS divergence values
     titles = [f"JSD = {js_divergences[p]:.3f}" for p in common]
-    
+
     fig = corner.corner(
         bilby_data, color=COLORS['bilby'], alpha=0.6,
         plot_density=False, plot_datapoints=False,
@@ -340,25 +331,20 @@ def plot(args_tuple):
         hist_kwargs={'alpha': 0.8, 'density': True},
         contour_kwargs={'alpha': 0.8}
     )
-    
+
     legend = [
         Patch(facecolor=COLORS[sampler], alpha=0.8, label=NAMES[sampler]),
         Patch(facecolor=COLORS['bilby'], alpha=0.6, label='Bilby')
     ]
     fig.legend(handles=legend, loc='upper right')
     plt.suptitle(f'{event}: {NAMES[sampler]} vs Bilby', y=0.98)
-    
-    # Determine if event passes threshold (all JSD values below threshold)
-    passes_threshold = all(jsd <= JSD_THRESHOLD for jsd in js_divergences.values())
-    subdir = "pass" if passes_threshold else "fail"
-    
-    # Save to appropriate subdirectory
-    output = base / "plots" / waveform / sampler / run_id / subdir / f"{event}.jpg"
+
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=DPI, bbox_inches='tight')
     plt.close(fig)
 
-    logger.info(f"✓ {output}")
+    print(f"✓ {output}")
+
 
     # Return success status and JS divergences
     return (True, event, js_divergences)
@@ -369,11 +355,12 @@ def main():
     parser.add_argument('sampler', choices=['flowmc', 'blackjax-ns-aw', 'blackjax-smc', 'blackjax-nss'])
     parser.add_argument('-e', '--event', help='Specific event (default: all)')
     parser.add_argument('-r', '--run-id', help='Run ID (default: most recent)')
-    parser.add_argument('--waveform', default='IMRPhenomPv2')
+    parser.add_argument('-w', '--waveform', default='IMRPhenomXPHM')
     parser.add_argument('-l', '--likelihood-type', type=int, default=0, choices=[0, 1],
                         help='Likelihood type: 0=base, 1=phase marginalized (default: 0)')
-    parser.add_argument('--base-dir', default='/home/tng/projects/jim-catalogue')
-    
+    parser.add_argument('--base-dir', default=str(Path.home() / 'projects/jim-catalogue'))
+    parser.add_argument('--recompute-jsd', action='store_true',
+                        help='Recompute JSD for all events, skipping re-saving plots that already exist')
     args = parser.parse_args()
     base = Path(args.base_dir)
     
@@ -388,27 +375,60 @@ def main():
     else:
         runs = [d for d in (base / "outdir" / waveform / args.sampler).iterdir() if d.is_dir()]
         if not runs:
-            logger.info(f"No runs found for {args.sampler}")
+            print(f"No runs found for {args.sampler}")
             return
         run_id = sorted(runs, key=lambda x: x.stat().st_mtime)[-1].name
 
-    logger.info(f"Using run: {run_id}")
-    logger.info(f"Using waveform directory: {waveform}")
-    
+    aligned_spin = args.waveform in ALIGNED_SPIN_WAVEFORMS
+
+    print(f"Using run: {run_id}")
+    print(f"Using waveform directory: {waveform}")
+    if aligned_spin:
+        print("Aligned spin waveform detected: using chi_1/chi_2/theta_jn parameters")
+
     # Get events
     if args.event:
         events = [args.event]
     else:
         run_dir = base / "outdir" / waveform / args.sampler / run_id
-        events = [d.name for d in run_dir.iterdir() if d.is_dir()]
+        events = [d.name for d in run_dir.iterdir() if d.is_dir() and d.name != 'slurm_logs']
     
+    # Skip events that already have plots (unless recomputing JSD)
+    plot_dir = base / "plots" / waveform / args.sampler / run_id
+    if args.recompute_jsd:
+        print(f"--recompute-jsd: processing all {len(events)} events (plots will not be re-saved)")
+    else:
+        already_plotted = set()
+        for subdir in ["pass", "fail"]:
+            d = plot_dir / subdir
+            if d.exists():
+                already_plotted.update(p.stem for p in d.glob("*.jpg"))
+        before = len(events)
+        events = [e for e in events if e not in already_plotted]
+        skipped = before - len(events)
+        if skipped:
+            print(f"Skipping {skipped} events with existing plots ({len(events)} remaining)")
+
+        if not events:
+            print("No events to process.")
+            return
+
+    # Load existing JS divergences so skipped events are preserved
+    plot_dir = base / "plots" / waveform / args.sampler / run_id
+    js_csv = plot_dir / "js_divergences.csv"
+    existing_js = {}
+    if js_csv.exists():
+        existing_df = pd.read_csv(js_csv)
+        for _, row in existing_df.iterrows():
+            existing_js[row['event']] = row.to_dict()
+
     # Prepare arguments for multiprocessing
-    plot_args = [(event, args.sampler, run_id, waveform, args.base_dir) for event in events]
+    plot_args = [(event, args.sampler, run_id, waveform, args.base_dir, aligned_spin) for event in events]
     
     # Determine number of processes
     n_processes = min(MAX_PROCESSES, len(events))
 
-    logger.info(f"Processing {len(events)} events with {n_processes} parallel processes...")
+    print(f"Processing {len(events)} events with {n_processes} parallel processes...")
 
     # Process with multiprocessing
     success = 0
@@ -432,28 +452,32 @@ def main():
         else:
             failed += 1
 
-    logger.info(f"\nSummary: {success} success, {failed} failed")
+    print(f"\nSummary: {success} success, {failed} failed")
     
     # Save all JS divergences to CSV with flagging column
     if all_js_divergences:
-        plot_dir = base / "plots" / waveform / args.sampler / run_id
-        js_csv = plot_dir / "js_divergences.csv"
+        # Merge new results into existing_js (new results overwrite any previous entry)
+        for row in all_js_divergences:
+            existing_js[row['event']] = row
         
-        # Create DataFrame and reorder columns: flagged, event, then parameters
-        js_df = pd.DataFrame(all_js_divergences)
+        # Create DataFrame from merged dict and reorder columns: flagged, event, then parameters
+        js_df = pd.DataFrame(list(existing_js.values()))
         param_cols = [col for col in js_df.columns if col not in ['event', 'flagged']]
         js_df = js_df[['flagged', 'event'] + param_cols]
         
         js_df.to_csv(js_csv, index=False)
 
         n_flagged = js_df['flagged'].sum()
-        logger.info(f"\nSaved JS divergences for {len(all_js_divergences)} events to: {js_csv}")
+        print(f"\nSaved JS divergences for {len(all_js_divergences)} events to: {js_csv}")
         if n_flagged > 0:
-            logger.info(f"Flagged {n_flagged} events with at least one parameter JSD > {JSD_THRESHOLD}")
+            print(f"Flagged {n_flagged} events with at least one parameter JSD > {JSD_THRESHOLD}")
         else:
-            logger.info(f"No events flagged (all JS divergences < {JSD_THRESHOLD})")
+            print(f"No events flagged (all JS divergences < {JSD_THRESHOLD})")
     else:
-        logger.info(f"\nNo JS divergences to save.")
+        if existing_js:
+            print(f"\nNo new JS divergences computed, but {len(existing_js)} existing entries preserved in {js_csv}")
+        else:
+            print(f"\nNo JS divergences to save.")
 
 
 if __name__ == "__main__":

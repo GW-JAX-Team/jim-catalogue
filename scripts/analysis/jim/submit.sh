@@ -1,24 +1,30 @@
 #!/bin/bash
 
 # Submit jobs for jim-catalogue sampler
-# Creates individual job scripts from template and submits them to SLURM
+# Builds a pending-event list and submits a single SLURM array job.
 
 # Define usage
 usage() {
-    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type]"
+    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type] [-n]"
     echo "  sampler               Sampler to use: blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc (required)"
     echo "  -r run_id             Run identifier (default: test)"
-    echo "  -w waveform           Waveform model (default: IMRPhenomPv2)"
+    echo "  -w waveform           Waveform model (default: IMRPhenomXPHM)"
     echo "  -t test_mode          Test mode (default: 0)"
     echo "                        0: Full run (all events)"
     echo "                        1: Quick test with GW150914_095045"
-    echo "                        2: GPU memory test with GW230627_015337"
-    echo "                        3: Periodic boundary test (14 events)"
-    echo "  -m transform_mode     Transform mode for SMC/NSS/FlowMC (default: 0 for FlowMC and SMC, 15 for NSS)"
-    echo "                        SMC/NSS/FlowMC can use different transform options (0, 5, 11-15)"
+    echo "                        2: Bilby runtime (50 events, rank 1-50)"
+    echo "                        3: Bilby runtime (40 events, rank 51-90)"
+    echo "                        4: Bilby runtime (30 events, rank 91-120)"
+    echo "                        5: Bilby runtime (20 events, rank 121-140)"
+    echo "                        6: Bilby runtime (8 events, rank 141-148)"
+    echo "                        7: Bilby runtime (2 events, rank 149-150)"
+    echo "                        <event>: Run a single named event (e.g. GW150914_095045)"
+    echo "  -m transform_mode     Transform mode for SMC/NSS/flowMC (default: 0)"
+    echo "                        SMC/NSS/flowMC can use different transform options (0, 5, 11-15)"
     echo "  -l likelihood_type    Likelihood type (default: 0)"
     echo "                        0: Base likelihood"
     echo "                        1: Phase marginalized likelihood"
+    echo "  -n                    Dry run: build event list and generate array script, but do not submit"
     exit 1
 }
 
@@ -40,34 +46,28 @@ fi
 
 # Default configuration
 RUN_ID="test"
-WAVEFORM="IMRPhenomPv2"
+WAVEFORM="IMRPhenomXPHM"
 TEST_MODE=0
 LIKELIHOOD_TYPE=0
-
-# Set transform mode default based on sampler
-# BlackJAX SMC and NSS: default is 15
-# FlowMC and others: default is 0
-if [ "$SAMPLER" = "blackjax-nss" ]; then
-    TRANSFORM_MODE=15
-else
 TRANSFORM_MODE=0
-fi
+DRY_RUN=0
 
 # Parse command line arguments
-while getopts "r:w:t:m:l:" opt; do
+while getopts "r:w:t:m:l:n" opt; do
     case $opt in
         r) RUN_ID=$OPTARG ;;
         w) WAVEFORM=$OPTARG ;;
         t) TEST_MODE=$OPTARG ;;
         m) TRANSFORM_MODE=$OPTARG ;;
         l) LIKELIHOOD_TYPE=$OPTARG ;;
+        n) DRY_RUN=1 ;;
         ?) usage ;;
     esac
 done
 
 # Validate test mode
-if ! [[ "$TEST_MODE" =~ ^[0-3]$ ]]; then
-    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0, 1, 2, or 3."
+if ! [[ "$TEST_MODE" =~ ^[0-7]$ ]] && ! [[ "$TEST_MODE" =~ ^GW[0-9]+ ]]; then
+    echo "Error: Invalid test mode '$TEST_MODE'. Must be 0-7 or an event name (e.g. GW150914_095045)."
     usage
 fi
 
@@ -84,23 +84,61 @@ cd $SCRIPT_DIR
 # Create directories
 mkdir -p slurm_scripts
 
-# Template file
-TEMPLATE_FILE="template.sh"
-if [ ! -f "$TEMPLATE_FILE" ]; then
-    echo "Error: Template file $TEMPLATE_FILE not found!"
+# Array template file
+ARRAY_TEMPLATE_FILE="template.sh"
+if [ ! -f "$ARRAY_TEMPLATE_FILE" ]; then
+    echo "Error: Array template file $ARRAY_TEMPLATE_FILE not found!"
     exit 1
 fi
 
 # Get event list based on test mode
-if [ "$TEST_MODE" -eq 1 ]; then
+if [[ "$TEST_MODE" =~ ^GW ]]; then
+    echo "Running single event: $TEST_MODE"
+    EVENT_LIST="$TEST_MODE"
+elif [ "$TEST_MODE" -eq 1 ]; then
     echo "Test mode 1: running GW150914_095045 only"
     EVENT_LIST="GW150914_095045"
 elif [ "$TEST_MODE" -eq 2 ]; then
-    echo "Test mode 2: GPU memory test with GW230627_015337"
-    EVENT_LIST="GW230627_015337"
+    echo "Test mode 2: Bilby runtime (50 events, rank 1-50)"
+    EVENT_LIST="GW190413_134308 GW190421_213856 GW190521_030229 GW190602_175927 GW190620_030421 \
+GW190701_203306 GW190706_222641 GW190719_215514 GW190731_140936 GW190803_022701 GW190805_211137 \
+GW190910_112807 GW191230_180458 GW200128_022011 GW200216_220804 GW230601_224134 GW230608_205047 \
+GW230609_064958 GW230630_125806 GW230704_212616 GW230707_124047 GW230708_230935 GW230709_122727 \
+GW230726_002940 GW230803_033412 GW230806_204041 GW230814_061920 GW230819_171910 GW230820_212515 \
+GW230824_033047 GW230825_041334 GW230831_015414 GW230922_040658 GW230928_215827 GW230930_110730 \
+GW231001_140220 GW231004_232346 GW231005_021030 GW231028_153006 GW231029_111508 GW231102_071736 \
+GW231118_071402 GW231119_075248 GW231127_165300 GW231206_233134 GW231213_111417 GW231223_032836 \
+GW231230_170116 GW240104_164932 GW240107_013215"
 elif [ "$TEST_MODE" -eq 3 ]; then
-    echo "Test mode 3: periodic boundary test (14 events)"
-    EVENT_LIST="GW170818_022509 GW170823_131358 GW190513_205428 GW190519_153544 GW190620_030421 GW190630_185205 GW190706_222641 GW200128_022011 GW200219_094415 GW200311_115853 GW230606_004305 GW230704_021211 GW230824_033047 GW230922_040658"
+    echo "Test mode 3: Bilby runtime (40 events, rank 51-90)"
+    EVENT_LIST="GW170823_131358 GW190413_052954 GW190503_185404 GW190513_205428 GW190519_153544 \
+GW190521_074359 GW190527_092055 GW190727_060333 GW190828_063405 GW190929_012149 GW191109_010717 \
+GW191127_050227 GW191222_033537 GW200112_155838 GW200208_130117 GW200209_085452 GW200219_094415 \
+GW200224_222234 GW230606_004305 GW230628_231200 GW230704_021211 GW230708_053705 GW230805_034249 \
+GW230811_032116 GW230911_195324 GW230914_111401 GW230920_071124 GW230922_020344 GW230924_124453 \
+GW230927_043729 GW231005_091549 GW231008_142521 GW231113_122623 GW231123_135430 GW231129_081745 \
+GW231206_233901 GW231221_135041 GW231226_101520 GW231231_154016 GW240109_050431"
+elif [ "$TEST_MODE" -eq 4 ]; then
+    echo "Test mode 4: Bilby runtime (30 events, rank 91-120)"
+    EVENT_LIST="GW150914_095045 GW151012_095443 GW170104_101158 GW170814_103043 GW170818_022509 \
+GW190408_181802 GW190512_180714 GW190517_055101 GW190630_185205 GW190828_065509 GW190915_235702 \
+GW190925_232845 GW191215_223052 GW200225_060421 GW200302_015811 GW200311_115853 GW230605_065343 \
+GW230624_113103 GW230702_185453 GW230706_104333 GW230712_090405 GW230723_101834 GW230814_230901 \
+GW230919_215712 GW230927_153832 GW231014_040532 GW231108_125142 GW231110_040320 GW231114_043211 \
+GW231118_005626"
+elif [ "$TEST_MODE" -eq 5 ]; then
+    echo "Test mode 5: Bilby runtime (20 events, rank 121-140)"
+    EVENT_LIST="GW170608_020116 GW190412_053044 GW190707_093326 GW190708_232457 GW190725_174728 \
+GW190728_064510 GW190930_133541 GW191103_012549 GW191129_134029 GW200129_065458 GW200316_215756 \
+GW230630_234532 GW230729_082317 GW230731_215307 GW230904_051013 GW231018_233037 GW231020_142947 \
+GW231104_133418 GW231113_200417 GW231223_202619"
+elif [ "$TEST_MODE" -eq 6 ]; then
+    echo "Test mode 6: Bilby runtime (8 events, rank 141-148)"
+    EVENT_LIST="GW151226_033853 GW191105_143521 GW191204_171526 GW191216_213338 \
+GW200202_154313 GW231118_090602 GW231223_075055 GW231224_024321"
+elif [ "$TEST_MODE" -eq 7 ]; then
+    echo "Test mode 7: Bilby runtime (2 events, rank 149-150)"
+    EVENT_LIST="GW190924_021846 GW230627_015337"
 else
     echo "Getting full event list..."
     EVENT_LIST_FILE="$SCRIPT_DIR/../../data_preparation/event_list.txt"
@@ -119,9 +157,9 @@ fi
 
 OUTDIR="$REPO_ROOT/outdir/$WAVEFORM_DIR/$SAMPLER"
 
-echo "=============================="
+echo "==============================="
 echo "Jim Catalogue Job Submission"
-echo "=============================="
+echo "==============================="
 echo "Sampler: $SAMPLER"
 echo "Run ID: $RUN_ID"
 echo "Waveform: $WAVEFORM"
@@ -131,48 +169,70 @@ echo "Likelihood type: $LIKELIHOOD_TYPE (0=base, 1=phase marginalized)"
 if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
 fi
-echo "============================="
+echo "==============================="
 
-# Submit jobs for each event
+# Build the list of pending events, skipping those already done
+ARRAY_JOB_NAME="${SAMPLER}_${RUN_ID}"
+EVENTS_FILE="slurm_scripts/events_${ARRAY_JOB_NAME}_$(date +%Y%m%d_%H%M%S).txt"
+LOG_DIR="$OUTDIR/$RUN_ID/slurm_logs"
+mkdir -p "$LOG_DIR"
+
+N_SKIPPED_DONE=0
+> "$EVENTS_FILE"
+
 for EVENT in $EVENT_LIST; do
-    # Create event-specific output directory with new structure: sampler/run_id/event
     EVENT_DIR="$OUTDIR/$RUN_ID/$EVENT"
-    
-    # Check if already completed
     if [ -f "$EVENT_DIR/samples.csv" ] || [ -f "$EVENT_DIR/samples.npz" ]; then
-        echo "Skipping $EVENT: output already exists"
+        N_SKIPPED_DONE=$((N_SKIPPED_DONE + 1))
         continue
     fi
-    
-    # Create output directory
     mkdir -p "$EVENT_DIR"
-    
-    # Job name
-    JOB_NAME="${EVENT}_${SAMPLER}"
-    
-    # Generate job script from template
-    JOB_SCRIPT="slurm_scripts/submit_${JOB_NAME}.sh"
-    cp "$TEMPLATE_FILE" "$JOB_SCRIPT"
-    
-    # Replace placeholders in template
-    sed -i "s|{{{JOB_NAME}}}|$JOB_NAME|g" "$JOB_SCRIPT"
-    sed -i "s|{{{EVENT}}}|$EVENT|g" "$JOB_SCRIPT"
-    sed -i "s|{{{SAMPLER}}}|$SAMPLER|g" "$JOB_SCRIPT"
-    sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$JOB_SCRIPT"
-    sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$JOB_SCRIPT"
-    sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$JOB_SCRIPT"
-    sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$JOB_SCRIPT"
-    sed -i "s|{{{LIKELIHOOD_TYPE}}}|$LIKELIHOOD_TYPE|g" "$JOB_SCRIPT"
-    
-    # Make executable
-    chmod +x "$JOB_SCRIPT"
-    
-    # Submit job
-    sbatch "$JOB_SCRIPT"
-    
-    echo "Submitted job for $EVENT"
+    echo "$EVENT" >> "$EVENTS_FILE"
 done
 
-echo "=============================="
-echo "All jobs submitted!"
-echo "=============================="
+N_PENDING=$(wc -l < "$EVENTS_FILE")
+
+if [ "$N_PENDING" -eq 0 ]; then
+    echo "All events already done. Nothing to submit."
+    rm "$EVENTS_FILE"
+    echo "==============================="
+    echo "Already done: $N_SKIPPED_DONE"
+    echo "==============================="
+    exit 0
+fi
+
+# Generate the array job script from the template
+ARRAY_SCRIPT="slurm_scripts/array_${ARRAY_JOB_NAME}.sh"
+cp "$ARRAY_TEMPLATE_FILE" "$ARRAY_SCRIPT"
+sed -i "s|{{{ARRAY_JOB_NAME}}}|$ARRAY_JOB_NAME|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{SAMPLER}}}|$SAMPLER|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{LOG_DIR}}}|$LOG_DIR|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{LIKELIHOOD_TYPE}}}|$LIKELIHOOD_TYPE|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{EVENTS_FILE}}}|$(realpath "$EVENTS_FILE")|g" "$ARRAY_SCRIPT"
+sed -i "s|{{{N_EVENTS}}}|$N_PENDING|g" "$ARRAY_SCRIPT"
+chmod +x "$ARRAY_SCRIPT"
+
+echo "==============================="
+echo "Submission summary"
+echo "==============================="
+echo "Already done:  $N_SKIPPED_DONE"
+echo "Pending:       $N_PENDING tasks"
+echo "Events file:   $EVENTS_FILE"
+echo "Array script:  $ARRAY_SCRIPT"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY RUN — not submitting. Run without -n to submit."
+    echo "==============================="
+    exit 0
+fi
+
+# Submit the array job
+SBATCH_OUTPUT=$(sbatch "$ARRAY_SCRIPT")
+echo "$SBATCH_OUTPUT"
+JOB_ID=$(echo "$SBATCH_OUTPUT" | awk '{print $NF}')
+echo "Submitted:     array job $JOB_ID"
+echo "==============================="
