@@ -42,12 +42,16 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_mcmc_steps = n_mcmc_steps_per_dim * n_dims
 
     # Set batch_size to avoid BFC contiguous-block OOM.
-    # Only the memory-heavy XPHM forward pass needs batching; lighter waveforms
-    # (XHM, XAS, XP, Pv2) run the full vmap (batch_size=0).
+    # The memory-heavy XPHM forward pass always needs batching. Lighter waveforms
+    # (XHM, XAS, XP, Pv2) run the full vmap EXCEPT on the very-high-n_freq events: SMC
+    # vmaps all n_particles through the likelihood at once, and XAS was observed to OOM
+    # on the two ~113k–114k n_freq events (GW190924, GW230627). The next-largest events
+    # are ~57k and run fine full-vmap, so a threshold at 80k cleanly separates them.
     # Calibrated from: 2000 × 28353 × 16 × N_eff = 1.69 GiB OOM → N_eff = 1.886.
     # Use 80% of the observed failure allocation as safe target.
     n_freq = len(likelihood.frequencies)
-    needs_batching = config['waveform_name'] in WAVEFORMS_NEEDING_BATCHING
+    _OOM_NFREQ = 80_000  # above this, even light waveforms OOM the full SMC vmap
+    needs_batching = (config['waveform_name'] in WAVEFORMS_NEEDING_BATCHING) or (n_freq > _OOM_NFREQ)
     if needs_batching:
         _N_EFF_SMC = 1.886
         _BFC_SAFE_SMC = 0.8 * 1.69e9  # 80% of observed-failure allocation
