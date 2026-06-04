@@ -13,7 +13,6 @@ Output: plots/{waveform}/summary/{plot_name}.pdf
 
 import argparse
 import json
-import logging
 from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Optional
@@ -24,14 +23,6 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from seaborn import color_palette
 from bilby.gw.result import CBCResult
-
-# Set up logging
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
 
 # =============================================================================
 # Configuration - Modify these variables to select runs for summary plots
@@ -152,7 +143,7 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
     """Load all available data for a sampler run."""
     run_dir = base_dir / "outdir" / waveform / sampler / run_id
     if not run_dir.exists():
-        print("Warning: " + f"Run directory not found: {run_dir}")
+        print(f"Warning: Run directory not found: {run_dir}")
         return None
     
     data = SamplerData(sampler=sampler, run_id=run_id)
@@ -165,7 +156,7 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
         metadata_file = event_dir / "metadata.json"
         
         if not metadata_file.exists():
-            print("Warning: " + f"No metadata for {sampler}/{run_id}/{event}")
+            print(f"Warning: No metadata for {sampler}/{run_id}/{event}")
             continue
         
         data.events.append(event)
@@ -178,13 +169,13 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
         if 'sampling_time_minutes' in meta:
             data.runtime_minutes[event] = meta['sampling_time_minutes']
         else:
-            print("Warning: " + f"Missing 'sampling_time_minutes' for {sampler}/{run_id}/{event}")
+            print(f"Warning: Missing 'sampling_time_minutes' for {sampler}/{run_id}/{event}")
         
         # Number of likelihood evaluations
         if 'n_likelihood_evaluations' in meta:
             data.n_likelihood_evals[event] = meta['n_likelihood_evaluations']
         else:
-            print("Warning: " + f"Missing 'n_likelihood_evaluations' for {sampler}/{run_id}/{event}")
+            print(f"Warning: Missing 'n_likelihood_evaluations' for {sampler}/{run_id}/{event}")
         
         # Effective sample size
         if 'effective_sample_size' in meta:
@@ -199,7 +190,7 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
         elif 'kish_ess' in meta:
             data.ess[event] = meta['kish_ess']
         else:
-            print("Warning: " + f"Missing ESS for {sampler}/{run_id}/{event}")
+            print(f"Warning: Missing ESS for {sampler}/{run_id}/{event}")
         
         # Evidence (for NS/SMC)
         if 'logZ' in meta:
@@ -264,7 +255,7 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
                 
                 return data
         except Exception as e:
-            print("Warning: " + f"Failed to load cache: {e}")
+            print(f"Warning: Failed to load cache: {e}")
             print("Reloading from HDF5 files...")
     
     # Load from HDF5 files
@@ -323,7 +314,7 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
                     data.network_snr[event] = float(np.median(np.sqrt(snr_sq)))
 
         except Exception as e:
-            print("Warning: " + f"Failed to load Bilby result for {event}: {e}")
+            print(f"Warning: Failed to load Bilby result for {event}: {e}")
             continue
     
     # Save to cache
@@ -344,7 +335,7 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
             json.dump(cache, f, indent=2)
         print(f"Saved cache to: {cache_file}")
     except Exception as e:
-        print("Warning: " + f"Failed to save cache: {e}")
+        print(f"Warning: Failed to save cache: {e}")
     
     return data
 
@@ -613,7 +604,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
 
     for sampler, data in all_data.items():
         if data is None:
-            print("Warning: " + f"No data for {sampler}")
+            print(f"Warning: No data for {sampler}")
             continue
 
         # Collect data for events
@@ -632,7 +623,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
                 missing.append('n_detectors')
 
             if missing:
-                print("Warning: " + f"{sampler} missing {missing} for {event}")
+                print(f"Warning: {sampler} missing {missing} for {event}")
                 continue
 
             n_evals_list.append(data.n_likelihood_evals[event])
@@ -640,7 +631,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
             n_det_list.append(data.n_detectors[event])
 
         if not n_evals_list:
-            print("Warning: " + f"No valid data points for {sampler}")
+            print(f"Warning: No valid data points for {sampler}")
             continue
 
         print(f"{sampler}: {len(n_evals_list)} events")
@@ -826,7 +817,7 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
 
     for sampler, data in all_data.items():
         if data is None:
-            print("Warning: " + f"No data for {sampler}")
+            print(f"Warning: No data for {sampler}")
             continue
 
         # Collect data for events
@@ -847,12 +838,12 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
                 missing.append('ess')
 
             if missing:
-                print("Warning: " + f"{sampler} missing {missing} for {event}")
+                print(f"Warning: {sampler} missing {missing} for {event}")
                 continue
 
             ess = data.ess[event]
             if ess <= 0:
-                print("Warning: " + f"{sampler} has invalid ESS ({ess}) for {event}")
+                print(f"Warning: {sampler} has invalid ESS ({ess}) for {event}")
                 continue
 
             n_evals_per_ess_list.append(data.n_likelihood_evals[event] / ess)
@@ -860,7 +851,7 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
             n_det_list.append(data.n_detectors[event])
 
         if not n_evals_per_ess_list:
-            print("Warning: " + f"No valid data points for {sampler}")
+            print(f"Warning: No valid data points for {sampler}")
             continue
 
         print(f"{sampler}: {len(n_evals_per_ess_list)} events")

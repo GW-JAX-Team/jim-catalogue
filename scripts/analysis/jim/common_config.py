@@ -7,6 +7,7 @@ import pickle
 import glob
 import jax
 import jax.numpy as jnp
+
 jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.single_event.detector import get_detector_preset
@@ -539,7 +540,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     if not matches:
         raise FileNotFoundError(f"Data dump file not found in {event_dir}")
     if len(matches) > 1:
-        print("Warning: " + f"Found multiple data dumps for {event_name}, using first: {matches[0]}")
+        print(f"Warning: Found multiple data dumps for {event_name}, using first: {matches[0]}")
 
     filepath = matches[0]
     print(f"Loading data dump from: {filepath}")

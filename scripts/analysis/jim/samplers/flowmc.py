@@ -15,7 +15,6 @@ import corner
 from seaborn import color_palette
 from matplotlib.patches import Patch
 
-
 jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.jim import Jim
@@ -78,7 +77,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     print("=" * 70)
     print(f"RUNNING: flowMC Sampling - {event_name}")
     print("=" * 70)
-
 
     # Extract configuration
     likelihood = config['likelihood']
@@ -556,7 +554,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         plt.close()
         print(f"Saved training acceptance plot to: {acc_plot_path}")
     except Exception as e:
-        print("Warning: " + f"Could not generate training acceptance plots: {e}")
+        print(f"Warning: Could not generate training acceptance plots: {e}")
 
     try:
         # Plot chain samples vs NF model samples in sampling space
@@ -613,6 +611,6 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         plt.close(fig)
         print(f"Saved NF comparison plot to: {nf_comparison_path}")
     except Exception as e:
-        print("Warning: " + f"Could not generate NF comparison plot: {e}")
+        print(f"Warning: Could not generate NF comparison plot: {e}")
 
     return
