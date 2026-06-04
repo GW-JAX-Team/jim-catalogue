@@ -6,7 +6,6 @@ Output: plots/{waveform}/bilby/{event}.jpg
 """
 
 import argparse
-import logging
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
@@ -16,14 +15,6 @@ from seaborn import color_palette
 import h5py
 from bilby.gw.result import CBCResult
 from multiprocessing import Pool
-
-# Set up logging
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
 
 # Fixed settings
 MAX_SAMPLES = 5000
@@ -111,7 +102,7 @@ def plot(args_tuple):
     bilby_dir = base / "outdir" / waveform / "bilby" / event
     result_file = list(bilby_dir.glob("result/*_result.hdf5"))
     if not result_file:
-        logger.warning(f"{event}: No Bilby result")
+        print(f"✗ {event}: No Bilby result")
         return False
     
     bilby_samples = load_bilby(result_file[0])
@@ -119,13 +110,13 @@ def plot(args_tuple):
     # Load LVK
     lvk_samples, lvk_key = load_lvk(event, base / "LVK_PE_results")
     if not lvk_samples:
-        logger.warning(f"{event}: No LVK result")
+        print(f"✗ {event}: No LVK result")
         return False
     
     # Get common parameters
     common = get_common_params(bilby_samples, lvk_samples)
     if not common:
-        logger.warning(f"{event}: No common parameters")
+        print(f"✗ {event}: No common parameters")
         return False
     
     # Prepare data
@@ -168,8 +159,8 @@ def plot(args_tuple):
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=DPI, bbox_inches='tight')
     plt.close(fig)
-
-    logger.info(f"Saved: {output}")
+    
+    print(f"✓ {output}")
     return True
 
 
@@ -188,8 +179,8 @@ def main():
     waveform = args.waveform
     if args.likelihood_type == 1:
         waveform = f"{args.waveform}_PM"
-
-    logger.info(f"Using waveform directory: {waveform}")
+    
+    print(f"Using waveform directory: {waveform}")
     
     # Get events
     if args.event:
@@ -203,8 +194,8 @@ def main():
     
     # Determine number of processes
     n_processes = min(10, len(events))
-
-    logger.info(f"Processing {len(events)} events with {n_processes} parallel processes...")
+    
+    print(f"Processing {len(events)} events with {n_processes} parallel processes...")
     
     # Process with multiprocessing
     success = 0
@@ -218,8 +209,8 @@ def main():
             success += 1
         else:
             failed += 1
-
-    logger.info(f"Summary: {success} success, {failed} failed")
+    
+    print(f"\nSummary: {success} success, {failed} failed")
 
 
 if __name__ == "__main__":

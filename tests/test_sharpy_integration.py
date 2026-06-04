@@ -6,24 +6,15 @@ Tests parameter extraction and function wrappers without requiring GW data.
 import jax
 import jax.numpy as jnp
 import numpy as np
-import logging
-
-# Set up logging
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
 
 jax.config.update("jax_enable_x64", True)
 
 
 def test_prior_extraction():
     """Test extracting bounds from jim's CompositePrior structure."""
-    logger.info("=" * 70)
-    logger.info("Test 1: Prior Bounds Extraction")
-    logger.info("=" * 70)
+    print("=" * 70)
+    print("Test 1: Prior Bounds Extraction")
+    print("=" * 70)
 
     # Import jim's prior classes
     from jimgw.core.prior import UniformPrior, SinePrior, CosinePrior, PowerLawPrior, CombinePrior
@@ -48,16 +39,16 @@ def test_prior_extraction():
 
     prior = CombinePrior(priors)
 
-    logger.info(f"Number of parameters: {len(prior.parameter_names)}")
-    logger.info(f"Parameter names: {prior.parameter_names}")
+    print(f"Number of parameters: {len(prior.parameter_names)}")
+    print(f"Parameter names: {prior.parameter_names}")
 
     # Extract bounds (this is what sharpy.py does)
     prior_bounds = np.array([[p.xmin, p.xmax] for p in prior.base_prior])
 
-    logger.info(f"\nExtracted bounds shape: {prior_bounds.shape}")
-    logger.info("\nBounds for each parameter:")
+    print(f"\nExtracted bounds shape: {prior_bounds.shape}")
+    print("\nBounds for each parameter:")
     for i, name in enumerate(prior.parameter_names):
-        logger.info(f"  {name:12s}: [{prior_bounds[i, 0]:8.3f}, {prior_bounds[i, 1]:8.3f}]")
+        print(f"  {name:12s}: [{prior_bounds[i, 0]:8.3f}, {prior_bounds[i, 1]:8.3f}]")
 
     # Verify bounds are correct
     assert prior_bounds.shape == (13, 2), f"Expected (13, 2), got {prior_bounds.shape}"
@@ -73,15 +64,15 @@ def test_prior_extraction():
     assert prior_bounds[dec_idx, 0] == 0.0, "dec lower bound incorrect"
     assert prior_bounds[dec_idx, 1] == np.pi, "dec upper bound incorrect"
 
-    logger.info("\n✓ Prior bounds extraction successful!")
+    print("\n✓ Prior bounds extraction successful!")
     return prior, prior_bounds
 
 
 def test_periodic_mapping(prior):
     """Test mapping periodic parameters to boundary conditions array."""
-    logger.info("\n" + "=" * 70)
-    logger.info("Test 2: Periodic Boundary Conditions Mapping")
-    logger.info("=" * 70)
+    print("\n" + "=" * 70)
+    print("Test 2: Periodic Boundary Conditions Mapping")
+    print("=" * 70)
 
     # Mock periodic_info (this comes from config in real usage)
     periodic_info = {
@@ -100,11 +91,11 @@ def test_periodic_mapping(prior):
     periodic_set = set(periodic_info['periodic_params'])
     boundary_conditions = np.array([1 if name in periodic_set else 0 for name in param_names])
 
-    logger.info(f"\nPeriodic parameters: {periodic_info['periodic_params']}")
-    logger.info(f"\nBoundary conditions array:")
+    print(f"\nPeriodic parameters: {periodic_info['periodic_params']}")
+    print(f"\nBoundary conditions array:")
     for i, name in enumerate(param_names):
         bc_type = "periodic" if boundary_conditions[i] == 1 else "reflective"
-        logger.info(f"  {name:12s}: {boundary_conditions[i]} ({bc_type})")
+        print(f"  {name:12s}: {boundary_conditions[i]} ({bc_type})")
 
     # Verify
     assert boundary_conditions[param_names.index('phi_jl')] == 1, "phi_jl should be periodic"
@@ -112,15 +103,15 @@ def test_periodic_mapping(prior):
     assert boundary_conditions[param_names.index('M_c')] == 0, "M_c should be reflective"
     assert boundary_conditions[param_names.index('q')] == 0, "q should be reflective"
 
-    logger.info("\n✓ Periodic boundary mapping successful!")
+    print("\n✓ Periodic boundary mapping successful!")
     return boundary_conditions
 
 
 def test_function_wrappers(prior, prior_bounds):
     """Test creating sharpy-compatible function wrappers using common_config."""
-    logger.info("\n" + "=" * 70)
-    logger.info("Test 3: Function Wrapper Creation")
-    logger.info("=" * 70)
+    print("\n" + "=" * 70)
+    print("Test 3: Function Wrapper Creation")
+    print("=" * 70)
 
     param_names = prior.parameter_names
     n_dims = len(param_names)
@@ -154,10 +145,10 @@ def test_function_wrappers(prior, prior_bounds):
     # Verify we can extract bounds directly from prior
     extracted_bounds = np.array([[p.xmin, p.xmax] for p in prior.base_prior])
     assert np.allclose(extracted_bounds, prior_bounds), "Bounds mismatch"
-    logger.info(f"✓ Extracted bounds match expected bounds")
+    print(f"✓ Extracted bounds match expected bounds")
 
     # Test with a sample
-    logger.info("\nTesting prior function wrapper...")
+    print("\nTesting prior function wrapper...")
     test_sample = np.array([
         35.0,      # M_c (within [10, 80])
         0.5,       # q (within [0.125, 1])
@@ -175,8 +166,8 @@ def test_function_wrappers(prior, prior_bounds):
     ])
 
     log_prob = prior_fn(test_sample)
-    logger.info(f"  Sample: {test_sample[:5]}... (showing first 5 params)")
-    logger.info(f"  Log probability: {log_prob:.6f}")
+    print(f"  Sample: {test_sample[:5]}... (showing first 5 params)")
+    print(f"  Log probability: {log_prob:.6f}")
 
     # Should be finite (not -inf) for valid sample
     assert jnp.isfinite(log_prob), "Log probability should be finite for valid sample"
@@ -185,24 +176,24 @@ def test_function_wrappers(prior, prior_bounds):
     oob_sample = test_sample.copy()
     oob_sample[0] = 150.0  # M_c out of bounds
     log_prob_oob = prior_fn(oob_sample)
-    logger.info(f"\n  Out-of-bounds sample (M_c=150): {log_prob_oob}")
+    print(f"\n  Out-of-bounds sample (M_c=150): {log_prob_oob}")
     assert jnp.isinf(log_prob_oob) and log_prob_oob < 0, "Should return -inf for out-of-bounds"
 
     # Test likelihood
-    logger.info("\nTesting likelihood function wrapper...")
+    print("\nTesting likelihood function wrapper...")
     log_like = likelihood_fn(test_sample)
-    logger.info(f"  Log likelihood: {log_like:.6f}")
+    print(f"  Log likelihood: {log_like:.6f}")
     assert jnp.isfinite(log_like), "Log likelihood should be finite"
 
-    logger.info("\n✓ Function wrappers working correctly!")
+    print("\n✓ Function wrappers working correctly!")
     return prior_fn, likelihood_fn
 
 
 def test_array_pytree_conversion(prior):
     """Test conversion between arrays and pytree dicts."""
-    logger.info("\n" + "=" * 70)
-    logger.info("Test 4: Array ↔ Pytree Conversion")
-    logger.info("=" * 70)
+    print("\n" + "=" * 70)
+    print("Test 4: Array ↔ Pytree Conversion")
+    print("=" * 70)
 
     param_names = prior.parameter_names
 
@@ -210,12 +201,12 @@ def test_array_pytree_conversion(prior):
     key = jax.random.PRNGKey(42)
     samples_dict = prior.sample(key, 10)  # 10 samples
 
-    logger.info(f"\nSampled 10 samples from prior")
-    logger.info(f"Sample dict keys: {list(samples_dict.keys())[:5]}... (showing first 5)")
+    print(f"\nSampled 10 samples from prior")
+    print(f"Sample dict keys: {list(samples_dict.keys())[:5]}... (showing first 5)")
 
     # Convert to array format (for sharpy)
     samples_array = np.column_stack([samples_dict[name] for name in param_names])
-    logger.info(f"Converted to array shape: {samples_array.shape}")
+    print(f"Converted to array shape: {samples_array.shape}")
     assert samples_array.shape == (10, len(param_names)), "Shape mismatch"
 
     # Convert back to dict
@@ -225,30 +216,30 @@ def test_array_pytree_conversion(prior):
     for name in param_names:
         assert np.allclose(samples_dict[name], samples_dict_back[name]), f"Mismatch for {name}"
 
-    logger.info("✓ Round-trip conversion successful!")
+    print("✓ Round-trip conversion successful!")
 
 
 def test_sharpy_import():
     """Test that sharpy.py can be imported without errors."""
-    logger.info("\n" + "=" * 70)
-    logger.info("Test 5: Import sharpy.py Module")
-    logger.info("=" * 70)
+    print("\n" + "=" * 70)
+    print("Test 5: Import sharpy.py Module")
+    print("=" * 70)
 
     try:
         from samplers import sharpy
-        logger.info("✓ sharpy.py imported successfully!")
-        logger.info(f"  run_sharpy function available: {hasattr(sharpy, 'run_sharpy')}")
+        print("✓ sharpy.py imported successfully!")
+        print(f"  run_sharpy function available: {hasattr(sharpy, 'run_sharpy')}")
         assert hasattr(sharpy, 'run_sharpy'), "run_sharpy function not found"
     except ImportError as e:
-        logger.error(f"Import failed: {e}")
+        print(f"Error: Import failed: {e}")
         raise
 
 
 def main():
     """Run all integration tests."""
-    logger.info("\n" + "=" * 70)
-    logger.info("SHARPY INTEGRATION TESTS (No GW Data Required)")
-    logger.info("=" * 70)
+    print("\n" + "=" * 70)
+    print("SHARPY INTEGRATION TESTS (No GW Data Required)")
+    print("=" * 70)
 
     try:
         # Test 1: Prior extraction
@@ -266,17 +257,17 @@ def main():
         # Test 5: Import sharpy.py
         test_sharpy_import()
 
-        logger.info("\n" + "=" * 70)
-        logger.info("✓ ALL INTEGRATION TESTS PASSED!")
-        logger.info("=" * 70)
-        logger.info("\nThe sharpy integration is ready to use with real GW data.")
-        logger.info("Next step: Run on GW150914_095045 when data is available.")
+        print("\n" + "=" * 70)
+        print("✓ ALL INTEGRATION TESTS PASSED!")
+        print("=" * 70)
+        print("\nThe sharpy integration is ready to use with real GW data.")
+        print("Next step: Run on GW150914_095045 when data is available.")
 
     except Exception as e:
-        logger.error("\n" + "=" * 70)
-        logger.error("TEST FAILED")
-        logger.error("=" * 70)
-        logger.error(f"Error: {e}")
+        print("\n" + "=" * 70)
+        print("TEST FAILED")
+        print("=" * 70)
+        print(f"Error: {e}")
         import traceback
         traceback.print_exc()
         return 1

@@ -79,9 +79,9 @@ def setup_waveform(waveform_name, f_ref):
 def setup_detectors(data_dump):
     """Setup detector objects with strain and PSD data from bilby dump."""
     jim_ifos = [get_detector_preset()[ifo.name] for ifo in data_dump.interferometers]
-
+    
     print(f"Setting up detectors: {[ifo.name for ifo in jim_ifos]}")
-
+    
     for ifo_jim, ifo_bilby in zip(jim_ifos, data_dump.interferometers):
         # Setup PSD from bilby data
         ifo_name = ifo_jim.name
@@ -97,7 +97,7 @@ def setup_detectors(data_dump):
             name=ifo_name + "_psd",
         )
         ifo_jim.set_psd(jim_psd)
-
+        
         # Setup strain data from bilby data
         print(f"Using strain data from bilby data dump for {ifo_name}")
         
@@ -321,16 +321,14 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
                     BoundToUnbound(name_mapping=(["q"], ["q_unbound"]), original_lower_bound=q_min, original_upper_bound=q_max),
                 )
 
-
     elif sampler_type == "sharpy":
         # Sharpy samples directly in prior space with no coordinate transforms
         # Periodic parameters are handled via boundary_conditions array, not transforms
         pass
 
-
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
-    
+
     return sample_transforms
 
 
@@ -541,12 +539,12 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         raise FileNotFoundError(f"Data dump file not found in {event_dir}")
     if len(matches) > 1:
         print(f"Warning: Found multiple data dumps for {event_name}, using first: {matches[0]}")
-
+    
     filepath = matches[0]
     print(f"Loading data dump from: {filepath}")
     with open(filepath, 'rb') as f:
         data_dump = pickle.load(f)
-
+    
     print(f"Event: {event_name}")
     
     # Setup basic components

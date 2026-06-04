@@ -44,15 +44,6 @@ import re
 import argparse
 from pathlib import Path
 import h5py
-import logging
-
-# Set up logging
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
 
 
 # ============================================================================
@@ -366,33 +357,33 @@ def print_event_result(result, verbose=True):
     if not verbose:
         # Brief output: just status indicator
         if status == 'STANDARD_CHANNELS':
-            logger.info("[OK]")
+            print("[OK]", end='')
         elif status == 'DEGLITCHED_DATA':
-            logger.info("[DEGLITCH]")
+            print("[DEGLITCH]", end='')
         else:
-            logger.info("[ERROR]")
+            print("[ERROR]", end='')
         return
-
+    
     # Detailed output
     event = result['event']
-    logger.info(f"\n{event}:")
-
+    print(f"\n{event}:")
+    
     if status == 'NO_RESULT_FILE':
-        logger.info(f"  [ERROR] {result['message']}")
+        print(f"  [ERROR] {result['message']}")
         return
-
+    
     if status == 'EXTRACTION_FAILED':
-        logger.warning(f"  [WARN] {result['message']}")
+        print(f"  [WARN] {result['message']}")
         return
-
-    logger.info(f"  Result channels: {result['result_channels']}")
-
+    
+    print(f"  Result channels: {result['result_channels']}")
+    
     if status == 'STANDARD_CHANNELS':
-        logger.info(f"  [OK] {result['message']}")
+        print(f"  [OK] {result['message']}")
     elif status == 'DEGLITCHED_DATA':
-        logger.info(f"  [DEGLITCH] {result['message']}")
+        print(f"  [DEGLITCH] {result['message']}")
         for mismatch in result['mismatches']:
-            logger.info(f"      {mismatch}")
+            print(f"      {mismatch}")
 
 
 def generate_reports(results, output_dir):
@@ -422,29 +413,29 @@ def generate_reports(results, output_dir):
         with open(deglitch_file, 'w') as f:
             for r in deglitched_events:
                 f.write(f"{r['event']}\n")
-
-        logger.info(f"\nOutput: {deglitch_file}")
-
+        
+        print(f"\nOutput: {deglitch_file}")
+    
     # Print console summary
-    logger.info("\n" + "="*80)
-    logger.info("VERIFICATION SUMMARY")
-    logger.info("="*80)
-    logger.info(f"Total events checked:      {total}")
-    logger.info(f"  Standard strain data:    {len(standard_channels):3d} ({len(standard_channels)/total*100:.1f}%)")
-    logger.info(f"  Deglitched data:         {len(deglitched_events):3d} ({len(deglitched_events)/total*100:.1f}%)")
+    print("\n" + "="*80)
+    print("VERIFICATION SUMMARY")
+    print("="*80)
+    print(f"Total events checked:      {total}")
+    print(f"  Standard strain data:    {len(standard_channels):3d} ({len(standard_channels)/total*100:.1f}%)")
+    print(f"  Deglitched data:         {len(deglitched_events):3d} ({len(deglitched_events)/total*100:.1f}%)")
     if errors:
-        logger.info(f"  Errors/warnings:         {len(errors):3d} ({len(errors)/total*100:.1f}%)")
-    logger.info("="*80)
-
+        print(f"  Errors/warnings:         {len(errors):3d} ({len(errors)/total*100:.1f}%)")
+    print("="*80)
+    
     # Show details of deglitched events
     if deglitched_events:
-        logger.info("\nEvents using deglitched data:")
-        logger.info("-"*80)
+        print("\nEvents using deglitched data:")
+        print("-"*80)
         for r in deglitched_events:
-            logger.info(f"\n{r['event']}")
-            logger.info(f"  Channels used: {r['result_channels']}")
+            print(f"\n{r['event']}")
+            print(f"  Channels used: {r['result_channels']}")
             for m in r['mismatches']:
-                logger.info(f"  - {m}")
+                print(f"  - {m}")
 
 
 # ============================================================================
@@ -505,77 +496,77 @@ Examples:
 def main():
     """Main verification workflow."""
     args = parse_args()
-
+    
     if not args.quiet:
-        logger.info("Deglitched Event Identification for LVK PE Results")
-        logger.info("="*80)
-        logger.info("\nIdentifying events that use deglitched/glitch-subtracted data")
-        logger.info("(These events require downloading special deglitched frame files)")
-        logger.info("="*80)
+        print("Deglitched Event Identification for LVK PE Results")
+        print("="*80)
+        print("\nIdentifying events that use deglitched/glitch-subtracted data")
+        print("(These events require downloading special deglitched frame files)")
+        print("="*80)
     
     # Determine events to check
     if args.events:
         events = args.events
         if not args.quiet:
-            logger.info(f"\nChecking {len(events)} specified event(s)")
+            print(f"\nChecking {len(events)} specified event(s)")
     else:
         events = read_event_list()
         if not args.quiet:
-            logger.info(f"\nRead {len(events)} events from event_list.txt")
-
+            print(f"\nRead {len(events)} events from event_list.txt")
+        
         if args.catalogue:
             events = filter_events_by_catalogue(events, args.catalogue)
             if not args.quiet:
-                logger.info(f"Filtered to {len(events)} {args.catalogue} events")
-
+                print(f"Filtered to {len(events)} {args.catalogue} events")
+        
         if args.first:
             events = events[:args.first]
             if not args.quiet:
-                logger.info(f"Limited to first {len(events)} events")
-
+                print(f"Limited to first {len(events)} events")
+    
     if not events:
-        logger.info("No events to check!")
+        print("No events to check!")
         return 1
-
+    
     if not args.quiet:
-        logger.info(f"\nChecking {len(events)} events...")
-        logger.info("="*80)
+        print(f"\nChecking {len(events)} events...")
+        print("="*80)
     
     # Verify events
     results = []
     for i, event_name in enumerate(events, 1):
         if not args.quiet:
-            logger.info(f"\n[{i}/{len(events)}] {event_name}... ")
-
+            print(f"\n[{i}/{len(events)}] {event_name}...", end=' ')
+        
         result = verify_event(event_name)
         results.append(result)
-
+        
         if args.quiet:
             print_event_result(result, verbose=False)
         else:
             # Brief status
             if result['status'] == 'STANDARD_CHANNELS':
-                logger.info("[OK] Standard")
+                print("[OK] Standard")
             elif result['status'] == 'DEGLITCHED_DATA':
-                logger.info("[DEGLITCH] Deglitched")
+                print("[DEGLITCH] Deglitched")
             else:
-                logger.info(f"[WARN] {result['status']}")
-
+                print(f"[WARN] {result['status']}")
+    
     if args.quiet:
-        logger.info("")  # Newline after progress indicators
-
+        print()  # Newline after progress indicators
+    
     # Generate reports
     if not args.quiet:
-        logger.info("\n" + "="*80)
-        logger.info("GENERATING REPORT")
-        logger.info("="*80)
-
+        print("\n" + "="*80)
+        print("GENERATING REPORT")
+        print("="*80)
+    
     generate_reports(results, args.output)
-
+    
     if not args.quiet:
-        logger.info("\n" + "="*80)
-        logger.info("Check complete!")
-        logger.info("="*80)
+        print("\n" + "="*80)
+        print("Check complete!")
+        print("="*80)
     
     return 0
 

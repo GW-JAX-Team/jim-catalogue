@@ -344,8 +344,7 @@ def _plot_impl(event, sampler, run_id, waveform, base, aligned_spin):
     plt.close(fig)
 
     print(f"✓ {output}")
-
-
+    
     # Return success status and JS divergences
     return (True, event, js_divergences)
 
@@ -378,7 +377,7 @@ def main():
             print(f"No runs found for {args.sampler}")
             return
         run_id = sorted(runs, key=lambda x: x.stat().st_mtime)[-1].name
-
+    
     aligned_spin = args.waveform in ALIGNED_SPIN_WAVEFORMS
 
     print(f"Using run: {run_id}")
@@ -427,17 +426,17 @@ def main():
     
     # Determine number of processes
     n_processes = min(MAX_PROCESSES, len(events))
-
+    
     print(f"Processing {len(events)} events with {n_processes} parallel processes...")
-
+    
     # Process with multiprocessing
     success = 0
     failed = 0
     all_js_divergences = []
-
+    
     with Pool(processes=n_processes) as pool:
         results = pool.map(plot, plot_args)
-
+    
     for result in results:
         status, event_name, js_divs = result
         if status:
@@ -451,7 +450,7 @@ def main():
                 all_js_divergences.append(row)
         else:
             failed += 1
-
+    
     print(f"\nSummary: {success} success, {failed} failed")
     
     # Save all JS divergences to CSV with flagging column
@@ -466,7 +465,7 @@ def main():
         js_df = js_df[['flagged', 'event'] + param_cols]
         
         js_df.to_csv(js_csv, index=False)
-
+        
         n_flagged = js_df['flagged'].sum()
         print(f"\nSaved JS divergences for {len(all_js_divergences)} events to: {js_csv}")
         if n_flagged > 0:

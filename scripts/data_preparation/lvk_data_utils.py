@@ -10,15 +10,6 @@ from typing import Dict, List, Optional, Union
 
 import h5py
 import numpy as np
-import logging
-
-# Set up logging
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
 
 
 def get_event_name_from_filename(filename: Union[str, Path]) -> Optional[str]:
@@ -305,7 +296,7 @@ def read_h5_config(h5_file: Union[str, Path],
                     
                     config[normalized_key] = str(val)
                 except Exception as e:
-                    logger.warning(f"Could not read config parameter '{key}': {e}")
+                    print(f"Warning: Could not read config parameter '{key}': {e}")
             
             return config
         
@@ -395,6 +386,6 @@ def extract_psd_data(h5_file: Union[str, Path],
             if len(psd_data.shape) == 2 and psd_data.shape[1] == 2:
                 psds[detector] = psd_data
             else:
-                logger.warning(f"Unexpected PSD shape for {detector}: {psd_data.shape}")
+                print(f"Warning: Unexpected PSD shape for {detector}: {psd_data.shape}")
     
     return psds

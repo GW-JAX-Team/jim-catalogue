@@ -6,15 +6,6 @@ Runs samplers on individual events. For batch processing of multiple events, use
 """
 import argparse
 import sys
-import logging
-
-# Set up logging
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
 
 
 # Map sampler names to their descriptions
@@ -107,17 +98,17 @@ def main():
     args = parser.parse_args()
     
     description = SAMPLERS[args.sampler]
-
-    logger.info("=" * 70)
-    logger.info("Jim Catalogue Runs")
-    logger.info("=" * 70)
-    logger.info(f"Sampler: {args.sampler} - {description}")
-    logger.info(f"Event: {args.event}")
-    logger.info(f"Waveform: {args.waveform}")
-    logger.info(f"Random seed: {args.seed}")
-    logger.info(f"Run ID: {args.run_id if args.run_id else 'auto-generated'}")
-    logger.info("=" * 70)
-    logger.info("")
+    
+    print("=" * 70)
+    print("Jim Catalogue Runs")
+    print("=" * 70)
+    print(f"Sampler: {args.sampler} - {description}")
+    print(f"Event: {args.event}")
+    print(f"Waveform: {args.waveform}")
+    print(f"Random seed: {args.seed}")
+    print(f"Run ID: {args.run_id if args.run_id else 'auto-generated'}")
+    print("=" * 70)
+    print()
     
     # Import common_config here to avoid early import
     from common_config import setup_complete_configuration
@@ -126,7 +117,7 @@ def main():
     
     try:
         # Setup configuration
-        logger.info("Setting up configuration...")
+        print("Setting up configuration...")
         config = setup_complete_configuration(
             event_name=args.event,
             sampler_type=args.sampler,
@@ -134,8 +125,8 @@ def main():
             transform_mode=args.transform_mode,
             likelihood_type=args.likelihood_type,
         )
-        logger.info("Configuration complete!")
-        logger.info("")
+        print("Configuration complete!")
+        print()
         
         # Create output directory
         # Use repo root outdir (go up from scripts/analysis/jim to repo root)
@@ -152,9 +143,9 @@ def main():
 
         output_dir = os.path.join(base_dir, waveform_dir, args.sampler, run_id, args.event)
         os.makedirs(output_dir, exist_ok=True)
-
-        logger.info(f"Output directory: {output_dir}")
-        logger.info("")
+        
+        print(f"Output directory: {output_dir}")
+        print()
         
         # Run the sampler
         if args.sampler == 'blackjax-ns-aw':
@@ -200,14 +191,14 @@ def main():
         else:
             raise ValueError(f"Unknown sampler: {args.sampler}")
 
-        logger.info("")
-        logger.info("=" * 70)
-        logger.info(f"SAMPLING COMPLETED SUCCESSFULLY!")
-        logger.info(f"Results saved to: {output_dir}")
-        logger.info("=" * 70)
-
+        print()
+        print("=" * 70)
+        print(f"SAMPLING COMPLETED SUCCESSFULLY!")
+        print(f"Results saved to: {output_dir}")
+        print("=" * 70)
+        
     except Exception as e:
-        logger.error(f"\nError during sampling: {e}")
+        print(f"\nError during sampling: {e}")
         import traceback
         traceback.print_exc()
         sys.exit(1)
