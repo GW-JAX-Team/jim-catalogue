@@ -47,4 +47,19 @@ Options:
 **Path Resolution:**
 The script changes to the project root (`/home/cng/projects/jim-catalogue`) before running `bilby_pipe`. This is critical because `bilby_pipe` needs to compute relative paths between the working directory and output directory. Running from the project root ensures all paths resolve correctly.
 
+### `relaunch_failed_bilby_runs.sh`
+
+Detects and relaunches events whose data generation failed (missing `_data_dump.pickle`).
+
+**Usage:**
+```bash
+# Preview which events would be relaunched
+./relaunch_failed_bilby_runs.sh --dry-run
+
+# Relaunch all failed events and submit to SLURM
+./relaunch_failed_bilby_runs.sh --submit
+```
+
+Scans all event output directories under `outdir/IMRPhenomXPHM/bilby/` and relaunches any event missing a data dump pickle, without touching events that completed successfully.
+
 - [Data Preparation README](../../data_preparation/README.md) - For generating configs

@@ -18,12 +18,12 @@ These pickles contain:
 ```python
 config = setup_complete_configuration(
     event_name="GW150914_095045",
-    sampler_type="blackjax-ns-aw"  # or "flowmc"
+    sampler_type="blackjax-ns-aw"  # or "blackjax-nss", "blackjax-smc", "flowmc"
 )
 ```
 
 Creates:
-1. **Waveform**: RippleIMRPhenomXPHM model
+1. **Waveform**: Ripple waveform model — one of `IMRPhenomXPHM`, `IMRPhenomXHM`, `IMRPhenomXAS`, `IMRPhenomXP`, `IMRPhenomPv2`
 2. **IFOs**: Detector objects with strain and PSDs from bilby dump
 3. **Prior**: Combined prior from bilby priors_dict
 4. **Likelihood**: Frequency-domain transient likelihood
@@ -41,15 +41,26 @@ Creates:
 
 ## Sampler Implementations
 
-### BlackJAX Nested Sampling (blackjax-ns-aw)
+### BlackJAX Nested Sampling — Acceptance Walk (blackjax-ns-aw)
 
 **Main Parameters:**
 - `n_live`: Number of live points (default: 1000)
-- `n_delete_frac`: Fraction deleted per batch (default: 0.5)
-- `n_target`: Target accepted steps (60)
-- `max_mcmc`: Max MCMC steps (5000)
-- `max_proposals`: Max attempts for valid unit cube sample (1000)
-- `termination_dlogz`: Termination condition (0.1)
+- `n_delete_frac`: Fraction deleted per batch (auto-computed for XPHM based on n_freq; 0.5 for all other waveforms)
+- `n_target`: Target accepted steps per chain (default: 60)
+- `max_mcmc`: Max MCMC steps per chain (default: 5000)
+- `max_proposals`: Max attempts to generate a valid unit-cube sample (default: 1000)
+- `termination_dlogz`: Termination condition (default: 0.1)
+
+**Termination:** dlogZ < 0.1
+
+**Output:** CSV file with posterior samples
+
+### BlackJAX Nested Sampling — Slice Sampling (blackjax-nss)
+
+**Main Parameters:**
+- `n_live`: Number of live points (default: 1000)
+- `n_delete_frac`: Fraction deleted per batch (auto-computed for XPHM based on n_freq; 0.5 for all other waveforms)
+- `termination_dlogz`: Termination condition (default: 0.1)
 
 **Termination:** dlogZ < 0.1
 
@@ -58,9 +69,13 @@ Creates:
 ### BlackJAX Sequential Monte Carlo (blackjax-smc)
 
 **Main Parameters:**
-- `n_particles`: Number of SMC particles (default: 1000)
-- `n_mcmc_steps_factor`: MCMC steps = factor × n_dims (default: 5)
-- `target_ess`: Target effective sample size fraction (default: 0.9)
+- `n_particles`: Number of SMC particles (default: 5000)
+- `n_mcmc_steps_per_dim`: MCMC steps per dimension per tempering stage (default: 100); total steps = 100 × n_dims
+- `target_ess`: Absolute ESS target for adaptive temperature ladder convergence (default: 10000)
+- `initial_cov_scale`: Initial covariance scaling for random-walk proposals (default: 0.5)
+- `target_acceptance_rate`: Optimal acceptance rate for covariance adaptation (default: 0.234)
+- `scale_adaptation_gain`: Gain for covariance scale adaptation (default: 3.0)
+- `batch_size`: Particle batch size for likelihood evaluation (auto-computed for XPHM and very-high-n_freq events to avoid GPU OOM; 0 = full vmap)
 
 **Termination:** λ reaches 1.0 (full posterior)
 
@@ -166,7 +181,13 @@ The prior space parameters depend on the reference frames:
 ```
 outdir/<waveform>/<sampler>/<run_id>/<event>/
 ├── samples.csv          # Posterior samples
-└── metadata.json        # Run metadata
+├── metadata.json        # Run metadata
+└── batch_config.json    # GPU batch sizes used (flowMC and SMC only)
+```
+
+For phase-marginalized runs (`-l 1`), the waveform directory gains a `_PM` suffix:
+```
+outdir/<waveform>_PM/<sampler>/<run_id>/<event>/
 ```
 
 **CSV Format:**
@@ -180,11 +201,11 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 ```json
 {
   "event_name": "GW150914_095045",
-  "sampler": "blackjax_ns_aw",  // or "blackjax_smc" or "flowmc"
+  "sampler": "blackjax_ns_aw",  // or "blackjax_nss", "blackjax_smc", "flowmc"
   "seed": 42,
   "sampling_time_minutes": 20.58,
-  "n_live": 1000,                      // Nested sampling
-  "n_particles": 1000,                 // SMC
+  "n_live": 1000,                      // Nested sampling (NS-AW, NSS)
+  "n_particles": 5000,                 // SMC
   "n_chains": 1000,                    // flowMC
   "n_likelihood_evaluations": 500000,  // All samplers
   ...

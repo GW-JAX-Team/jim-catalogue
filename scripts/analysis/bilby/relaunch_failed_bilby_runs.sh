@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-OUTDIR="/home/cng/projects/jim-catalogue/outdir/IMRPhenomXAS/bilby"
+OUTDIR="/home/cng/projects/jim-catalogue/outdir/IMRPhenomXPHM/bilby"
 
 failed=()
 for event_dir in "$OUTDIR"/*/; do

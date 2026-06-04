@@ -4,6 +4,30 @@ Generate posterior comparison plots for jim-catalogue.
 
 ## Scripts
 
+### `plot_diagnostics.py` - Sampler Config Comparison
+
+Compare multiple sampler configurations by plotting median runtime vs median max JSD. Produces a Pareto-frontier plot to identify the best accuracy/speed trade-off across different batch runs.
+
+```bash
+# Default (IMRPhenomXPHM, blackjax-smc)
+python plot_diagnostics.py
+
+# Custom waveform and sampler
+python plot_diagnostics.py -w IMRPhenomXAS -s blackjax-ns-aw
+```
+
+**Output:** `plots/{waveform}/{sampler}/summary/config_comparison_{all,common}.pdf`
+
+### `plot_summary.py` - Cross-Sampler Summary
+
+Generates a suite of summary plots comparing all samplers against Bilby reference results. Edit the `SAMPLER_RUN_IDS` dict at the top of the file to select which run ID to use for each sampler.
+
+```bash
+python plot_summary.py
+```
+
+**Output:** `plots/{waveform}/summary/` — multiple PDFs including runtime vs SNR, runtime vs likelihood evaluations, and accuracy comparisons.
+
 ### `plot_bilby.py` - Bilby vs LVK PE
 
 Compare Bilby runs against official LVK parameter estimation results.
