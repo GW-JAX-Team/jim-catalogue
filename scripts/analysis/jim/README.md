@@ -93,7 +93,7 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 
 ### `check_runs.py`
 
-Prints a status table of all sampler runs — which events are done, pending, or running in SLURM — for the configured samplers and run IDs. Edit the `samplers` dict at the top of the file to match your active runs.
+Prints a status table of all sampler runs — which events are done, pending, or running in SLURM — for the configured samplers and run IDs. Edit `OUTDIR` and the `samplers` dict at the top of the file to match the waveform and active runs.
 
 ```bash
 python check_runs.py

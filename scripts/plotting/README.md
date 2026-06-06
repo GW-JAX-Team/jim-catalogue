@@ -20,10 +20,13 @@ python plot_diagnostics.py -w IMRPhenomXAS -s blackjax-ns-aw
 
 ### `plot_summary.py` - Cross-Sampler Summary
 
-Generates a suite of summary plots comparing all samplers against Bilby reference results. Edit the `SAMPLER_RUN_IDS` dict at the top of the file to select which run ID to use for each sampler.
+Generates a suite of summary plots comparing all samplers against Bilby reference results. Edit the `WAVEFORM` and `SAMPLER_RUN_IDS` variables at the top of the file to select the waveform and run IDs.
 
 ```bash
 python plot_summary.py
+
+# Exclude specific events from all plots
+python plot_summary.py -e GW150914_095045 GW151012_095443
 ```
 
 **Output:** `plots/{waveform}/summary/` — multiple PDFs including runtime vs SNR, runtime vs likelihood evaluations, and accuracy comparisons.
@@ -94,6 +97,9 @@ The script uses multiprocessing to parallelize across events, utilizing all 16 a
 - `-e, --event`: Specific event name (default: all available)
 - `--waveform`: Waveform approximant (default: `IMRPhenomXPHM`)
 - `--base-dir`: Base directory (default: `~/projects/jim-catalogue`)
+
+**plot_summary.py:**
+- `-e, --exclude`: Event names to exclude from all plots (e.g. `--exclude GW150914_095045 GW151012_095443`)
 
 **plot_jim.py:**
 - `sampler`: `flowmc`, `blackjax-ns-aw`, `blackjax-smc`, or `blackjax-nss` (positional, required)
