@@ -49,6 +49,9 @@ BASE_DIR = Path.home() / "projects/jim-catalogue"
 
 DPI = 150
 
+# JSD flagging threshold — must match JSD_THRESHOLD in plot_diagnostics.py
+JSD_FLAGGING_THRESHOLD = 0.1
+
 # Consistent colors from seaborn colorblind palette
 palette = color_palette("colorblind")
 COLORS = {
@@ -137,6 +140,7 @@ class SamplerData:
     js_divergences: dict = field(default_factory=dict)  # Per-parameter JSD (normalized names)
     n_detectors: dict = field(default_factory=dict)
     network_snr: dict = field(default_factory=dict)  # Network matched-filter SNR from Bilby posterior
+    passed: dict = field(default_factory=dict)  # Per-event pass/fail: True = not flagged
 
 
 def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) -> Optional[SamplerData]:
@@ -204,6 +208,9 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
         js_df = pd.read_csv(js_file)
         for _, row in js_df.iterrows():
             event = row['event']
+            # Pass/fail status from flagged column
+            if 'flagged' in js_df.columns:
+                data.passed[event] = not bool(row['flagged'])
             # Get all parameter columns (excluding 'event' and 'flagged')
             param_cols = [c for c in js_df.columns if c not in ['event', 'flagged']]
             # Normalize parameter names
@@ -349,6 +356,34 @@ def get_common_events(sampler_data: dict, bilby_data: SamplerData) -> list:
     return sorted(common)
 
 
+def get_pass_events(sampler_data: dict, common_events: list) -> list:
+    """Events where every sampler's run was not flagged.
+
+    Events with no pass/fail data (no js_divergences.csv) are treated as passed.
+    Uses the intersection across all samplers so comparative plots are consistent.
+    """
+    return [
+        e for e in common_events
+        if all(
+            data is None or data.passed.get(e, True)
+            for data in sampler_data.values()
+        )
+    ]
+
+
+def get_pass_events_per_sampler(sampler_data: dict, common_events: list) -> dict:
+    """Per-sampler set of passing events within common_events.
+
+    Returns {sampler: set_of_passing_events}. Used for independent scatter plots
+    so each sampler only drops its own flagged events, not those of other samplers.
+    Events with no pass/fail data default to passed.
+    """
+    return {
+        sampler: {e for e in common_events if data is None or data.passed.get(e, True)}
+        for sampler, data in sampler_data.items()
+    }
+
+
 def fill_missing_n_detectors(sampler_data: dict, bilby_data: SamplerData):
     """Fill missing n_detectors from Bilby data for Jim samplers.
     
@@ -370,7 +405,9 @@ def fill_missing_n_detectors(sampler_data: dict, bilby_data: SamplerData):
 
 
 def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
-                     common_events: list, output_dir: Path):
+                     common_events: list, output_dir: Path,
+                     pass_per_sampler: dict = None,
+                     failed_per_sampler: dict = None):
     """Plot sampling time vs network matched-filter SNR derived from Bilby posteriors.
 
     Log-log scatter plot with:
@@ -396,6 +433,8 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
 
     samplers_plotted: set = set()
     n_dets_plotted: set = set()
+    sampler_event_counts: dict = {}
+    has_failed: bool = False
 
     for sampler, data in all_data.items():
         if data is None:
@@ -405,8 +444,14 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
         snr_list = []
         time_list = []
         n_det_list = []
+        pass_list = []
 
-        for event in common_events:
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+        failed_set = (failed_per_sampler or {}).get(sampler, set())
+        for event in sampler_events:
             if event not in network_snr:
                 continue
             if event not in data.runtime_minutes:
@@ -417,37 +462,56 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
             snr_list.append(network_snr[event])
             time_list.append(data.runtime_minutes[event])
             n_det_list.append(data.n_detectors[event])
+            pass_list.append(event not in failed_set)
 
         if not snr_list:
             print(f"  Warning: No valid data points for {sampler}")
             continue
 
-        print(f"  {sampler}: {len(snr_list)} events")
+        n_ev = len(snr_list)
+        print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
+        sampler_event_counts[sampler] = n_ev
 
+        pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
-            mask = np.array(n_det_list) == n_det
-            if not np.any(mask):
+            det_mask = np.array(n_det_list) == n_det
+            if not np.any(det_mask):
                 continue
 
-            snr_filtered = np.array(snr_list)[mask]
-            time_filtered = np.array(time_list)[mask]
+            snr_arr = np.array(snr_list)[det_mask]
+            time_arr = np.array(time_list)[det_mask]
+            pass_mask = pass_arr[det_mask]
             n_dets_plotted.add(n_det)
 
-            ax.scatter(snr_filtered, time_filtered,
-                       color=COLORS[sampler], marker=MARKERS[n_det],
-                       s=50, alpha=0.5, linewidths=0)
+            if np.any(pass_mask):
+                ax.scatter(snr_arr[pass_mask], time_arr[pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=0)
+            if np.any(~pass_mask):
+                ax.scatter(snr_arr[~pass_mask], time_arr[~pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=1.5, edgecolors='red')
+                has_failed = True
 
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
-                                      label=SAMPLER_NAMES[sampler], markeredgewidth=0))
+                                      label=name, markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
     for n_det in sorted(n_dets_plotted):
         legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
                                       markerfacecolor='black', markersize=8,
                                       label=f'{n_det} detectors', markeredgewidth=0))
+    if has_failed:
+        legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor='gray', markersize=8,
+                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -464,7 +528,9 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
 
 
 def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
-                            common_events: list, output_dir: Path):
+                            common_events: list, output_dir: Path,
+                            pass_per_sampler: dict = None,
+                            failed_per_sampler: dict = None):
     """Plot sampler runtime vs Bilby runtime for each event.
 
     Log-log scatter plot with:
@@ -487,6 +553,8 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
     n_dets_plotted: set = set()
     all_sampler_times: list = []
     all_bilby_plotted: list = []
+    sampler_event_counts: dict = {}
+    has_failed: bool = False
 
     all_bilby = [bilby_times[e] for e in common_events if e in bilby_times]
     if not all_bilby:
@@ -502,8 +570,14 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
         bilby_time_list = []
         sampler_time_list = []
         n_det_list = []
+        pass_list = []
 
-        for event in common_events:
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+        failed_set = (failed_per_sampler or {}).get(sampler, set())
+        for event in sampler_events:
             if event not in bilby_times:
                 continue
             if event not in data.runtime_minutes:
@@ -514,28 +588,39 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
             bilby_time_list.append(bilby_times[event])
             sampler_time_list.append(data.runtime_minutes[event])
             n_det_list.append(data.n_detectors[event])
+            pass_list.append(event not in failed_set)
 
         if not bilby_time_list:
             print(f"  Warning: No valid data points for {sampler}")
             continue
 
-        print(f"  {sampler}: {len(bilby_time_list)} events")
+        n_ev = len(bilby_time_list)
+        print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
+        sampler_event_counts[sampler] = n_ev
 
+        pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
-            mask = np.array(n_det_list) == n_det
-            if not np.any(mask):
+            det_mask = np.array(n_det_list) == n_det
+            if not np.any(det_mask):
                 continue
 
-            bt_filtered = np.array(bilby_time_list)[mask]
-            st_filtered = np.array(sampler_time_list)[mask]
+            bt_arr = np.array(bilby_time_list)[det_mask]
+            st_arr = np.array(sampler_time_list)[det_mask]
+            pass_mask = pass_arr[det_mask]
             n_dets_plotted.add(n_det)
 
-            ax.scatter(bt_filtered, st_filtered,
-                       color=COLORS[sampler], marker=MARKERS[n_det],
-                       s=50, alpha=0.5, linewidths=0)
-            all_sampler_times.extend(st_filtered.tolist())
-            all_bilby_plotted.extend(bt_filtered.tolist())
+            if np.any(pass_mask):
+                ax.scatter(bt_arr[pass_mask], st_arr[pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=0)
+            if np.any(~pass_mask):
+                ax.scatter(bt_arr[~pass_mask], st_arr[~pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=1.5, edgecolors='red')
+                has_failed = True
+            all_sampler_times.extend(st_arr.tolist())
+            all_bilby_plotted.extend(bt_arr.tolist())
 
     # Add diagonal reference lines — span many decades so they reach the axes edges
     t_range = np.array([1e-3, 1e6])
@@ -547,9 +632,11 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
     # Build legend
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda x: list(sampler_data.keys()).index(x)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
-                                      label=SAMPLER_NAMES[sampler], markeredgewidth=0))
+                                      label=name, markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
     for n_det in sorted(n_dets_plotted):
         legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
@@ -559,6 +646,12 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
     legend_elements.append(Line2D([0], [0], color='k', lw=1.0, label='1× Bilby'))
     legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle='--', label='0.1× Bilby'))
     legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle=':', label='0.01× Bilby'))
+    if has_failed:
+        legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor='gray', markersize=8,
+                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -581,8 +674,10 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
     print(f"  Saved: {output_file.name}")
 
 
-def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData, 
-                                   common_events: list, output_dir: Path):
+def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
+                                   common_events: list, output_dir: Path,
+                                   pass_per_sampler: dict = None,
+                                   failed_per_sampler: dict = None):
     """Plot sampling time vs number of likelihood evaluations.
     
     Log-log scatter plot with:
@@ -601,18 +696,26 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     # Track which samplers and detector counts we actually have
     samplers_plotted = set()
     n_dets_plotted = set()
-    
+    sampler_event_counts: dict = {}
+    has_failed: bool = False
+
     for sampler, data in all_data.items():
         if data is None:
             print(f"  Warning: No data for {sampler}")
             continue
-        
+
         # Collect data for events
         n_evals_list = []
         time_list = []
         n_det_list = []
-        
-        for event in common_events:
+        pass_list = []
+
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+        failed_set = (failed_per_sampler or {}).get(sampler, set())
+        for event in sampler_events:
             # Check if all required data is present
             missing = []
             if event not in data.n_likelihood_evals:
@@ -621,56 +724,66 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
                 missing.append('runtime_minutes')
             if event not in data.n_detectors:
                 missing.append('n_detectors')
-            
+
             if missing:
                 print(f"  Warning: {sampler} missing {missing} for {event}")
                 continue
-            
+
             n_evals_list.append(data.n_likelihood_evals[event])
             time_list.append(data.runtime_minutes[event])
             n_det_list.append(data.n_detectors[event])
-        
+            pass_list.append(event not in failed_set)
+
         if not n_evals_list:
             print(f"  Warning: No valid data points for {sampler}")
             continue
-        
-        print(f"  {sampler}: {len(n_evals_list)} events")
+
+        n_ev = len(n_evals_list)
+        print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        
+        sampler_event_counts[sampler] = n_ev
+
+        pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
-            mask = np.array(n_det_list) == n_det
-            if not np.any(mask):
+            det_mask = np.array(n_det_list) == n_det
+            if not np.any(det_mask):
                 continue
-            
-            n_evals_filtered = np.array(n_evals_list)[mask]
-            time_filtered = np.array(time_list)[mask]
+
+            n_evals_arr = np.array(n_evals_list)[det_mask]
+            time_arr = np.array(time_list)[det_mask]
+            pass_mask = pass_arr[det_mask]
             n_dets_plotted.add(n_det)
-            
-            # Don't add label here - we'll create custom legend
-            ax.scatter(n_evals_filtered, time_filtered,
-                      color=COLORS[sampler], marker=MARKERS[n_det],
-                      s=50, alpha=0.5, linewidths=0)
-    
+
+            if np.any(pass_mask):
+                ax.scatter(n_evals_arr[pass_mask], time_arr[pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=0)
+            if np.any(~pass_mask):
+                ax.scatter(n_evals_arr[~pass_mask], time_arr[~pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=1.5, edgecolors='red')
+                has_failed = True
+
     # Create custom legend with separate entries for colors and shapes
     legend_elements = []
-    
-    # Add sampler color legend entries
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
-                                     markerfacecolor=COLORS[sampler], markersize=8,
-                                     label=SAMPLER_NAMES[sampler]
-                                     ))
-    
-    # Add separator (empty entry)
+                                      markerfacecolor=COLORS[sampler], markersize=8,
+                                      label=name, markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
-    
-    # Add detector count shape legend entries
     for n_det in sorted(n_dets_plotted):
         legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
-                                     markerfacecolor='black', markersize=8,
-                                     label=f'{n_det} detectors'
-                                     ))
-    
+                                      markerfacecolor='black', markersize=8,
+                                      label=f'{n_det} detectors', markeredgewidth=0))
+    if has_failed:
+        legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor='gray', markersize=8,
+                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+
     ax.set_xscale('log')
     ax.set_yscale('log')
     ax.set_xlabel('Number of Likelihood Evaluations', fontsize=12)
@@ -686,7 +799,9 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
 
 
 def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerData,
-                                        common_events: list, output_dir: Path):
+                                        common_events: list, output_dir: Path,
+                                        pass_per_sampler: dict = None,
+                                        failed_per_sampler: dict = None):
     """Plot (sampler time / Bilby time) vs (sampler N_likelihood / Bilby N_likelihood).
 
     Log-log scatter plot with:
@@ -711,6 +826,8 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     n_dets_plotted: set = set()
     all_x: list = []
     all_y: list = []
+    sampler_event_counts: dict = {}
+    has_failed: bool = False
 
     for sampler, data in sampler_data.items():
         if data is None:
@@ -720,8 +837,14 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
         x_list = []
         y_list = []
         n_det_list = []
+        pass_list = []
 
-        for event in common_events:
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+        failed_set = (failed_per_sampler or {}).get(sampler, set())
+        for event in sampler_events:
             if event not in bilby_times or event not in bilby_evals:
                 continue
             if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
@@ -732,28 +855,39 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
             x_list.append(data.n_likelihood_evals[event] / bilby_evals[event])
             y_list.append(data.runtime_minutes[event] / bilby_times[event])
             n_det_list.append(data.n_detectors[event])
+            pass_list.append(event not in failed_set)
 
         if not x_list:
             print(f"  Warning: No valid data points for {sampler}")
             continue
 
-        print(f"  {sampler}: {len(x_list)} events")
+        n_ev = len(x_list)
+        print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
+        sampler_event_counts[sampler] = n_ev
 
+        pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
-            mask = np.array(n_det_list) == n_det
-            if not np.any(mask):
+            det_mask = np.array(n_det_list) == n_det
+            if not np.any(det_mask):
                 continue
 
-            x_filtered = np.array(x_list)[mask]
-            y_filtered = np.array(y_list)[mask]
+            x_arr = np.array(x_list)[det_mask]
+            y_arr = np.array(y_list)[det_mask]
+            pass_mask = pass_arr[det_mask]
             n_dets_plotted.add(n_det)
 
-            ax.scatter(x_filtered, y_filtered,
-                       color=COLORS[sampler], marker=MARKERS[n_det],
-                       s=50, alpha=0.5, linewidths=0)
-            all_x.extend(x_filtered.tolist())
-            all_y.extend(y_filtered.tolist())
+            if np.any(pass_mask):
+                ax.scatter(x_arr[pass_mask], y_arr[pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=0)
+            if np.any(~pass_mask):
+                ax.scatter(x_arr[~pass_mask], y_arr[~pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=1.5, edgecolors='red')
+                has_failed = True
+            all_x.extend(x_arr.tolist())
+            all_y.extend(y_arr.tolist())
 
     # Reference lines at 1x cost ratio
     ax.axvline(1, color='k', lw=1.0, linestyle='--', label='Equal Likelihood Evals')
@@ -762,15 +896,22 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     # Build legend
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda s: list(sampler_data.keys()).index(s)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
-                                      label=SAMPLER_NAMES[sampler], markeredgewidth=0))
+                                      label=name, markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
     for n_det in sorted(n_dets_plotted):
         legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
                                       markerfacecolor='black', markersize=8,
                                       label=f'{n_det} detectors', markeredgewidth=0))
-    legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+    if has_failed:
+        legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor='gray', markersize=8,
+                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -794,7 +935,9 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
 
 
 def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: SamplerData,
-                                             common_events: list, output_dir: Path):
+                                             common_events: list, output_dir: Path,
+                                             pass_per_sampler: dict = None,
+                                             failed_per_sampler: dict = None):
     """Plot sampling time per ESS vs likelihood evaluations per ESS.
     
     Log-log scatter plot with:
@@ -813,18 +956,26 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
     # Track which samplers and detector counts we actually have
     samplers_plotted = set()
     n_dets_plotted = set()
-    
+    sampler_event_counts: dict = {}
+    has_failed: bool = False
+
     for sampler, data in all_data.items():
         if data is None:
             print(f"  Warning: No data for {sampler}")
             continue
-        
+
         # Collect data for events
         n_evals_per_ess_list = []
         time_per_ess_list = []
         n_det_list = []
-        
-        for event in common_events:
+        pass_list = []
+
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+        failed_set = (failed_per_sampler or {}).get(sampler, set())
+        for event in sampler_events:
             # Check if all required data is present
             missing = []
             if event not in data.n_likelihood_evals:
@@ -835,60 +986,70 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
                 missing.append('n_detectors')
             if event not in data.ess:
                 missing.append('ess')
-            
+
             if missing:
                 print(f"  Warning: {sampler} missing {missing} for {event}")
                 continue
-            
+
             ess = data.ess[event]
             if ess <= 0:
                 print(f"  Warning: {sampler} has invalid ESS ({ess}) for {event}")
                 continue
-            
+
             n_evals_per_ess_list.append(data.n_likelihood_evals[event] / ess)
             time_per_ess_list.append(data.runtime_minutes[event] / ess)
             n_det_list.append(data.n_detectors[event])
-        
+            pass_list.append(event not in failed_set)
+
         if not n_evals_per_ess_list:
             print(f"  Warning: No valid data points for {sampler}")
             continue
-        
-        print(f"  {sampler}: {len(n_evals_per_ess_list)} events")
+
+        n_ev = len(n_evals_per_ess_list)
+        print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        
+        sampler_event_counts[sampler] = n_ev
+
+        pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
-            mask = np.array(n_det_list) == n_det
-            if not np.any(mask):
+            det_mask = np.array(n_det_list) == n_det
+            if not np.any(det_mask):
                 continue
-            
-            n_evals_filtered = np.array(n_evals_per_ess_list)[mask]
-            time_filtered = np.array(time_per_ess_list)[mask]
+
+            n_evals_arr = np.array(n_evals_per_ess_list)[det_mask]
+            time_arr = np.array(time_per_ess_list)[det_mask]
+            pass_mask = pass_arr[det_mask]
             n_dets_plotted.add(n_det)
-            
-            # Don't add label here - we'll create custom legend
-            ax.scatter(n_evals_filtered, time_filtered,
-                      color=COLORS[sampler], marker=MARKERS[n_det],
-                      s=50, alpha=0.5, linewidths=0)
-    
+
+            if np.any(pass_mask):
+                ax.scatter(n_evals_arr[pass_mask], time_arr[pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=0)
+            if np.any(~pass_mask):
+                ax.scatter(n_evals_arr[~pass_mask], time_arr[~pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=1.5, edgecolors='red')
+                has_failed = True
+
     # Create custom legend with separate entries for colors and shapes
     legend_elements = []
-    
-    # Add sampler color legend entries
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
-                                     markerfacecolor=COLORS[sampler], markersize=8,
-                                     label=SAMPLER_NAMES[sampler],
-                                     markeredgewidth=0))
-    
-    # Add separator (empty entry)
+                                      markerfacecolor=COLORS[sampler], markersize=8,
+                                      label=name, markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
-    
-    # Add detector count shape legend entries
     for n_det in sorted(n_dets_plotted):
         legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
-                                     markerfacecolor='black', markersize=8,
-                                     label=f'{n_det} detectors',
-                                     markeredgewidth=0))
+                                      markerfacecolor='black', markersize=8,
+                                      label=f'{n_det} detectors', markeredgewidth=0))
+    if has_failed:
+        legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor='gray', markersize=8,
+                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
     
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -904,7 +1065,7 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
     print(f"  Saved: {output_file.name}")
 
 
-def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir):
+def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_per_sampler=None, failed_per_sampler=None):
     """Plot ESS vs sampling time."""
     print("Plotting ESS vs sampling time...")
     
@@ -915,60 +1076,75 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir):
     
     samplers_plotted = set()
     n_dets_plotted = set()
-    
+    sampler_event_counts: dict = {}
+    has_failed: bool = False
+
     for sampler, data in all_data.items():
         if not data:
             continue
-        
+
         ess_list = []
         time_list = []
         n_det_list = []
-        
-        for event in common_events:
+        pass_list = []
+
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+        failed_set = (failed_per_sampler or {}).get(sampler, set())
+        for event in sampler_events:
             if event not in data.ess or event not in data.runtime_minutes or event not in data.n_detectors:
                 continue
             ess_list.append(data.ess[event])
             time_list.append(data.runtime_minutes[event])
             n_det_list.append(data.n_detectors[event])
-        
-        print(f"  {sampler}: {len(ess_list)} events")
+            pass_list.append(event not in failed_set)
+
+        n_ev = len(ess_list)
+        print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        
+        sampler_event_counts[sampler] = n_ev
+
+        pass_arr = np.array(pass_list) if pass_list else np.array([], dtype=bool)
         for n_det in sorted(set(n_det_list)):
-            mask = np.array(n_det_list) == n_det
-            if not np.any(mask):
+            det_mask = np.array(n_det_list) == n_det
+            if not np.any(det_mask):
                 continue
-            
-            ess_filtered = np.array(ess_list)[mask]
-            time_filtered = np.array(time_list)[mask]
+
+            ess_arr = np.array(ess_list)[det_mask]
+            time_arr = np.array(time_list)[det_mask]
+            pass_mask = pass_arr[det_mask]
             n_dets_plotted.add(n_det)
-            
-            # Don't add label here - we'll create custom legend
-            ax.scatter(time_filtered, ess_filtered,
-                      color=COLORS[sampler], marker=MARKERS[n_det],
-                      s=50, alpha=0.5, linewidths=0)
-    
-    # Create custom legend with separate entries for colors and shapes
-    from matplotlib.lines import Line2D
-    
+
+            if np.any(pass_mask):
+                ax.scatter(time_arr[pass_mask], ess_arr[pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=0)
+            if np.any(~pass_mask):
+                ax.scatter(time_arr[~pass_mask], ess_arr[~pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=1.5, edgecolors='red')
+                has_failed = True
+
     legend_elements = []
-    
-    # Add sampler color legend entries
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
-                                     markerfacecolor=COLORS[sampler], markersize=8,
-                                     label=SAMPLER_NAMES[sampler],
-                                     markeredgewidth=0))
-    
-    # Add separator (empty entry)
+                                      markerfacecolor=COLORS[sampler], markersize=8,
+                                      label=name, markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
-    
-    # Add detector count shape legend entries
     for n_det in sorted(n_dets_plotted):
         legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
-                                     markerfacecolor='black', markersize=8,
-                                     label=f'{n_det} detectors',
-                                     markeredgewidth=0))
+                                      markerfacecolor='black', markersize=8,
+                                      label=f'{n_det} detectors', markeredgewidth=0))
+    if has_failed:
+        legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor='gray', markersize=8,
+                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
     
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -984,7 +1160,7 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir):
     print(f"  Saved: {output_file.name}")
 
 
-def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir):
+def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir, pass_per_sampler=None, failed_per_sampler=None):
     """Plot ESS vs likelihood evaluations."""
     print("Plotting ESS vs likelihood evaluations...")
     
@@ -995,59 +1171,78 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
     
     samplers_plotted = set()
     n_dets_plotted = set()
-    
+    sampler_event_counts: dict = {}
+    has_failed: bool = False
+
     for sampler, data in all_data.items():
         if not data:
             continue
-        
+
         ess_list = []
         n_evals_list = []
         n_det_list = []
-        
-        for event in common_events:
+        pass_list = []
+
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+        failed_set = (failed_per_sampler or {}).get(sampler, set())
+        for event in sampler_events:
             if event not in data.ess or event not in data.n_likelihood_evals or event not in data.n_detectors:
                 continue
             ess_list.append(data.ess[event])
             n_evals_list.append(data.n_likelihood_evals[event])
             n_det_list.append(data.n_detectors[event])
-        
-        print(f"  {sampler}: {len(ess_list)} events")
+            pass_list.append(event not in failed_set)
+
+        n_ev = len(ess_list)
+        print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        
+        sampler_event_counts[sampler] = n_ev
+
+        pass_arr = np.array(pass_list) if pass_list else np.array([], dtype=bool)
         for n_det in sorted(set(n_det_list)):
-            mask = np.array(n_det_list) == n_det
-            if not np.any(mask):
+            det_mask = np.array(n_det_list) == n_det
+            if not np.any(det_mask):
                 continue
-            
-            ess_filtered = np.array(ess_list)[mask]
-            n_evals_filtered = np.array(n_evals_list)[mask]
+
+            ess_arr = np.array(ess_list)[det_mask]
+            n_evals_arr = np.array(n_evals_list)[det_mask]
+            pass_mask = pass_arr[det_mask]
             n_dets_plotted.add(n_det)
-            
-            # Don't add label here - we'll create custom legend
-            ax.scatter(n_evals_filtered, ess_filtered,
-                      color=COLORS[sampler], marker=MARKERS[n_det],
-                      s=50, alpha=0.5, linewidths=0)
-    
-    # Create custom legend with separate entries for colors and shapes    
+
+            if np.any(pass_mask):
+                ax.scatter(n_evals_arr[pass_mask], ess_arr[pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=0)
+            if np.any(~pass_mask):
+                ax.scatter(n_evals_arr[~pass_mask], ess_arr[~pass_mask],
+                           color=COLORS[sampler], marker=MARKERS[n_det],
+                           s=50, alpha=0.5, linewidths=1.5, edgecolors='red')
+                has_failed = True
+
     legend_elements = []
-    
-    # Add sampler color legend entries
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
-                                     markerfacecolor=COLORS[sampler], markersize=8,
-                                     label=SAMPLER_NAMES[sampler],
+                                      markerfacecolor=COLORS[sampler], markersize=8,
+                                      label=name,
                                      markeredgewidth=0))
     
-    # Add separator (empty entry)
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
-    
-    # Add detector count shape legend entries
     for n_det in sorted(n_dets_plotted):
         legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
-                                     markerfacecolor='black', markersize=8,
-                                     label=f'{n_det} detectors',
-                                     markeredgewidth=0))
-    
+                                      markerfacecolor='black', markersize=8,
+                                      label=f'{n_det} detectors', markeredgewidth=0))
+    if has_failed:
+        legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      markerfacecolor='gray', markersize=8,
+                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+
     ax.set_xscale('log')
     ax.set_yscale('log')
     ax.set_xlabel('Likelihood Evaluations', fontsize=12)
@@ -1062,7 +1257,7 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
     print(f"  Saved: {output_file.name}")
 
 
-def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_dir):
+def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_dir, n_events=None):
     """Plot JS divergence distributions with violin plots.
     
     Creates a plot with:
@@ -1203,7 +1398,12 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     if n_params > 0:
         separator_x = (x_positions[n_params - 1] + x_positions[n_params]) / 2
         ax.axvline(x=separator_x, color='gray', linestyle='--', linewidth=1, alpha=0.5)
-    
+
+    if n_events is not None:
+        ax.text(0.99, 0.99, f"N = {n_events} events",
+                transform=ax.transAxes, ha='right', va='top',
+                fontsize=9, style='italic', color='gray')
+
     plt.tight_layout()
     output_file = output_dir / "js_divergence_violins.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
@@ -1212,7 +1412,8 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
 
 
 def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
-                             common_events: list, output_dir: Path):
+                             common_events: list, output_dir: Path,
+                             n_events: int = None):
     """Compare log-evidence between jim samplers and Bilby across all events.
 
     Produces four figures (flowMC excluded — no evidence estimate):
@@ -1333,6 +1534,10 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
         ax_v.set_ylabel(y_label, fontsize=11)
         ax_v.grid(True, alpha=0.3, linestyle='--', axis='y')
         ax_v.legend(loc='upper right', fontsize=9)
+        if n_events is not None:
+            ax_v.text(0.99, 0.01, f"N = {n_events} events",
+                      transform=ax_v.transAxes, ha='right', va='bottom',
+                      fontsize=9, style='italic', color='gray')
 
         fig_v.tight_layout()
         out_v = output_dir / f"evidence_residuals_{suffix}.pdf"
@@ -1372,6 +1577,10 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
         ax_sc.set_ylabel(y_label, fontsize=11)
         ax_sc.grid(True, alpha=0.3, linestyle='--', axis='y')
         ax_sc.legend(loc='best', fontsize=9)
+        if n_events is not None:
+            ax_sc.text(0.99, 0.99, f"N = {n_events} events",
+                       transform=ax_sc.transAxes, ha='right', va='top',
+                       fontsize=9, style='italic', color='gray')
 
         fig_sc.tight_layout()
         out_sc = output_dir / f"evidence_scatter_{suffix}.pdf"
@@ -1402,16 +1611,16 @@ def main():
         print(f"Excluding events: {sorted(excluded_events)}")
     print()
 
-    # Create output directory; append exclusion count to name when events are excluded
+    # Output base directory (plots go into all/ and pass/ subdirs)
     summary_dir = "summary" if not excluded_events else f"summary_excl{len(excluded_events)}"
     output_dir = base_dir / "plots" / waveform / summary_dir
     output_dir.mkdir(parents=True, exist_ok=True)
-    
+
     # Load Bilby reference data
     print("\nLoading Bilby reference data...")
     bilby_data = load_bilby_data(waveform, base_dir)
     print(f"  Found {len(bilby_data.events)} events")
-    
+
     # Load sampler data
     print("\nLoading sampler data...")
     sampler_data = {}
@@ -1422,8 +1631,8 @@ def main():
             print(f"    Found {len(sampler_data[sampler].events)} events")
         else:
             print(f"    No data found")
-    
-    # Get common events
+
+    # Get common events (intersection across all samplers + Bilby)
     common_events = get_common_events(sampler_data, bilby_data)
     if excluded_events:
         unknown = excluded_events - set(common_events)
@@ -1431,45 +1640,80 @@ def main():
             print(f"  Warning: excluded events not found in common set: {sorted(unknown)}")
         common_events = [e for e in common_events if e not in excluded_events]
     print(f"\nCommon events across all samplers: {len(common_events)}")
-    
+
+    # Common pass events — intersection of all samplers' pass sets (for comparative plots)
+    common_pass_events = get_pass_events(sampler_data, common_events)
+    flagged_events = sorted(set(common_events) - set(common_pass_events))
+    print(f"Common pass events (all samplers passed): {len(common_pass_events)}/{len(common_events)}")
+    if flagged_events:
+        print(f"  Flagged in at least one sampler: {flagged_events}")
+
+    # Per-sampler pass sets — each sampler only drops its own failed events
+    pass_per_sampler = get_pass_events_per_sampler(sampler_data, common_events)
+    for sampler, evs in pass_per_sampler.items():
+        n_flagged = len(common_events) - len(evs)
+        if n_flagged:
+            print(f"  {sampler}: {len(evs)}/{len(common_events)} pass ({n_flagged} flagged)")
+
     # Fill missing n_detectors from Bilby data
     fill_missing_n_detectors(sampler_data, bilby_data)
 
     print(f"  Network SNR available for {len(bilby_data.network_snr)} Bilby events")
 
-    # Generate all plots
-    print("\nGenerating plots...")
-    print("-" * 50)
+    # Failed sets for marking in all/ plots (complement of per-sampler pass sets)
+    failed_per_sampler = {
+        sampler: set(common_events) - evs
+        for sampler, evs in pass_per_sampler.items()
+    }
 
-    # Plot 0: Sampling time vs SNR
-    plot_time_vs_snr(sampler_data, bilby_data, common_events, output_dir)
+    # Generate plots for both subsets
+    for subset_name in ["all", "pass"]:
+        subset_dir = output_dir / subset_name
+        subset_dir.mkdir(parents=True, exist_ok=True)
 
-    # Plot 1: Sampler runtime vs Bilby runtime
-    plot_time_vs_bilby_time(sampler_data, bilby_data, common_events, output_dir)
+        is_pass = subset_name == "pass"
+        # Per-sampler independent plots
+        pps = pass_per_sampler if is_pass else None      # filter in pass/, None in all/
+        fps = failed_per_sampler if not is_pass else None  # mark failures in all/, None in pass/
+        # Cross-sampler comparative plots
+        cross_events = common_pass_events if is_pass else common_events
+        n_ev_comparative = len(cross_events) if is_pass else None
 
-    # Plot 2a: Sampling time vs likelihood evaluations
-    plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir)
+        print(f"\n{'=' * 50}")
+        print(f"Generating '{subset_name}' plots -> {subset_dir}")
+        if is_pass:
+            print(f"  Independent plots: per-sampler pass filtering")
+            print(f"  Comparative plots: {len(cross_events)} common-pass events")
+        else:
+            print(f"  All plots: {len(common_events)} events (failed events marked with red edge)")
+        print("-" * 50)
 
-    # Plot 2b: Time ratio vs likelihood ratio relative to Bilby
-    plot_time_ratio_vs_likelihood_ratio(sampler_data, bilby_data, common_events, output_dir)
+        # Independent per-sampler scatter plots
+        plot_time_vs_snr(sampler_data, bilby_data, common_events, subset_dir,
+                         pass_per_sampler=pps, failed_per_sampler=fps)
+        plot_time_vs_bilby_time(sampler_data, bilby_data, common_events, subset_dir,
+                                pass_per_sampler=pps, failed_per_sampler=fps)
+        plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, subset_dir,
+                                      pass_per_sampler=pps, failed_per_sampler=fps)
+        plot_time_ratio_vs_likelihood_ratio(sampler_data, bilby_data, common_events, subset_dir,
+                                            pass_per_sampler=pps, failed_per_sampler=fps)
+        plot_time_per_ess_vs_likelihood_per_ess(sampler_data, bilby_data, common_events, subset_dir,
+                                                pass_per_sampler=pps, failed_per_sampler=fps)
+        plot_ess_vs_time(sampler_data, bilby_data, common_events, subset_dir,
+                         pass_per_sampler=pps, failed_per_sampler=fps)
+        plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, subset_dir,
+                                     pass_per_sampler=pps, failed_per_sampler=fps)
 
-    # Plot 2c: Time per ESS vs likelihood evals per ESS
-    plot_time_per_ess_vs_likelihood_per_ess(sampler_data, bilby_data, common_events, output_dir)
-    
-    # Plot 3: ESS vs sampling time
-    plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir)
-    
-    # Plot 4: ESS vs likelihood evaluations
-    plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output_dir)
-    
-    # Plot 5: JS divergence violin plots
-    plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_dir)
+        # Cross-sampler comparative plots (common pass events in pass/, N annotation)
+        plot_js_divergence_violins(sampler_data, bilby_data, cross_events, subset_dir,
+                                   n_events=n_ev_comparative)
+        plot_evidence_comparison(sampler_data, bilby_data, cross_events, subset_dir,
+                                 n_events=n_ev_comparative)
 
-    # Plot 6a/6b: Evidence comparison — scatter and per-event residuals (NS/SMC vs Bilby)
-    plot_evidence_comparison(sampler_data, bilby_data, common_events, output_dir)
-    
-    print("-" * 50)
-    print(f"\nAll plots saved to: {output_dir}")
+        print("-" * 50)
+        print(f"  All '{subset_name}' plots saved to: {subset_dir}")
+
+    print(f"\nDone. Plots saved under: {output_dir}")
 
 
 if __name__ == "__main__":
