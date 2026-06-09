@@ -67,7 +67,7 @@ SAMPLER_NAMES = {
     'blackjax-ns-aw': 'BlackJAX NS AW',
     'blackjax-smc': 'BlackJAX SMC',
     'blackjax-nss': 'BlackJAX NSS',
-    'bilby': 'Bilby (dynesty)'
+    'bilby': 'dynesty'
 }
 
 # Marker styles for 2 vs 3 detectors
@@ -515,7 +515,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
 
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel('Network Matched-Filter SNR (median over Bilby posterior)', fontsize=12)
+    ax.set_xlabel('Network Matched-Filter SNR (median over dynesty posterior)', fontsize=12)
     ax.set_ylabel('Sampling Time (minutes)', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
@@ -624,10 +624,10 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
 
     # Add diagonal reference lines — span many decades so they reach the axes edges
     t_range = np.array([1e-3, 1e6])
-    ax.plot(t_range, t_range, 'k-', lw=1.0, alpha=0.6, label='1× Bilby')
+    ax.plot(t_range, t_range, 'k-', lw=1.0, alpha=0.6, label='1× dynesty')
     for factor, ls in [(0.1, '--'), (0.01, ':')]:
         ax.plot(t_range, factor * t_range, color='grey', lw=1.0, alpha=0.6,
-                linestyle=ls, label=f'{factor}× Bilby')
+                linestyle=ls, label=f'{factor}× dynesty')
 
     # Build legend
     legend_elements = []
@@ -643,9 +643,9 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
                                       markerfacecolor='black', markersize=8,
                                       label=f'{n_det} detectors', markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
-    legend_elements.append(Line2D([0], [0], color='k', lw=1.0, label='1× Bilby'))
-    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle='--', label='0.1× Bilby'))
-    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle=':', label='0.01× Bilby'))
+    legend_elements.append(Line2D([0], [0], color='k', lw=1.0, label='1× dynesty'))
+    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle='--', label='0.1× dynesty'))
+    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle=':', label='0.01× dynesty'))
     if has_failed:
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
@@ -655,7 +655,7 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
 
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel('Bilby (dynesty) Runtime (minutes)', fontsize=12)
+    ax.set_xlabel('dynesty Runtime (minutes)', fontsize=12)
     ax.set_ylabel('Sampler Runtime (minutes)', fontsize=12)
     pad = 0.2  # half-decade padding
     if all_bilby_plotted:
@@ -915,8 +915,8 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
 
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel('Likelihood Evaluations / Bilby Likelihood Evaluations', fontsize=12)
-    ax.set_ylabel('Runtime / Bilby Runtime', fontsize=12)
+    ax.set_xlabel('Likelihood Evaluations / dynesty Likelihood Evaluations', fontsize=12)
+    ax.set_ylabel('Runtime / dynesty Runtime', fontsize=12)
     pad = 0.2  # half-decade padding
     if all_x:
         ax.set_xlim(10 ** (np.log10(min(all_x)) - pad),
@@ -1482,10 +1482,10 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
         return
 
     y_label = (
-        r'$(\log Z_\mathrm{sampler} - \log Z_\mathrm{Bilby})'
-        r'\;/\;\sigma_\mathrm{Bilby}$'
+        r'$(\ln Z_\mathrm{sampler} - \ln Z_\mathrm{dynesty})'
+        r'\;/\;\sigma_\mathrm{dynesty}$'
     )
-    x_label = r'Bilby $\log Z$ (events sorted low$\to$high)'
+    x_label = r'dynesty $\ln Z$ (events sorted low$\to$high)'
 
     # Split samplers into two groups
     ns_keys  = [s for s in pull_data if 'smc' not in s]
@@ -1587,6 +1587,115 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
         fig_sc.savefig(out_sc, dpi=DPI, bbox_inches='tight')
         plt.close(fig_sc)
         print(f"  Saved: {out_sc.name}")
+
+
+def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
+                             common_events: list, output_dir: Path,
+                             n_events: int = None):
+    """Histogram comparison of log-evidence estimates vs Bilby (dynesty).
+
+    For each group (NS and SMC), produces a 3-panel figure:
+      Top:    logZ_sampler - logZ_Bilby          (absolute diff in point estimate)
+      Middle: (logZ_sampler - logZ_Bilby) / |logZ_Bilby|  (relative diff)
+      Bottom: σ_sampler - σ_Bilby               (absolute diff in uncertainty)
+
+    Output: evidence_hist_ns.pdf, evidence_hist_smc.pdf
+    """
+    print("\nPlotting evidence histograms...")
+
+    evidence_samplers = {
+        s: d for s, d in sampler_data.items()
+        if s != 'flowmc' and d is not None and d.log_evidence
+    }
+
+    if not evidence_samplers or not bilby_data.log_evidence:
+        print("  No evidence data available — skipping plot")
+        return
+
+    bilby_ev  = bilby_data.log_evidence
+    bilby_err = bilby_data.log_evidence_err
+
+    ns_keys  = [s for s in evidence_samplers if 'smc' not in s]
+    smc_keys = [s for s in evidence_samplers if 'smc'     in s]
+
+    for suffix, sampler_keys in [('ns', ns_keys), ('smc', smc_keys)]:
+        if not sampler_keys:
+            continue
+
+        # Collect per-sampler arrays
+        sampler_vals: dict = {}
+        for sampler in sampler_keys:
+            d = evidence_samplers[sampler]
+            delta_logz    = []
+            rel_delta_logz = []
+            delta_err     = []
+
+            for event in common_events:
+                if event not in d.log_evidence or event not in bilby_ev:
+                    continue
+                bv = bilby_ev[event]
+                sv = d.log_evidence[event]
+                be = bilby_err.get(event)
+                se = d.log_evidence_err.get(event)
+
+                delta_logz.append(sv - bv)
+                if abs(bv) > 1e-10:
+                    rel_delta_logz.append((sv - bv) / abs(bv))
+                if be is not None and se is not None:
+                    delta_err.append(se - be)
+
+            if not delta_logz:
+                continue
+
+            sampler_vals[sampler] = {
+                'delta_logz':     np.array(delta_logz),
+                'rel_delta_logz': np.array(rel_delta_logz) if rel_delta_logz else None,
+                'delta_err':      np.array(delta_err)      if delta_err      else None,
+            }
+            print(f"  {sampler}: {len(delta_logz)} events")
+
+        if not sampler_vals:
+            continue
+
+        fig, (ax_top, ax_mid, ax_bot) = plt.subplots(3, 1, figsize=(7, 9))
+
+        for sampler, vals in sampler_vals.items():
+            color = COLORS[sampler]
+            label = f"{SAMPLER_NAMES[sampler]} (N={len(vals['delta_logz'])})"
+
+            def _hist(ax, arr, lbl=None):
+                if arr is None or len(arr) == 0:
+                    return
+                bins = max(5, min(20, len(arr) // 2))
+                ax.hist(arr, bins=bins, color=color, alpha=0.4,
+                        histtype='stepfilled', edgecolor=color, linewidth=1.2,
+                        label=lbl)
+
+            _hist(ax_top, vals['delta_logz'],     label)
+            _hist(ax_mid, vals['rel_delta_logz'], label)
+            _hist(ax_bot, vals['delta_err'],      label)
+
+        for ax in (ax_top, ax_mid, ax_bot):
+            ax.axvline(0, color='k', lw=1.0, linestyle='--', alpha=0.6)
+            ax.set_ylabel('Counts', fontsize=10)
+            ax.grid(True, alpha=0.3, linestyle='--', axis='x')
+
+        ax_top.set_xlabel(r'$\Delta\ln Z$', fontsize=11)
+        ax_mid.set_xlabel(r'$\Delta\ln Z\;/\;\ln Z_\mathrm{dynesty}$', fontsize=11)
+        ax_bot.set_xlabel(r'$\Delta\sigma[\ln Z]$', fontsize=11)
+
+        ax_top.legend(loc='best', fontsize=9)
+
+        if n_events is not None:
+            ax_top.text(0.99, 0.99, f"N = {n_events} events",
+                        transform=ax_top.transAxes, ha='right', va='top',
+                        fontsize=9, style='italic', color='gray')
+
+        fig.tight_layout()
+        out = output_dir / f"evidence_hist_{suffix}.pdf"
+        fig.savefig(out, dpi=DPI, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  Saved: {out.name}")
 
 
 # =============================================================================
@@ -1708,6 +1817,8 @@ def main():
         plot_js_divergence_violins(sampler_data, bilby_data, cross_events, subset_dir,
                                    n_events=n_ev_comparative)
         plot_evidence_comparison(sampler_data, bilby_data, cross_events, subset_dir,
+                                 n_events=n_ev_comparative)
+        plot_evidence_histograms(sampler_data, bilby_data, cross_events, subset_dir,
                                  n_events=n_ev_comparative)
 
         print("-" * 50)
