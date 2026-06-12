@@ -435,6 +435,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
     n_dets_plotted: set = set()
     sampler_event_counts: dict = {}
     has_failed: bool = False
+    sampler_arrays: dict = {}
 
     for sampler, data in all_data.items():
         if data is None:
@@ -472,6 +473,11 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
         sampler_event_counts[sampler] = n_ev
+        sampler_arrays[sampler] = {
+            'x': np.array(snr_list),
+            'y': np.array(time_list),
+            'pass': np.array(pass_list),
+        }
 
         pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
@@ -510,7 +516,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
-                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      markeredgecolor='red', markeredgewidth=0.8,
                                       label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
 
     ax.set_xscale('log')
@@ -521,9 +527,46 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
 
     plt.tight_layout()
-    output_file = output_dir / "time_vs_snr.pdf"
+    output_file = output_dir / "time_vs_snr_ndet.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
+    print(f"  Saved: {output_file.name}")
+
+    # Simple plot (no n_det encoding)
+    fig2, ax2 = plt.subplots(figsize=(10, 8))
+    simple_has_failed = False
+    for sampler, arrs in sampler_arrays.items():
+        x_a, y_a, pass_a = arrs['x'], arrs['y'], arrs['pass']
+        if np.any(pass_a):
+            ax2.scatter(x_a[pass_a], y_a[pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0)
+        if np.any(~pass_a):
+            ax2.scatter(x_a[~pass_a], y_a[~pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0.8, edgecolors='red')
+            simple_has_failed = True
+    leg2 = []
+    for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor=COLORS[sampler], markersize=8,
+                           label=name, markeredgewidth=0))
+    if simple_has_failed:
+        leg2.append(Line2D([0], [0], marker='', color='w', label=''))
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor='gray', markersize=8,
+                           markeredgecolor='red', markeredgewidth=0.8,
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+    ax2.set_xscale('log')
+    ax2.set_yscale('log')
+    ax2.set_xlabel('Network Matched-Filter SNR (median over dynesty posterior)', fontsize=12)
+    ax2.set_ylabel('Sampling Time (minutes)', fontsize=12)
+    ax2.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax2.legend(handles=leg2, loc='best', fontsize=9)
+    fig2.tight_layout()
+    output_file = output_dir / "time_vs_snr.pdf"
+    fig2.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close(fig2)
     print(f"  Saved: {output_file.name}")
 
 
@@ -555,6 +598,7 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
     all_bilby_plotted: list = []
     sampler_event_counts: dict = {}
     has_failed: bool = False
+    sampler_arrays: dict = {}
 
     all_bilby = [bilby_times[e] for e in common_events if e in bilby_times]
     if not all_bilby:
@@ -598,6 +642,11 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
         sampler_event_counts[sampler] = n_ev
+        sampler_arrays[sampler] = {
+            'x': np.array(bilby_time_list),
+            'y': np.array(sampler_time_list),
+            'pass': np.array(pass_list),
+        }
 
         pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
@@ -650,7 +699,7 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
-                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      markeredgecolor='red', markeredgewidth=0.8,
                                       label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
 
     ax.set_xscale('log')
@@ -668,9 +717,60 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
 
     plt.tight_layout()
-    output_file = output_dir / "time_vs_bilby_time.pdf"
+    output_file = output_dir / "time_vs_bilby_time_ndet.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
+    print(f"  Saved: {output_file.name}")
+
+    # Simple plot (no n_det encoding)
+    fig2, ax2 = plt.subplots(figsize=(8, 8))
+    simple_has_failed = False
+    for sampler, arrs in sampler_arrays.items():
+        x_a, y_a, pass_a = arrs['x'], arrs['y'], arrs['pass']
+        if np.any(pass_a):
+            ax2.scatter(x_a[pass_a], y_a[pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0)
+        if np.any(~pass_a):
+            ax2.scatter(x_a[~pass_a], y_a[~pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0.8, edgecolors='red')
+            simple_has_failed = True
+    t_range = np.array([1e-3, 1e6])
+    ax2.plot(t_range, t_range, 'k-', lw=1.0, alpha=0.6, label='1× dynesty')
+    for factor, ls in [(0.1, '--'), (0.01, ':')]:
+        ax2.plot(t_range, factor * t_range, color='grey', lw=1.0, alpha=0.6,
+                 linestyle=ls, label=f'{factor}× dynesty')
+    leg2 = []
+    for sampler in sorted(sampler_arrays, key=lambda s: list(sampler_data.keys()).index(s)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor=COLORS[sampler], markersize=8,
+                           label=name, markeredgewidth=0))
+    if simple_has_failed:
+        leg2.append(Line2D([0], [0], marker='', color='w', label=''))
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor='gray', markersize=8,
+                           markeredgecolor='red', markeredgewidth=0.8,
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+    ax2.set_xscale('log')
+    ax2.set_yscale('log')
+    ax2.set_xlabel('dynesty Runtime (minutes)', fontsize=12)
+    ax2.set_ylabel('Sampler Runtime (minutes)', fontsize=12)
+    pad = 0.2  # half-decade padding
+    all_x_s = np.concatenate([a['x'] for a in sampler_arrays.values()])
+    all_y_s = np.concatenate([a['y'] for a in sampler_arrays.values()])
+    if len(all_x_s) > 0:
+        ax2.set_xlim(10 ** (np.log10(min(all_x_s)) - pad),
+                     10 ** (np.log10(max(all_x_s)) + pad))
+    if len(all_y_s) > 0:
+        ax2.set_ylim(10 ** (np.log10(min(all_y_s)) - pad),
+                     10 ** (np.log10(max(all_y_s)) + pad))
+    ax2.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax2.legend(handles=leg2, loc='best', fontsize=9)
+    fig2.tight_layout()
+    output_file = output_dir / "time_vs_bilby_time.pdf"
+    fig2.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close(fig2)
     print(f"  Saved: {output_file.name}")
 
 
@@ -698,6 +798,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     n_dets_plotted = set()
     sampler_event_counts: dict = {}
     has_failed: bool = False
+    sampler_arrays: dict = {}
 
     for sampler, data in all_data.items():
         if data is None:
@@ -742,6 +843,11 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
         sampler_event_counts[sampler] = n_ev
+        sampler_arrays[sampler] = {
+            'x': np.array(n_evals_list),
+            'y': np.array(time_list),
+            'pass': np.array(pass_list),
+        }
 
         pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
@@ -781,7 +887,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
-                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      markeredgecolor='red', markeredgewidth=0.8,
                                       label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
 
     ax.set_xscale('log')
@@ -790,11 +896,48 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     ax.set_ylabel('Sampling Time (minutes)', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='upper left', fontsize=9)
-    
+
     plt.tight_layout()
-    output_file = output_dir / "time_vs_likelihood_evals.pdf"
+    output_file = output_dir / "time_vs_likelihood_evals_ndet.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
+    print(f"  Saved: {output_file.name}")
+
+    # Simple plot (no n_det encoding)
+    fig2, ax2 = plt.subplots(figsize=(10, 8))
+    simple_has_failed = False
+    for sampler, arrs in sampler_arrays.items():
+        x_a, y_a, pass_a = arrs['x'], arrs['y'], arrs['pass']
+        if np.any(pass_a):
+            ax2.scatter(x_a[pass_a], y_a[pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0)
+        if np.any(~pass_a):
+            ax2.scatter(x_a[~pass_a], y_a[~pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0.8, edgecolors='red')
+            simple_has_failed = True
+    leg2 = []
+    for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor=COLORS[sampler], markersize=8,
+                           label=name, markeredgewidth=0))
+    if simple_has_failed:
+        leg2.append(Line2D([0], [0], marker='', color='w', label=''))
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor='gray', markersize=8,
+                           markeredgecolor='red', markeredgewidth=0.8,
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+    ax2.set_xscale('log')
+    ax2.set_yscale('log')
+    ax2.set_xlabel('Number of Likelihood Evaluations', fontsize=12)
+    ax2.set_ylabel('Sampling Time (minutes)', fontsize=12)
+    ax2.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax2.legend(handles=leg2, loc='upper left', fontsize=9)
+    fig2.tight_layout()
+    output_file = output_dir / "time_vs_likelihood_evals.pdf"
+    fig2.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close(fig2)
     print(f"  Saved: {output_file.name}")
 
 
@@ -828,6 +971,7 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     all_y: list = []
     sampler_event_counts: dict = {}
     has_failed: bool = False
+    sampler_arrays: dict = {}
 
     for sampler, data in sampler_data.items():
         if data is None:
@@ -865,6 +1009,11 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
         sampler_event_counts[sampler] = n_ev
+        sampler_arrays[sampler] = {
+            'x': np.array(x_list),
+            'y': np.array(y_list),
+            'pass': np.array(pass_list),
+        }
 
         pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
@@ -910,7 +1059,7 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
-                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      markeredgecolor='red', markeredgewidth=0.8,
                                       label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
 
     ax.set_xscale('log')
@@ -928,9 +1077,57 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     ax.legend(handles=legend_elements, loc='lower right', fontsize=9)
 
     plt.tight_layout()
-    output_file = output_dir / "time_ratio_vs_likelihood_ratio.pdf"
+    output_file = output_dir / "time_ratio_vs_likelihood_ratio_ndet.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
+    print(f"  Saved: {output_file.name}")
+
+    # Simple plot (no n_det encoding)
+    fig2, ax2 = plt.subplots(figsize=(8, 8))
+    simple_has_failed = False
+    for sampler, arrs in sampler_arrays.items():
+        x_a, y_a, pass_a = arrs['x'], arrs['y'], arrs['pass']
+        if np.any(pass_a):
+            ax2.scatter(x_a[pass_a], y_a[pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0)
+        if np.any(~pass_a):
+            ax2.scatter(x_a[~pass_a], y_a[~pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0.8, edgecolors='red')
+            simple_has_failed = True
+    ax2.axvline(1, color='k', lw=1.0, linestyle='--', label='Equal Likelihood Evals')
+    ax2.axhline(1, color='k', lw=1.0, linestyle='--', label='Equal Runtime')
+    leg2 = []
+    for sampler in sorted(sampler_arrays, key=lambda s: list(sampler_data.keys()).index(s)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor=COLORS[sampler], markersize=8,
+                           label=name, markeredgewidth=0))
+    if simple_has_failed:
+        leg2.append(Line2D([0], [0], marker='', color='w', label=''))
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor='gray', markersize=8,
+                           markeredgecolor='red', markeredgewidth=0.8,
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+    ax2.set_xscale('log')
+    ax2.set_yscale('log')
+    ax2.set_xlabel('Likelihood Evaluations / dynesty Likelihood Evaluations', fontsize=12)
+    ax2.set_ylabel('Runtime / dynesty Runtime', fontsize=12)
+    pad = 0.2  # half-decade padding
+    all_x_s = np.concatenate([a['x'] for a in sampler_arrays.values()])
+    all_y_s = np.concatenate([a['y'] for a in sampler_arrays.values()])
+    if len(all_x_s) > 0:
+        ax2.set_xlim(10 ** (np.log10(min(all_x_s)) - pad),
+                     10 ** (np.log10(max(all_x_s)) + pad))
+    if len(all_y_s) > 0:
+        ax2.set_ylim(10 ** (np.log10(min(all_y_s)) - pad),
+                     10 ** (np.log10(max(all_y_s)) + pad))
+    ax2.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax2.legend(handles=leg2, loc='lower right', fontsize=9)
+    fig2.tight_layout()
+    output_file = output_dir / "time_ratio_vs_likelihood_ratio.pdf"
+    fig2.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close(fig2)
     print(f"  Saved: {output_file.name}")
 
 
@@ -958,6 +1155,7 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
     n_dets_plotted = set()
     sampler_event_counts: dict = {}
     has_failed: bool = False
+    sampler_arrays: dict = {}
 
     for sampler, data in all_data.items():
         if data is None:
@@ -1009,6 +1207,11 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
         sampler_event_counts[sampler] = n_ev
+        sampler_arrays[sampler] = {
+            'x': np.array(n_evals_per_ess_list),
+            'y': np.array(time_per_ess_list),
+            'pass': np.array(pass_list),
+        }
 
         pass_arr = np.array(pass_list)
         for n_det in sorted(set(n_det_list)):
@@ -1048,20 +1251,57 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
-                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      markeredgecolor='red', markeredgewidth=0.8,
                                       label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
-    
+
     ax.set_xscale('log')
     ax.set_yscale('log')
     ax.set_xlabel('Likelihood Evaluations per Effective Sample', fontsize=12)
     ax.set_ylabel('Sampling Time per Effective Sample (minutes)', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
-    
+
     plt.tight_layout()
-    output_file = output_dir / "time_per_ess_vs_likelihood_per_ess.pdf"
+    output_file = output_dir / "time_per_ess_vs_likelihood_per_ess_ndet.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
+    print(f"  Saved: {output_file.name}")
+
+    # Simple plot (no n_det encoding)
+    fig2, ax2 = plt.subplots(figsize=(10, 8))
+    simple_has_failed = False
+    for sampler, arrs in sampler_arrays.items():
+        x_a, y_a, pass_a = arrs['x'], arrs['y'], arrs['pass']
+        if np.any(pass_a):
+            ax2.scatter(x_a[pass_a], y_a[pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0)
+        if np.any(~pass_a):
+            ax2.scatter(x_a[~pass_a], y_a[~pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0.8, edgecolors='red')
+            simple_has_failed = True
+    leg2 = []
+    for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor=COLORS[sampler], markersize=8,
+                           label=name, markeredgewidth=0))
+    if simple_has_failed:
+        leg2.append(Line2D([0], [0], marker='', color='w', label=''))
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor='gray', markersize=8,
+                           markeredgecolor='red', markeredgewidth=0.8,
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+    ax2.set_xscale('log')
+    ax2.set_yscale('log')
+    ax2.set_xlabel('Likelihood Evaluations per Effective Sample', fontsize=12)
+    ax2.set_ylabel('Sampling Time per Effective Sample (minutes)', fontsize=12)
+    ax2.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax2.legend(handles=leg2, loc='best', fontsize=9)
+    fig2.tight_layout()
+    output_file = output_dir / "time_per_ess_vs_likelihood_per_ess.pdf"
+    fig2.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close(fig2)
     print(f"  Saved: {output_file.name}")
 
 
@@ -1078,6 +1318,7 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
     n_dets_plotted = set()
     sampler_event_counts: dict = {}
     has_failed: bool = False
+    sampler_arrays: dict = {}
 
     for sampler, data in all_data.items():
         if not data:
@@ -1105,6 +1346,11 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
         sampler_event_counts[sampler] = n_ev
+        sampler_arrays[sampler] = {
+            'x': np.array(time_list),
+            'y': np.array(ess_list),
+            'pass': np.array(pass_list) if pass_list else np.array([], dtype=bool),
+        }
 
         pass_arr = np.array(pass_list) if pass_list else np.array([], dtype=bool)
         for n_det in sorted(set(n_det_list)):
@@ -1143,20 +1389,57 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
-                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      markeredgecolor='red', markeredgewidth=0.8,
                                       label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
-    
+
     ax.set_xscale('log')
     ax.set_yscale('log')
     ax.set_xlabel('Sampling Time (minutes)', fontsize=12)
     ax.set_ylabel('Effective Sample Size', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
-    
+
     plt.tight_layout()
-    output_file = output_dir / "ess_vs_time.pdf"
+    output_file = output_dir / "ess_vs_time_ndet.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
+    print(f"  Saved: {output_file.name}")
+
+    # Simple plot (no n_det encoding)
+    fig2, ax2 = plt.subplots(figsize=(10, 8))
+    simple_has_failed = False
+    for sampler, arrs in sampler_arrays.items():
+        x_a, y_a, pass_a = arrs['x'], arrs['y'], arrs['pass']
+        if np.any(pass_a):
+            ax2.scatter(x_a[pass_a], y_a[pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0)
+        if np.any(~pass_a):
+            ax2.scatter(x_a[~pass_a], y_a[~pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0.8, edgecolors='red')
+            simple_has_failed = True
+    leg2 = []
+    for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor=COLORS[sampler], markersize=8,
+                           label=name, markeredgewidth=0))
+    if simple_has_failed:
+        leg2.append(Line2D([0], [0], marker='', color='w', label=''))
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor='gray', markersize=8,
+                           markeredgecolor='red', markeredgewidth=0.8,
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+    ax2.set_xscale('log')
+    ax2.set_yscale('log')
+    ax2.set_xlabel('Sampling Time (minutes)', fontsize=12)
+    ax2.set_ylabel('Effective Sample Size', fontsize=12)
+    ax2.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax2.legend(handles=leg2, loc='best', fontsize=9)
+    fig2.tight_layout()
+    output_file = output_dir / "ess_vs_time.pdf"
+    fig2.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close(fig2)
     print(f"  Saved: {output_file.name}")
 
 
@@ -1173,6 +1456,7 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
     n_dets_plotted = set()
     sampler_event_counts: dict = {}
     has_failed: bool = False
+    sampler_arrays: dict = {}
 
     for sampler, data in all_data.items():
         if not data:
@@ -1200,6 +1484,11 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
         sampler_event_counts[sampler] = n_ev
+        sampler_arrays[sampler] = {
+            'x': np.array(n_evals_list),
+            'y': np.array(ess_list),
+            'pass': np.array(pass_list) if pass_list else np.array([], dtype=bool),
+        }
 
         pass_arr = np.array(pass_list) if pass_list else np.array([], dtype=bool)
         for n_det in sorted(set(n_det_list)):
@@ -1230,7 +1519,7 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
                                       markerfacecolor=COLORS[sampler], markersize=8,
                                       label=name,
                                      markeredgewidth=0))
-    
+
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
     for n_det in sorted(n_dets_plotted):
         legend_elements.append(Line2D([0], [0], marker=MARKERS[n_det], color='w',
@@ -1240,7 +1529,7 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
-                                      markeredgecolor='red', markeredgewidth=1.5,
+                                      markeredgecolor='red', markeredgewidth=0.8,
                                       label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
 
     ax.set_xscale('log')
@@ -1249,11 +1538,48 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
     ax.set_ylabel('Effective Sample Size', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
-    
+
     plt.tight_layout()
-    output_file = output_dir / "ess_vs_likelihood_evals.pdf"
+    output_file = output_dir / "ess_vs_likelihood_evals_ndet.pdf"
     plt.savefig(output_file, dpi=DPI, bbox_inches='tight')
     plt.close()
+    print(f"  Saved: {output_file.name}")
+
+    # Simple plot (no n_det encoding)
+    fig2, ax2 = plt.subplots(figsize=(10, 8))
+    simple_has_failed = False
+    for sampler, arrs in sampler_arrays.items():
+        x_a, y_a, pass_a = arrs['x'], arrs['y'], arrs['pass']
+        if np.any(pass_a):
+            ax2.scatter(x_a[pass_a], y_a[pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0)
+        if np.any(~pass_a):
+            ax2.scatter(x_a[~pass_a], y_a[~pass_a], color=COLORS[sampler],
+                        marker='o', s=50, alpha=0.5, linewidths=0.8, edgecolors='red')
+            simple_has_failed = True
+    leg2 = []
+    for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
+        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
+                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor=COLORS[sampler], markersize=8,
+                           label=name, markeredgewidth=0))
+    if simple_has_failed:
+        leg2.append(Line2D([0], [0], marker='', color='w', label=''))
+        leg2.append(Line2D([0], [0], marker='o', color='w',
+                           markerfacecolor='gray', markersize=8,
+                           markeredgecolor='red', markeredgewidth=0.8,
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+    ax2.set_xscale('log')
+    ax2.set_yscale('log')
+    ax2.set_xlabel('Likelihood Evaluations', fontsize=12)
+    ax2.set_ylabel('Effective Sample Size', fontsize=12)
+    ax2.grid(True, alpha=0.3, which='both', linestyle='--')
+    ax2.legend(handles=leg2, loc='best', fontsize=9)
+    fig2.tight_layout()
+    output_file = output_dir / "ess_vs_likelihood_evals.pdf"
+    fig2.savefig(output_file, dpi=DPI, bbox_inches='tight')
+    plt.close(fig2)
     print(f"  Saved: {output_file.name}")
 
 
@@ -1413,7 +1739,8 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
 
 def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
                              common_events: list, output_dir: Path,
-                             n_events: int = None):
+                             n_events: int = None,
+                             failed_per_sampler: dict = None):
     """Compare log-evidence between jim samplers and Bilby across all events.
 
     Produces four figures (flowMC excluded — no evidence estimate):
@@ -1556,15 +1883,29 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
         n_sam   = len(sampler_keys)
         offsets = np.linspace(-0.25, 0.25, n_sam) if n_sam > 1 else [0.0]
 
+        sc_has_failed = False
         for i, sampler in enumerate(sampler_keys):
             d  = pull_data[sampler]
-            xs = [event_to_idx[e] + offsets[i] for e in d['events']]
-            ax_sc.errorbar(
-                xs, d['pulls'], yerr=d['pull_errs'],
-                fmt='o', color=COLORS[sampler], label=SAMPLER_NAMES[sampler],
-                markersize=3, capsize=1.5, linewidth=0.5, elinewidth=0.5, alpha=0.65,
-                zorder=2,
-            )
+            failed_set = (failed_per_sampler or {}).get(sampler, set())
+            pass_xs, pass_p, pass_e = [], [], []
+            fail_xs, fail_p, fail_e = [], [], []
+            for j, event in enumerate(d['events']):
+                x = event_to_idx[event] + offsets[i]
+                if event in failed_set:
+                    fail_xs.append(x); fail_p.append(d['pulls'][j]); fail_e.append(d['pull_errs'][j])
+                else:
+                    pass_xs.append(x); pass_p.append(d['pulls'][j]); pass_e.append(d['pull_errs'][j])
+            if pass_xs:
+                ax_sc.errorbar(pass_xs, pass_p, yerr=pass_e,
+                               fmt='o', color=COLORS[sampler], label=SAMPLER_NAMES[sampler],
+                               markersize=3, capsize=1.5, linewidth=0.5, elinewidth=0.5,
+                               alpha=0.65, zorder=2)
+            if fail_xs:
+                ax_sc.errorbar(fail_xs, fail_p, yerr=fail_e,
+                               fmt='o', color=COLORS[sampler], label=None,
+                               markersize=3, capsize=1.5, linewidth=0.5, elinewidth=0.5,
+                               alpha=0.65, mec='red', mew=0.8, zorder=2)
+                sc_has_failed = True
 
         n_ticks  = min(8, n_ev)
         tick_idx = np.round(np.linspace(0, n_ev - 1, n_ticks)).astype(int)
@@ -1576,7 +1917,16 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
         ax_sc.set_xlabel(x_label, fontsize=11)
         ax_sc.set_ylabel(y_label, fontsize=11)
         ax_sc.grid(True, alpha=0.3, linestyle='--', axis='y')
-        ax_sc.legend(loc='best', fontsize=9)
+        if sc_has_failed:
+            handles, labels = ax_sc.get_legend_handles_labels()
+            handles.append(Line2D([0], [0], marker='', color='w', label=''))
+            handles.append(Line2D([0], [0], marker='o', color='w',
+                                  markerfacecolor='gray', markersize=6,
+                                  markeredgecolor='red', markeredgewidth=0.8,
+                                  label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+            ax_sc.legend(handles=handles, loc='best', fontsize=9)
+        else:
+            ax_sc.legend(loc='best', fontsize=9)
         if n_events is not None:
             ax_sc.text(0.99, 0.99, f"N = {n_events} events",
                        transform=ax_sc.transAxes, ha='right', va='top',
@@ -1817,7 +2167,8 @@ def main():
         plot_js_divergence_violins(sampler_data, bilby_data, cross_events, subset_dir,
                                    n_events=n_ev_comparative)
         plot_evidence_comparison(sampler_data, bilby_data, cross_events, subset_dir,
-                                 n_events=n_ev_comparative)
+                                 n_events=n_ev_comparative,
+                                 failed_per_sampler=fps)
         plot_evidence_histograms(sampler_data, bilby_data, cross_events, subset_dir,
                                  n_events=n_ev_comparative)
 
