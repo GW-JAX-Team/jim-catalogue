@@ -3,12 +3,13 @@
 Generate summary comparison plots for different samplers.
 
 This script creates a suite of summary plots comparing sampler performance
-against Bilby reference results.
+against Bilby reference results, for each waveform in WAVEFORMS.
 
 Usage:
-    python plot_summary.py
+    python plot_summary.py                       # all waveforms in WAVEFORMS
+    python plot_summary.py -w IMRPhenomXPHM      # a subset of waveforms
 
-Output: plots/{waveform}/summary/{plot_name}.pdf
+Output: plots/{waveform}/summary/{all,pass}/{plot_name}.pdf
 """
 
 import argparse
@@ -28,8 +29,12 @@ from bilby.gw.result import CBCResult
 # Configuration - Modify these variables to select runs for summary plots
 # =============================================================================
 
-# Waveform directory to use
-WAVEFORM = "IMRPhenomXPHM"
+# Waveform directories to process
+WAVEFORMS = [
+    "IMRPhenomXPHM",
+    "IMRPhenomPv2_PM",
+    "IMRPhenomXAS",
+]
 
 # Sampler run IDs to include in summary plots
 # Set to None to use the most recent run for each sampler
@@ -397,6 +402,54 @@ def fill_missing_n_detectors(sampler_data: dict, bilby_data: SamplerData):
         for event in data.events:
             if event not in data.n_detectors and event in bilby_data.n_detectors:
                 data.n_detectors[event] = bilby_data.n_detectors[event]
+
+
+# =============================================================================
+# Shared axis-limit handling (consistent ranges across waveforms)
+# =============================================================================
+
+# Half-decade padding applied around the data extent on log axes.
+AXIS_PAD = 0.2
+
+
+def compute_ratio_axis_limits(preps: list, pad: float = AXIS_PAD) -> dict:
+    """Shared log-axis limits for the time-ratio vs likelihood-ratio plot.
+
+    Both axes of that plot are normalised by the dynesty reference (runtime and
+    likelihood evaluations), so a common scale across waveforms is meaningful
+    and lets the figures be compared side by side. This is the only plot whose
+    limits are shared — the absolute ESS / runtime / likelihood plots keep
+    their own per-waveform autoscaling.
+
+    Values are gathered over all common events (no pass filtering) and all Jim
+    samplers, so the resulting limits bound both the 'all' and 'pass' subsets.
+    Returns {'xlim': (lo, hi) or None, 'ylim': (lo, hi) or None}.
+    """
+    xs, ys = [], []
+    for prep in preps:
+        bilby_times = prep['bilby_data'].runtime_minutes
+        bilby_evals = prep['bilby_data'].n_likelihood_evals
+        for data in prep['sampler_data'].values():
+            if data is None:
+                continue
+            for event in prep['common_events']:
+                if event not in data.n_detectors:
+                    continue
+                if event not in bilby_times or event not in bilby_evals:
+                    continue
+                if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
+                    continue
+                xs.append(data.n_likelihood_evals[event] / bilby_evals[event])
+                ys.append(data.runtime_minutes[event] / bilby_times[event])
+
+    def _lim(values):
+        pos = [v for v in values if v > 0]
+        if not pos:
+            return None
+        return (10 ** (np.log10(min(pos)) - pad),
+                10 ** (np.log10(max(pos)) + pad))
+
+    return {'xlim': _lim(xs), 'ylim': _lim(ys)}
 
 
 # =============================================================================
@@ -944,7 +997,8 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
 def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerData,
                                         common_events: list, output_dir: Path,
                                         pass_per_sampler: dict = None,
-                                        failed_per_sampler: dict = None):
+                                        failed_per_sampler: dict = None,
+                                        xlim=None, ylim=None):
     """Plot (sampler time / Bilby time) vs (sampler N_likelihood / Bilby N_likelihood).
 
     Log-log scatter plot with:
@@ -1067,10 +1121,14 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     ax.set_xlabel('Likelihood Evaluations / dynesty Likelihood Evaluations', fontsize=12)
     ax.set_ylabel('Runtime / dynesty Runtime', fontsize=12)
     pad = 0.2  # half-decade padding
-    if all_x:
+    if xlim is not None:
+        ax.set_xlim(xlim)
+    elif all_x:
         ax.set_xlim(10 ** (np.log10(min(all_x)) - pad),
                     10 ** (np.log10(max(all_x)) + pad))
-    if all_y:
+    if ylim is not None:
+        ax.set_ylim(ylim)
+    elif all_y:
         ax.set_ylim(10 ** (np.log10(min(all_y)) - pad),
                     10 ** (np.log10(max(all_y)) + pad))
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
@@ -1116,10 +1174,14 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     pad = 0.2  # half-decade padding
     all_x_s = np.concatenate([a['x'] for a in sampler_arrays.values()])
     all_y_s = np.concatenate([a['y'] for a in sampler_arrays.values()])
-    if len(all_x_s) > 0:
+    if xlim is not None:
+        ax2.set_xlim(xlim)
+    elif len(all_x_s) > 0:
         ax2.set_xlim(10 ** (np.log10(min(all_x_s)) - pad),
                      10 ** (np.log10(max(all_x_s)) + pad))
-    if len(all_y_s) > 0:
+    if ylim is not None:
+        ax2.set_ylim(ylim)
+    elif len(all_y_s) > 0:
         ax2.set_ylim(10 ** (np.log10(min(all_y_s)) - pad),
                      10 ** (np.log10(max(all_y_s)) + pad))
     ax2.grid(True, alpha=0.3, which='both', linestyle='--')
@@ -2052,23 +2114,16 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
 # Main function
 # =============================================================================
 
-def main():
-    parser = argparse.ArgumentParser(description="Generate summary comparison plots for different samplers.")
-    parser.add_argument(
-        "-e", "--exclude", nargs="+", metavar="EVENT", default=[],
-        help="Event names to exclude from all summary plots (e.g. --exclude GW150914 GW151012)"
-    )
-    args = parser.parse_args()
-    excluded_events = set(args.exclude)
+def prepare_waveform(waveform: str, base_dir: Path, excluded_events: set) -> Optional[dict]:
+    """Load and prepare all data for one waveform.
 
-    base_dir = Path(BASE_DIR)
-    waveform = WAVEFORM
-
-    print(f"Generating summary plots for: {waveform}")
-    print(f"Base directory: {base_dir}")
-    if excluded_events:
-        print(f"Excluding events: {sorted(excluded_events)}")
-    print()
+    Returns a dict with everything the plotting pass needs, or None if no
+    common events are available. n_detectors are filled from Bilby here so the
+    extents computed afterwards match what the plots will actually draw.
+    """
+    print(f"\n{'#' * 60}")
+    print(f"Loading waveform: {waveform}")
+    print(f"{'#' * 60}")
 
     # Output base directory (plots go into all/ and pass/ subdirs)
     summary_dir = "summary" if not excluded_events else f"summary_excl{len(excluded_events)}"
@@ -2100,6 +2155,10 @@ def main():
         common_events = [e for e in common_events if e not in excluded_events]
     print(f"\nCommon events across all samplers: {len(common_events)}")
 
+    if not common_events:
+        print(f"  No common events for {waveform} — skipping.")
+        return None
+
     # Common pass events — intersection of all samplers' pass sets (for comparative plots)
     common_pass_events = get_pass_events(sampler_data, common_events)
     flagged_events = sorted(set(common_events) - set(common_pass_events))
@@ -2125,6 +2184,39 @@ def main():
         for sampler, evs in pass_per_sampler.items()
     }
 
+    return {
+        'waveform': waveform,
+        'output_dir': output_dir,
+        'sampler_data': sampler_data,
+        'bilby_data': bilby_data,
+        'common_events': common_events,
+        'common_pass_events': common_pass_events,
+        'pass_per_sampler': pass_per_sampler,
+        'failed_per_sampler': failed_per_sampler,
+    }
+
+
+def generate_waveform_plots(prep: dict, ratio_limits: dict):
+    """Generate all summary plots for one prepared waveform.
+
+    ratio_limits = {'xlim': ..., 'ylim': ...} are shared across waveforms and
+    applied only to the time-ratio vs likelihood-ratio plot (normalised by
+    dynesty), so those figures can be compared side by side. All other plots
+    keep their own per-waveform autoscaling.
+    """
+    waveform = prep['waveform']
+    output_dir = prep['output_dir']
+    sampler_data = prep['sampler_data']
+    bilby_data = prep['bilby_data']
+    common_events = prep['common_events']
+    common_pass_events = prep['common_pass_events']
+    pass_per_sampler = prep['pass_per_sampler']
+    failed_per_sampler = prep['failed_per_sampler']
+
+    print(f"\n{'#' * 60}")
+    print(f"Plotting waveform: {waveform} -> {output_dir}")
+    print(f"{'#' * 60}")
+
     # Generate plots for both subsets
     for subset_name in ["all", "pass"]:
         subset_dir = output_dir / subset_name
@@ -2147,7 +2239,8 @@ def main():
             print(f"  All plots: {len(common_events)} events (failed events marked with red edge)")
         print("-" * 50)
 
-        # Independent per-sampler scatter plots
+        # Independent per-sampler scatter plots (per-waveform autoscaling, except
+        # the dynesty-normalised ratio plot which uses shared limits)
         plot_time_vs_snr(sampler_data, bilby_data, common_events, subset_dir,
                          pass_per_sampler=pps, failed_per_sampler=fps)
         plot_time_vs_bilby_time(sampler_data, bilby_data, common_events, subset_dir,
@@ -2155,7 +2248,8 @@ def main():
         plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, subset_dir,
                                       pass_per_sampler=pps, failed_per_sampler=fps)
         plot_time_ratio_vs_likelihood_ratio(sampler_data, bilby_data, common_events, subset_dir,
-                                            pass_per_sampler=pps, failed_per_sampler=fps)
+                                            pass_per_sampler=pps, failed_per_sampler=fps,
+                                            xlim=ratio_limits['xlim'], ylim=ratio_limits['ylim'])
         plot_time_per_ess_vs_likelihood_per_ess(sampler_data, bilby_data, common_events, subset_dir,
                                                 pass_per_sampler=pps, failed_per_sampler=fps)
         plot_ess_vs_time(sampler_data, bilby_data, common_events, subset_dir,
@@ -2175,7 +2269,53 @@ def main():
         print("-" * 50)
         print(f"  All '{subset_name}' plots saved to: {subset_dir}")
 
-    print(f"\nDone. Plots saved under: {output_dir}")
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate summary comparison plots for different samplers.")
+    parser.add_argument(
+        "-e", "--exclude", nargs="+", metavar="EVENT", default=[],
+        help="Event names to exclude from all summary plots (e.g. --exclude GW150914 GW151012)"
+    )
+    parser.add_argument(
+        "-w", "--waveforms", nargs="+", metavar="WAVEFORM", default=WAVEFORMS,
+        help=f"Waveform directories to process (default: {' '.join(WAVEFORMS)})"
+    )
+    args = parser.parse_args()
+    excluded_events = set(args.exclude)
+    waveforms = args.waveforms
+
+    base_dir = Path(BASE_DIR)
+
+    print(f"Generating summary plots for: {', '.join(waveforms)}")
+    print(f"Base directory: {base_dir}")
+    if excluded_events:
+        print(f"Excluding events: {sorted(excluded_events)}")
+
+    # Pass 1: load every waveform.
+    preps = []
+    for waveform in waveforms:
+        prep = prepare_waveform(waveform, base_dir, excluded_events)
+        if prep is not None:
+            preps.append(prep)
+
+    if not preps:
+        print("\nNo waveforms with usable data. Exiting.")
+        return
+
+    # Shared limits for the dynesty-normalised time-ratio vs likelihood-ratio
+    # plot, computed across all waveforms so those figures can be compared
+    # side by side. All other plots keep per-waveform autoscaling.
+    ratio_limits = compute_ratio_axis_limits(preps)
+    print(f"\n{'=' * 60}")
+    print("Shared axis limits for time_ratio_vs_likelihood_ratio across waveforms:")
+    print(f"  xlim={ratio_limits['xlim']}, ylim={ratio_limits['ylim']}")
+
+    # Pass 2: generate plots for each waveform.
+    for prep in preps:
+        generate_waveform_plots(prep, ratio_limits)
+
+    print(f"\nDone. Processed {len(preps)} waveform(s): "
+          f"{', '.join(p['waveform'] for p in preps)}")
 
 
 if __name__ == "__main__":
