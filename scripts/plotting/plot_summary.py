@@ -2166,118 +2166,90 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
         print(f"  Saved: {out.name}")
 
 
-def plot_parallelisation_speedup(preps: list, base_dir: Path, subset: str,
-                                 excluded_events: set):
-    """Cross-waveform comparison of the effective parallelisation factor.
+def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
+                                 common_events: list, output_dir: Path,
+                                 pass_per_sampler: Optional[dict] = None):
+    """Histogram of the effective parallelisation factor for each sampler.
 
-    For each Jim sampler (one subplot), overlays the per-event distribution of
+    Per event: S = N_jim * τ_CPU / T_GPU, where N_jim is the likelihood-eval
+    count, T_GPU the sampler runtime (seconds), and τ_CPU is bilby's single-CPU
+    likelihood-eval time (from the analysis .err log). N·τ removes the eval count
+    (effect 2) and the per-eval cost (effect 1), leaving the effective parallel
+    speedup (effect 3) — roughly how many evaluations ran concurrently.
 
-        S = N_jim * τ_CPU / T_GPU
-
-    across waveforms, where N_jim is the sampler's likelihood-evaluation count,
-    T_GPU its runtime (seconds), and τ_CPU is bilby's single-CPU likelihood-eval
-    time for that event (parsed from the analysis .err log). N·τ removes the eval
-    count (effect 2) and the per-eval cost (effect 1), leaving the effective
-    parallel speedup (effect 3) — roughly how many evaluations ran concurrently.
-
-    τ_CPU is a single-core, batch-1 cost, so strictly S = P · (τ_CPU/τ_GPU,single).
+    τ_CPU is a single-core, batch-1 cost, so strictly S = P·(τ_CPU/τ_GPU,single).
     Because a single *unbatched* evaluation is not meaningfully faster on a GPU
     than a CPU (GPUs only win when batched), τ_GPU,single ≈ τ_CPU and S
     approximates the effective parallelisation factor P. Treat it as an estimate.
 
-    subset: 'all' (every common event) or 'pass' (per-sampler passing events).
-    Output: plots/cross_waveform[_exclN]/parallelisation_speedup_{subset}.pdf
+    Output: parallelisation_speedup.pdf
     """
-    print(f"\nPlotting cross-waveform parallelisation speedup ({subset})...")
+    print("\nPlotting effective parallelisation (N·τ/T)...")
 
-    sampler_keys = list(SAMPLER_RUN_IDS.keys())
-    wf_palette = color_palette("dark", max(3, len(preps)))
-    wf_colors = {prep['waveform']: wf_palette[i] for i, prep in enumerate(preps)}
+    tau = bilby_data.single_eval_time
+    if not tau:
+        print("  No bilby single-eval τ available — skipping plot")
+        return
 
-    ncols = 2
-    nrows = (len(sampler_keys) + ncols - 1) // ncols
-    fig, axes = plt.subplots(nrows, ncols, figsize=(7 * ncols, 4 * nrows),
-                             squeeze=False)
+    fig, ax = plt.subplots(figsize=(8, 5))
 
-    any_data = False
-    for idx, sampler in enumerate(sampler_keys):
-        ax = axes[idx // ncols][idx % ncols]
-
-        per_wf_vals: dict = {}
-        scale_vals: list = []
-        for prep in preps:
-            wf = prep['waveform']
-            data = prep['sampler_data'].get(sampler)
-            tau = prep['bilby_data'].single_eval_time
-            if data is None or not tau:
-                continue
-
-            if subset == 'pass':
-                allowed = prep['pass_per_sampler'].get(sampler, set())
-            else:
-                allowed = set(prep['common_events'])
-
-            vals = []
-            for event in prep['common_events']:
-                if event not in allowed:
-                    continue
-                if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
-                    continue
-                if event not in tau:
-                    continue
-                t_sec = data.runtime_minutes[event] * 60.0
-                if t_sec <= 0:
-                    continue
-                s = data.n_likelihood_evals[event] * tau[event] / t_sec
-                if s > 0:
-                    vals.append(s)
-            if vals:
-                per_wf_vals[wf] = np.array(vals)
-                scale_vals.extend(vals)
-
-        if not scale_vals:
-            ax.set_visible(False)
+    sampler_vals: dict = {}
+    all_vals: list = []
+    for sampler, data in sampler_data.items():
+        if data is None:
             continue
-        any_data = True
 
-        edges = np.logspace(np.log10(min(scale_vals)), np.log10(max(scale_vals)), 25)
-        for prep in preps:  # waveform order for a stable legend
-            wf = prep['waveform']
-            if wf not in per_wf_vals:
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+
+        vals = []
+        for event in sampler_events:
+            if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
                 continue
-            vals = per_wf_vals[wf]
-            ax.hist(vals, bins=edges, color=wf_colors[wf], alpha=0.4,
-                    histtype='stepfilled', edgecolor=wf_colors[wf], linewidth=1.3,
-                    label=f"{wf} (N={len(vals)}, med={np.median(vals):.0f})")
-            ax.axvline(np.median(vals), color=wf_colors[wf], lw=1.4,
-                       linestyle='--', alpha=0.9)
+            if event not in tau:
+                continue
+            t_sec = data.runtime_minutes[event] * 60.0
+            if t_sec <= 0:
+                continue
+            s = data.n_likelihood_evals[event] * tau[event] / t_sec
+            if s > 0:
+                vals.append(s)
 
-        ax.set_xscale('log')
-        ax.set_title(SAMPLER_NAMES[sampler], fontsize=11)
-        ax.set_xlabel(r'Effective parallelisation  $N\,\tau_\mathrm{CPU}/T_\mathrm{GPU}$',
-                      fontsize=10)
-        ax.set_ylabel('Counts', fontsize=10)
-        ax.grid(True, alpha=0.3, linestyle='--', which='both')
-        ax.legend(fontsize=8, loc='best')
+        if not vals:
+            print(f"  Warning: No valid data points for {sampler}")
+            continue
 
-    for idx in range(len(sampler_keys), nrows * ncols):
-        axes[idx // ncols][idx % ncols].set_visible(False)
+        sampler_vals[sampler] = np.array(vals)
+        all_vals.extend(vals)
+        print(f"  {sampler}: {len(vals)} events")
 
-    if not any_data:
-        print("  No τ / sampler data available — skipping plot")
+    if not all_vals:
+        print("  No data — skipping plot")
         plt.close(fig)
         return
 
-    fig.suptitle(f'Effective parallelisation across waveforms ({subset})', fontsize=13)
-    fig.tight_layout()
+    edges = np.logspace(np.log10(min(all_vals)), np.log10(max(all_vals)), 25)
+    for sampler in sampler_data:  # sampler order for a stable legend
+        if sampler not in sampler_vals:
+            continue
+        vals = sampler_vals[sampler]
+        ax.hist(vals, bins=edges, color=COLORS[sampler], alpha=0.4,
+                histtype='stepfilled', edgecolor=COLORS[sampler], linewidth=1.2,
+                label=f"{SAMPLER_NAMES[sampler]} (N={len(vals)})")
 
-    cw_dir = "cross_waveform" if not excluded_events else f"cross_waveform_excl{len(excluded_events)}"
-    out_dir = base_dir / "plots" / cw_dir
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_file = out_dir / f"parallelisation_speedup_{subset}.pdf"
-    fig.savefig(out_file, dpi=DPI, bbox_inches='tight')
+    ax.set_xscale('log')
+    ax.set_xlabel(r'$N\,\tau_\mathrm{CPU}\,/\,T_\mathrm{GPU}$', fontsize=12)
+    ax.set_ylabel('Counts', fontsize=11)
+    ax.grid(True, alpha=0.3, linestyle='--', axis='x')
+    ax.legend(loc='best', fontsize=9)
+
+    fig.tight_layout()
+    out = output_dir / "parallelisation_speedup.pdf"
+    fig.savefig(out, dpi=DPI, bbox_inches='tight')
     plt.close(fig)
-    print(f"  Saved: {out_file}")
+    print(f"  Saved: {out.name}")
 
 
 # =============================================================================
@@ -2421,6 +2393,8 @@ def generate_waveform_plots(prep: dict, ratio_limits: dict):
                                 pass_per_sampler=pps, failed_per_sampler=fps)
         plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, subset_dir,
                                       pass_per_sampler=pps, failed_per_sampler=fps)
+        plot_parallelisation_speedup(sampler_data, bilby_data, common_events, subset_dir,
+                                     pass_per_sampler=pps)
         plot_time_ratio_vs_likelihood_ratio(sampler_data, bilby_data, common_events, subset_dir,
                                             pass_per_sampler=pps, failed_per_sampler=fps,
                                             xlim=ratio_limits['xlim'], ylim=ratio_limits['ylim'])
@@ -2487,10 +2461,6 @@ def main():
     # Pass 2: generate plots for each waveform.
     for prep in preps:
         generate_waveform_plots(prep, ratio_limits)
-
-    # Cross-waveform: effective parallelisation N·τ_CPU/T_GPU (uses bilby single-eval τ)
-    for subset in ("all", "pass"):
-        plot_parallelisation_speedup(preps, base_dir, subset, excluded_events)
 
     print(f"\nDone. Processed {len(preps)} waveform(s): "
           f"{', '.join(p['waveform'] for p in preps)}")
