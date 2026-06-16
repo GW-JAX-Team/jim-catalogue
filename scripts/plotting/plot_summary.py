@@ -2110,6 +2110,102 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
         print(f"  Saved: {out.name}")
 
 
+def plot_runtime_ratio_per_likelihood_eval(sampler_data: dict, bilby_data: SamplerData,
+                                           common_events: list, output_dir: Path,
+                                           pass_per_sampler: Optional[dict] = None,
+                                           n_events: Optional[int] = None):
+    """Histogram of (runtime / bilby runtime) / n_likelihood_evaluations per event.
+
+    For each Jim sampler, computes per event:
+        (sampler_runtime / bilby_runtime) / sampler_n_likelihood_evals
+
+    This measures how much of the dynesty-normalised wall-clock cost is spent
+    per likelihood call — a combined efficiency metric.
+
+    Output: runtime_ratio_per_likelihood_eval.pdf
+    """
+    print("\nPlotting runtime ratio per likelihood evaluation histograms...")
+
+    bilby_times = bilby_data.runtime_minutes
+    if not bilby_times:
+        print("  No bilby runtime data — skipping plot")
+        return
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+
+    samplers_plotted = []
+    all_vals = []
+
+    for sampler, data in sampler_data.items():
+        if data is None:
+            continue
+
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+
+        vals = []
+        for event in sampler_events:
+            if event not in data.runtime_minutes:
+                continue
+            if event not in bilby_times:
+                continue
+            if event not in data.n_likelihood_evals:
+                continue
+            n_evals = data.n_likelihood_evals[event]
+            if n_evals <= 0:
+                continue
+            vals.append(
+                (data.runtime_minutes[event] / bilby_times[event]) / n_evals
+            )
+
+        if not vals:
+            print(f"  Warning: No valid data points for {sampler}")
+            continue
+
+        vals = np.array(vals)
+        all_vals.extend(vals.tolist())
+        n_ev = len(vals)
+        print(f"  {sampler}: {n_ev} events")
+        samplers_plotted.append(sampler)
+
+        bins = max(5, min(20, n_ev // 2))
+        pos = vals[vals > 0]
+        if len(pos) == 0:
+            continue
+        edges = np.logspace(np.log10(pos.min()), np.log10(pos.max()), bins + 1)
+        label = f"{SAMPLER_NAMES[sampler]} (N={n_ev})"
+        ax.hist(vals, bins=edges, color=COLORS[sampler], alpha=0.4,
+                histtype='stepfilled', edgecolor=COLORS[sampler], linewidth=1.2,
+                label=label)
+
+    if not samplers_plotted:
+        print("  No data — skipping plot")
+        plt.close(fig)
+        return
+
+    ax.set_xscale('log')
+    ax.set_xlabel(
+        r'(Runtime / dynesty Runtime) / $N_\mathrm{likelihood}$',
+        fontsize=12,
+    )
+    ax.set_ylabel('Counts', fontsize=11)
+    ax.grid(True, alpha=0.3, linestyle='--', axis='x')
+    ax.legend(loc='best', fontsize=9)
+
+    if n_events is not None:
+        ax.text(0.99, 0.99, f"N = {n_events} events",
+                transform=ax.transAxes, ha='right', va='top',
+                fontsize=9, style='italic', color='gray')
+
+    fig.tight_layout()
+    out = output_dir / "runtime_ratio_per_likelihood_eval.pdf"
+    fig.savefig(out, dpi=DPI, bbox_inches='tight')
+    plt.close(fig)
+    print(f"  Saved: {out.name}")
+
+
 # =============================================================================
 # Main function
 # =============================================================================
@@ -2265,6 +2361,8 @@ def generate_waveform_plots(prep: dict, ratio_limits: dict):
                                  failed_per_sampler=fps)
         plot_evidence_histograms(sampler_data, bilby_data, cross_events, subset_dir,
                                  n_events=n_ev_comparative)
+        plot_runtime_ratio_per_likelihood_eval(sampler_data, bilby_data, cross_events, subset_dir,
+                                               pass_per_sampler=pps, n_events=n_ev_comparative)
 
         print("-" * 50)
         print(f"  All '{subset_name}' plots saved to: {subset_dir}")
