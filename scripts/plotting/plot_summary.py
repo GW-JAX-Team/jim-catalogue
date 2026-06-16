@@ -2240,7 +2240,8 @@ def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
                 label=f"{SAMPLER_NAMES[sampler]} (N={len(vals)})")
 
     ax.set_xscale('log')
-    ax.set_xlabel(r'$N\,\tau_\mathrm{CPU}\,/\,T_\mathrm{GPU}$', fontsize=12)
+    ax.set_xlabel('(Likelihood Evaluations × CPU Time per Evaluation) / GPU Runtime',
+                  fontsize=12)
     ax.set_ylabel('Counts', fontsize=11)
     ax.grid(True, alpha=0.3, linestyle='--', axis='x')
     ax.legend(loc='best', fontsize=9)
