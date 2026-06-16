@@ -14,6 +14,7 @@ Output: plots/{waveform}/summary/{all,pass}/{plot_name}.pdf
 
 import argparse
 import json
+import re
 from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Optional
@@ -146,6 +147,7 @@ class SamplerData:
     n_detectors: dict = field(default_factory=dict)
     network_snr: dict = field(default_factory=dict)  # Network matched-filter SNR from Bilby posterior
     passed: dict = field(default_factory=dict)  # Per-event pass/fail: True = not flagged
+    single_eval_time: dict = field(default_factory=dict)  # Bilby single-CPU likelihood-eval time (s)
 
 
 def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) -> Optional[SamplerData]:
@@ -350,6 +352,60 @@ def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
         print(f"  Warning: Failed to save cache: {e}")
     
     return data
+
+
+# Bilby logs e.g. "Single likelihood evaluation took 1.394e-03 s" in the analysis .err
+_SINGLE_EVAL_RE = re.compile(r"Single likelihood evaluation took\s+([0-9.eE+-]+)\s*s")
+
+
+def load_bilby_single_eval_times(waveform: str, base_dir: Path) -> dict:
+    """Parse the single-CPU likelihood-evaluation time (seconds) bilby logs per event.
+
+    Before sampling, bilby times 100 likelihood evaluations on a single core and
+    logs the average as 'Single likelihood evaluation took X s' to the analysis
+    .err file (bilby base_sampler._time_likelihood). This is a clean serial,
+    batch-1, no-pool, per-event, per-waveform likelihood cost — a usable proxy
+    for the intrinsic per-evaluation cost (τ). Returns {event: seconds}.
+
+    Cached to plots/{waveform}/bilby_single_eval_times.json (logs are immutable
+    once a run finishes; delete the cache to force a re-parse).
+    """
+    bilby_dir = base_dir / "outdir" / waveform / "bilby"
+    times: dict = {}
+    if not bilby_dir.exists():
+        return times
+
+    cache_file = base_dir / "plots" / waveform / "bilby_single_eval_times.json"
+    if cache_file.exists():
+        try:
+            with open(cache_file) as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"  Warning: Failed to load single-eval-time cache: {e}")
+
+    for err_file in bilby_dir.glob("*/log_data_analysis/*.err"):
+        event = err_file.parent.parent.name
+        if event in times:
+            continue  # already found this event's value in another log file
+        try:
+            text = err_file.read_text(errors="ignore")
+        except Exception:
+            continue
+        m = _SINGLE_EVAL_RE.search(text)
+        if m:
+            try:
+                times[event] = float(m.group(1))
+            except ValueError:
+                continue
+
+    try:
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(cache_file, "w") as f:
+            json.dump(times, f, indent=2)
+    except Exception as e:
+        print(f"  Warning: Failed to save single-eval-time cache: {e}")
+
+    return times
 
 
 def get_common_events(sampler_data: dict, bilby_data: SamplerData) -> list:
@@ -2110,100 +2166,118 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
         print(f"  Saved: {out.name}")
 
 
-def plot_runtime_ratio_per_likelihood_eval(sampler_data: dict, bilby_data: SamplerData,
-                                           common_events: list, output_dir: Path,
-                                           pass_per_sampler: Optional[dict] = None,
-                                           n_events: Optional[int] = None):
-    """Histogram of (runtime / bilby runtime) / n_likelihood_evaluations per event.
+def plot_parallelisation_speedup(preps: list, base_dir: Path, subset: str,
+                                 excluded_events: set):
+    """Cross-waveform comparison of the effective parallelisation factor.
 
-    For each Jim sampler, computes per event:
-        (sampler_runtime / bilby_runtime) / sampler_n_likelihood_evals
+    For each Jim sampler (one subplot), overlays the per-event distribution of
 
-    This measures how much of the dynesty-normalised wall-clock cost is spent
-    per likelihood call — a combined efficiency metric.
+        S = N_jim * τ_CPU / T_GPU
 
-    Output: runtime_ratio_per_likelihood_eval.pdf
+    across waveforms, where N_jim is the sampler's likelihood-evaluation count,
+    T_GPU its runtime (seconds), and τ_CPU is bilby's single-CPU likelihood-eval
+    time for that event (parsed from the analysis .err log). N·τ removes the eval
+    count (effect 2) and the per-eval cost (effect 1), leaving the effective
+    parallel speedup (effect 3) — roughly how many evaluations ran concurrently.
+
+    τ_CPU is a single-core, batch-1 cost, so strictly S = P · (τ_CPU/τ_GPU,single).
+    Because a single *unbatched* evaluation is not meaningfully faster on a GPU
+    than a CPU (GPUs only win when batched), τ_GPU,single ≈ τ_CPU and S
+    approximates the effective parallelisation factor P. Treat it as an estimate.
+
+    subset: 'all' (every common event) or 'pass' (per-sampler passing events).
+    Output: plots/cross_waveform[_exclN]/parallelisation_speedup_{subset}.pdf
     """
-    print("\nPlotting runtime ratio per likelihood evaluation histograms...")
+    print(f"\nPlotting cross-waveform parallelisation speedup ({subset})...")
 
-    bilby_times = bilby_data.runtime_minutes
-    if not bilby_times:
-        print("  No bilby runtime data — skipping plot")
-        return
+    sampler_keys = list(SAMPLER_RUN_IDS.keys())
+    wf_palette = color_palette("dark", max(3, len(preps)))
+    wf_colors = {prep['waveform']: wf_palette[i] for i, prep in enumerate(preps)}
 
-    fig, ax = plt.subplots(figsize=(8, 5))
+    ncols = 2
+    nrows = (len(sampler_keys) + ncols - 1) // ncols
+    fig, axes = plt.subplots(nrows, ncols, figsize=(7 * ncols, 4 * nrows),
+                             squeeze=False)
 
-    samplers_plotted = []
-    all_vals = []
+    any_data = False
+    for idx, sampler in enumerate(sampler_keys):
+        ax = axes[idx // ncols][idx % ncols]
 
-    for sampler, data in sampler_data.items():
-        if data is None:
+        per_wf_vals: dict = {}
+        scale_vals: list = []
+        for prep in preps:
+            wf = prep['waveform']
+            data = prep['sampler_data'].get(sampler)
+            tau = prep['bilby_data'].single_eval_time
+            if data is None or not tau:
+                continue
+
+            if subset == 'pass':
+                allowed = prep['pass_per_sampler'].get(sampler, set())
+            else:
+                allowed = set(prep['common_events'])
+
+            vals = []
+            for event in prep['common_events']:
+                if event not in allowed:
+                    continue
+                if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
+                    continue
+                if event not in tau:
+                    continue
+                t_sec = data.runtime_minutes[event] * 60.0
+                if t_sec <= 0:
+                    continue
+                s = data.n_likelihood_evals[event] * tau[event] / t_sec
+                if s > 0:
+                    vals.append(s)
+            if vals:
+                per_wf_vals[wf] = np.array(vals)
+                scale_vals.extend(vals)
+
+        if not scale_vals:
+            ax.set_visible(False)
             continue
+        any_data = True
 
-        sampler_events = (
-            [e for e in common_events if e in pass_per_sampler[sampler]]
-            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
-        )
-
-        vals = []
-        for event in sampler_events:
-            if event not in data.runtime_minutes:
+        edges = np.logspace(np.log10(min(scale_vals)), np.log10(max(scale_vals)), 25)
+        for prep in preps:  # waveform order for a stable legend
+            wf = prep['waveform']
+            if wf not in per_wf_vals:
                 continue
-            if event not in bilby_times:
-                continue
-            if event not in data.n_likelihood_evals:
-                continue
-            n_evals = data.n_likelihood_evals[event]
-            if n_evals <= 0:
-                continue
-            vals.append(
-                (data.runtime_minutes[event] / bilby_times[event]) / n_evals
-            )
+            vals = per_wf_vals[wf]
+            ax.hist(vals, bins=edges, color=wf_colors[wf], alpha=0.4,
+                    histtype='stepfilled', edgecolor=wf_colors[wf], linewidth=1.3,
+                    label=f"{wf} (N={len(vals)}, med={np.median(vals):.0f})")
+            ax.axvline(np.median(vals), color=wf_colors[wf], lw=1.4,
+                       linestyle='--', alpha=0.9)
 
-        if not vals:
-            print(f"  Warning: No valid data points for {sampler}")
-            continue
+        ax.set_xscale('log')
+        ax.set_title(SAMPLER_NAMES[sampler], fontsize=11)
+        ax.set_xlabel(r'Effective parallelisation  $N\,\tau_\mathrm{CPU}/T_\mathrm{GPU}$',
+                      fontsize=10)
+        ax.set_ylabel('Counts', fontsize=10)
+        ax.grid(True, alpha=0.3, linestyle='--', which='both')
+        ax.legend(fontsize=8, loc='best')
 
-        vals = np.array(vals)
-        all_vals.extend(vals.tolist())
-        n_ev = len(vals)
-        print(f"  {sampler}: {n_ev} events")
-        samplers_plotted.append(sampler)
+    for idx in range(len(sampler_keys), nrows * ncols):
+        axes[idx // ncols][idx % ncols].set_visible(False)
 
-        bins = max(5, min(20, n_ev // 2))
-        pos = vals[vals > 0]
-        if len(pos) == 0:
-            continue
-        edges = np.logspace(np.log10(pos.min()), np.log10(pos.max()), bins + 1)
-        label = f"{SAMPLER_NAMES[sampler]} (N={n_ev})"
-        ax.hist(vals, bins=edges, color=COLORS[sampler], alpha=0.4,
-                histtype='stepfilled', edgecolor=COLORS[sampler], linewidth=1.2,
-                label=label)
-
-    if not samplers_plotted:
-        print("  No data — skipping plot")
+    if not any_data:
+        print("  No τ / sampler data available — skipping plot")
         plt.close(fig)
         return
 
-    ax.set_xscale('log')
-    ax.set_xlabel(
-        r'(Runtime / dynesty Runtime) / $N_\mathrm{likelihood}$',
-        fontsize=12,
-    )
-    ax.set_ylabel('Counts', fontsize=11)
-    ax.grid(True, alpha=0.3, linestyle='--', axis='x')
-    ax.legend(loc='best', fontsize=9)
-
-    if n_events is not None:
-        ax.text(0.99, 0.99, f"N = {n_events} events",
-                transform=ax.transAxes, ha='right', va='top',
-                fontsize=9, style='italic', color='gray')
-
+    fig.suptitle(f'Effective parallelisation across waveforms ({subset})', fontsize=13)
     fig.tight_layout()
-    out = output_dir / "runtime_ratio_per_likelihood_eval.pdf"
-    fig.savefig(out, dpi=DPI, bbox_inches='tight')
+
+    cw_dir = "cross_waveform" if not excluded_events else f"cross_waveform_excl{len(excluded_events)}"
+    out_dir = base_dir / "plots" / cw_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file = out_dir / f"parallelisation_speedup_{subset}.pdf"
+    fig.savefig(out_file, dpi=DPI, bbox_inches='tight')
     plt.close(fig)
-    print(f"  Saved: {out.name}")
+    print(f"  Saved: {out_file}")
 
 
 # =============================================================================
@@ -2230,6 +2304,10 @@ def prepare_waveform(waveform: str, base_dir: Path, excluded_events: set) -> Opt
     print("\nLoading Bilby reference data...")
     bilby_data = load_bilby_data(waveform, base_dir)
     print(f"  Found {len(bilby_data.events)} events")
+
+    # Single-CPU likelihood-eval time (τ) parsed from bilby analysis logs
+    bilby_data.single_eval_time = load_bilby_single_eval_times(waveform, base_dir)
+    print(f"  Single-eval τ available for {len(bilby_data.single_eval_time)} events")
 
     # Load sampler data
     print("\nLoading sampler data...")
@@ -2361,8 +2439,6 @@ def generate_waveform_plots(prep: dict, ratio_limits: dict):
                                  failed_per_sampler=fps)
         plot_evidence_histograms(sampler_data, bilby_data, cross_events, subset_dir,
                                  n_events=n_ev_comparative)
-        plot_runtime_ratio_per_likelihood_eval(sampler_data, bilby_data, cross_events, subset_dir,
-                                               pass_per_sampler=pps, n_events=n_ev_comparative)
 
         print("-" * 50)
         print(f"  All '{subset_name}' plots saved to: {subset_dir}")
@@ -2411,6 +2487,10 @@ def main():
     # Pass 2: generate plots for each waveform.
     for prep in preps:
         generate_waveform_plots(prep, ratio_limits)
+
+    # Cross-waveform: effective parallelisation N·τ_CPU/T_GPU (uses bilby single-eval τ)
+    for subset in ("all", "pass"):
+        plot_parallelisation_speedup(preps, base_dir, subset, excluded_events)
 
     print(f"\nDone. Processed {len(preps)} waveform(s): "
           f"{', '.join(p['waveform'] for p in preps)}")
