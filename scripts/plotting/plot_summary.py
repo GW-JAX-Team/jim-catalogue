@@ -511,7 +511,7 @@ def compute_ratio_axis_limits(preps: list, pad: float = AXIS_PAD) -> dict:
 def compute_speedup_axis_limits(preps: list, pad: float = AXIS_PAD):
     """Shared log x-axis limits for the parallelisation-speedup histogram.
 
-    S = N_jim * τ_CPU / T_GPU is gathered over all common events (no pass
+    M = T_GPU / N_jim / τ_CPU is gathered over all common events (no pass
     filtering) and all Jim samplers across every waveform, so each waveform's
     histogram can use the same x-range and bins and be compared side by side.
     Returns (lo, hi) padded by `pad` decades, or None if no data.
@@ -529,12 +529,13 @@ def compute_speedup_axis_limits(preps: list, pad: float = AXIS_PAD):
                     continue
                 if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
                     continue
+                n_evals = data.n_likelihood_evals[event]
                 t_sec = data.runtime_minutes[event] * 60.0
-                if t_sec <= 0:
+                if t_sec <= 0 or n_evals <= 0 or tau[event] <= 0:
                     continue
-                s = data.n_likelihood_evals[event] * tau[event] / t_sec
-                if s > 0:
-                    vals.append(s)
+                m = t_sec / n_evals / tau[event]
+                if m > 0:
+                    vals.append(m)
     if not vals:
         return None
     return (10 ** (np.log10(min(vals)) - pad),
@@ -2203,29 +2204,30 @@ def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
                                  common_events: list, output_dir: Path,
                                  pass_per_sampler: Optional[dict] = None,
                                  xlim=None):
-    """Histogram of the effective parallelisation factor for each sampler.
+    """Histogram of GPU per-evaluation cost relative to a single CPU evaluation.
 
-    Per event: S = N_jim * τ_CPU / T_GPU, where N_jim is the likelihood-eval
-    count, T_GPU the sampler runtime (seconds), and τ_CPU is bilby's single-CPU
-    likelihood-eval time (from the analysis .err log). N·τ removes the eval count
-    (effect 2) and the per-eval cost (effect 1), leaving the effective parallel
-    speedup (effect 3) — roughly how many evaluations ran concurrently.
+    Per event: M = T_GPU / N_jim / τ_CPU, where T_GPU is the sampler runtime,
+    N_jim the likelihood-eval count, and τ_CPU is bilby's single-CPU likelihood-
+    eval time (from the analysis .err log). T/N is the effective wall-time per
+    evaluation; dividing by τ_CPU removes the per-eval cost (effect 1) and the
+    eval count (effect 2). M < 1 means each evaluation is effectively cheaper than
+    one serial CPU eval — i.e. the algorithm parallelised (effect 3); M ≈ 1/P.
 
-    τ_CPU is a single-core, batch-1 cost, so strictly S = P·(τ_CPU/τ_GPU,single).
+    τ_CPU is a single-core, batch-1 cost, so strictly M = (τ_GPU,single/τ_CPU)/P.
     Because a single *unbatched* evaluation is not meaningfully faster on a GPU
-    than a CPU (GPUs only win when batched), τ_GPU,single ≈ τ_CPU and S
-    approximates the effective parallelisation factor P. Treat it as an estimate.
+    than a CPU (GPUs only win when batched), τ_GPU,single ≈ τ_CPU and M ≈ 1/P,
+    the inverse effective parallelisation. Treat it as an estimate.
 
     Output: parallelisation_speedup.pdf
     """
-    print("\nPlotting effective parallelisation (N·τ/T)...")
+    print("\nPlotting per-evaluation GPU cost relative to CPU (T/N/τ)...")
 
     tau = bilby_data.single_eval_time
     if not tau:
         print("  No bilby single-eval τ available — skipping plot")
         return
 
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig, ax = plt.subplots(figsize=(10, 4))
 
     sampler_vals: dict = {}
     all_vals: list = []
@@ -2244,12 +2246,13 @@ def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
                 continue
             if event not in tau:
                 continue
+            n_evals = data.n_likelihood_evals[event]
             t_sec = data.runtime_minutes[event] * 60.0
-            if t_sec <= 0:
+            if t_sec <= 0 or n_evals <= 0 or tau[event] <= 0:
                 continue
-            s = data.n_likelihood_evals[event] * tau[event] / t_sec
-            if s > 0:
-                vals.append(s)
+            m = t_sec / n_evals / tau[event]
+            if m > 0:
+                vals.append(m)
 
         if not vals:
             print(f"  Warning: No valid data points for {sampler}")
@@ -2278,7 +2281,7 @@ def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
     ax.set_xscale('log')
     if xlim is not None:
         ax.set_xlim(xlim)
-    ax.set_xlabel('(Number of Likelihood Evaluations × Single Likelihood Evaluation Time) / Total Runtime',
+    ax.set_xlabel('Total Runtime / Number of Likelihood Evaluations / CPU Single Likelihood Evaluation Time',
                   fontsize=12)
     ax.set_ylabel('Counts', fontsize=11)
     ax.grid(True, alpha=0.3, linestyle='--', axis='x')
