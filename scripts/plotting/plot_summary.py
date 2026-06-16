@@ -508,6 +508,39 @@ def compute_ratio_axis_limits(preps: list, pad: float = AXIS_PAD) -> dict:
     return {'xlim': _lim(xs), 'ylim': _lim(ys)}
 
 
+def compute_speedup_axis_limits(preps: list, pad: float = AXIS_PAD):
+    """Shared log x-axis limits for the parallelisation-speedup histogram.
+
+    S = N_jim * τ_CPU / T_GPU is gathered over all common events (no pass
+    filtering) and all Jim samplers across every waveform, so each waveform's
+    histogram can use the same x-range and bins and be compared side by side.
+    Returns (lo, hi) padded by `pad` decades, or None if no data.
+    """
+    vals = []
+    for prep in preps:
+        tau = prep['bilby_data'].single_eval_time
+        if not tau:
+            continue
+        for data in prep['sampler_data'].values():
+            if data is None:
+                continue
+            for event in prep['common_events']:
+                if event not in tau:
+                    continue
+                if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
+                    continue
+                t_sec = data.runtime_minutes[event] * 60.0
+                if t_sec <= 0:
+                    continue
+                s = data.n_likelihood_evals[event] * tau[event] / t_sec
+                if s > 0:
+                    vals.append(s)
+    if not vals:
+        return None
+    return (10 ** (np.log10(min(vals)) - pad),
+            10 ** (np.log10(max(vals)) + pad))
+
+
 # =============================================================================
 # Plotting functions
 # =============================================================================
@@ -2168,7 +2201,8 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
 
 def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
                                  common_events: list, output_dir: Path,
-                                 pass_per_sampler: Optional[dict] = None):
+                                 pass_per_sampler: Optional[dict] = None,
+                                 xlim=None):
     """Histogram of the effective parallelisation factor for each sampler.
 
     Per event: S = N_jim * τ_CPU / T_GPU, where N_jim is the likelihood-eval
@@ -2230,7 +2264,9 @@ def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
         plt.close(fig)
         return
 
-    edges = np.logspace(np.log10(min(all_vals)), np.log10(max(all_vals)), 25)
+    # Shared (lo, hi) across waveforms when provided, so bins and x-range match
+    lo, hi = xlim if xlim is not None else (min(all_vals), max(all_vals))
+    edges = np.logspace(np.log10(lo), np.log10(hi), 25)
     for sampler in sampler_data:  # sampler order for a stable legend
         if sampler not in sampler_vals:
             continue
@@ -2240,7 +2276,9 @@ def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
                 label=f"{SAMPLER_NAMES[sampler]} (N={len(vals)})")
 
     ax.set_xscale('log')
-    ax.set_xlabel('(Likelihood Evaluations × CPU Time per Evaluation) / GPU Runtime',
+    if xlim is not None:
+        ax.set_xlim(xlim)
+    ax.set_xlabel('(Number of Likelihood Evaluations × Single Likelihood Evaluation Time) / Total Runtime',
                   fontsize=12)
     ax.set_ylabel('Counts', fontsize=11)
     ax.grid(True, alpha=0.3, linestyle='--', axis='x')
@@ -2343,13 +2381,14 @@ def prepare_waveform(waveform: str, base_dir: Path, excluded_events: set) -> Opt
     }
 
 
-def generate_waveform_plots(prep: dict, ratio_limits: dict):
+def generate_waveform_plots(prep: dict, ratio_limits: dict, speedup_xlim=None):
     """Generate all summary plots for one prepared waveform.
 
-    ratio_limits = {'xlim': ..., 'ylim': ...} are shared across waveforms and
-    applied only to the time-ratio vs likelihood-ratio plot (normalised by
-    dynesty), so those figures can be compared side by side. All other plots
-    keep their own per-waveform autoscaling.
+    ratio_limits = {'xlim': ..., 'ylim': ...} and speedup_xlim = (lo, hi) are
+    shared across waveforms and applied only to the time-ratio vs likelihood-ratio
+    plot and the parallelisation-speedup histogram respectively, so those figures
+    can be compared side by side. All other plots keep their own per-waveform
+    autoscaling.
     """
     waveform = prep['waveform']
     output_dir = prep['output_dir']
@@ -2395,7 +2434,7 @@ def generate_waveform_plots(prep: dict, ratio_limits: dict):
         plot_time_vs_likelihood_evals(sampler_data, bilby_data, common_events, subset_dir,
                                       pass_per_sampler=pps, failed_per_sampler=fps)
         plot_parallelisation_speedup(sampler_data, bilby_data, common_events, subset_dir,
-                                     pass_per_sampler=pps)
+                                     pass_per_sampler=pps, xlim=speedup_xlim)
         plot_time_ratio_vs_likelihood_ratio(sampler_data, bilby_data, common_events, subset_dir,
                                             pass_per_sampler=pps, failed_per_sampler=fps,
                                             xlim=ratio_limits['xlim'], ylim=ratio_limits['ylim'])
@@ -2455,13 +2494,16 @@ def main():
     # plot, computed across all waveforms so those figures can be compared
     # side by side. All other plots keep per-waveform autoscaling.
     ratio_limits = compute_ratio_axis_limits(preps)
+    speedup_xlim = compute_speedup_axis_limits(preps)
     print(f"\n{'=' * 60}")
     print("Shared axis limits for time_ratio_vs_likelihood_ratio across waveforms:")
     print(f"  xlim={ratio_limits['xlim']}, ylim={ratio_limits['ylim']}")
+    print("Shared x-axis limit for parallelisation_speedup across waveforms:")
+    print(f"  xlim={speedup_xlim}")
 
     # Pass 2: generate plots for each waveform.
     for prep in preps:
-        generate_waveform_plots(prep, ratio_limits)
+        generate_waveform_plots(prep, ratio_limits, speedup_xlim)
 
     print(f"\nDone. Processed {len(preps)} waveform(s): "
           f"{', '.join(p['waveform'] for p in preps)}")
