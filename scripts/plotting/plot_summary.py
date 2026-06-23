@@ -33,6 +33,7 @@ from bilby.gw.result import CBCResult
 # Waveform directories to process
 WAVEFORMS = [
     "IMRPhenomXPHM",
+    "IMRPhenomPv2",
     "IMRPhenomPv2_PM",
     "IMRPhenomXAS",
 ]
