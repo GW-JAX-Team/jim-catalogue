@@ -4,6 +4,7 @@ BlackJAX nested sampling with acceptance walk kernel.
 """
 import os
 import json
+import shutil
 import jax
 import pandas as pd
 
@@ -146,5 +147,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         json.dump(metadata, f, indent=4)
 
     print(f"Saved results to: {output_file}")
+
+    shutil.rmtree(os.path.join(output_dir, "jax_cache"), ignore_errors=True)
 
     return

@@ -4,6 +4,7 @@ BlackJAX Nested Slice Sampling (NSS).
 """
 import os
 import json
+import shutil
 import jax
 import pandas as pd
 
@@ -157,5 +158,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
 
     print(f"\nSaved results to: {output_file}")
     print(f"Saved metadata to: {metadata_file}")
+
+    shutil.rmtree(os.path.join(output_dir, "jax_cache"), ignore_errors=True)
 
     return

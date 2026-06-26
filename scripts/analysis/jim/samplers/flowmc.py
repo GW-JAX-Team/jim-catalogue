@@ -4,6 +4,7 @@ flowMC sampler for jim-catalogue.
 """
 import os
 import json
+import shutil
 import traceback
 import jax
 import jax.numpy as jnp
@@ -612,5 +613,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         print(f"Saved NF comparison plot to: {nf_comparison_path}")
     except Exception as e:
         print(f"Warning: Could not generate NF comparison plot: {e}")
+
+    shutil.rmtree(os.path.join(output_dir, "jax_cache"), ignore_errors=True)
 
     return
