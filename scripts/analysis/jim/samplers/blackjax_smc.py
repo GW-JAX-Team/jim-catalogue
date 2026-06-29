@@ -146,6 +146,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'final_cov_scale': final_cov_scale,
         'target_acceptance_rate': target_acceptance_rate,
         'scale_adaptation_gain': scale_adaptation_gain,
+        'batch_size': batch_size,  # 0 = full vmap; >0 = lax.map sub-batch size
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
