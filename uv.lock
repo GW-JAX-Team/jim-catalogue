@@ -513,6 +513,19 @@ wheels = [
 ]
 
 [[package]]
+name = "curved-text"
+version = "0.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7b/e5/46e91d0d4fddbe29b54339bf81ca4c03112cf444048f50e856adbc9da99d/curved_text-0.5.0.tar.gz", hash = "sha256:ea1f94ea9992af022684952e2fab3164e4376b256990bfadc834390d701f5a0c", size = 36334, upload-time = "2026-06-24T22:11:42.838Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0b/74/5e52a8f606b5d832334ad49843896615ad146ef12c6d3b9d7b7cf1c87362/curved_text-0.5.0-py3-none-any.whl", hash = "sha256:2e4762f0c5c78b02a4c24cceb077e78077be866ff8db13f1c52969087b43ad7a", size = 20959, upload-time = "2026-06-24T22:11:41.484Z" },
+]
+
+[[package]]
 name = "cycler"
 version = "0.12.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1065,6 +1078,7 @@ dependencies = [
     { name = "bilby", extra = ["gw"] },
     { name = "bilby-pipe" },
     { name = "blackjax" },
+    { name = "curved-text" },
     { name = "flowmc" },
     { name = "h5py" },
     { name = "jax", extra = ["cuda12"] },
@@ -1073,6 +1087,7 @@ dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "pandas" },
+    { name = "pesummary" },
     { name = "ripplegw" },
     { name = "scipy" },
     { name = "seaborn" },
@@ -1085,6 +1100,7 @@ requires-dist = [
     { name = "bilby", extras = ["gw"], specifier = "==2.8.0" },
     { name = "bilby-pipe" },
     { name = "blackjax", git = "https://github.com/GW-JAX-Team/blackjax.git?rev=d045517b1fc7b7879c2adb28effc1f2ddda2d1c9" },
+    { name = "curved-text", specifier = ">=0.5.0" },
     { name = "flowmc", specifier = "==0.6.0" },
     { name = "h5py", specifier = "==3.16.0" },
     { name = "jax", extras = ["cuda12"], specifier = "==0.10.2" },
@@ -1093,6 +1109,7 @@ requires-dist = [
     { name = "matplotlib", specifier = "==3.10.9" },
     { name = "numpy", specifier = ">=2.3" },
     { name = "pandas", specifier = "==3.0.3" },
+    { name = "pesummary", specifier = ">=1.6.4" },
     { name = "ripplegw", specifier = "==0.2.0" },
     { name = "scipy", specifier = "==1.18.0" },
     { name = "seaborn", specifier = "==0.13.2" },
@@ -1882,6 +1899,29 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/31/89/8fc1c268969fac43688d65fd92e67df24bd128d53cb4d2eee534cd307399/pandas-3.0.3-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:9c39be2d709d01fa972a0cabc522389fceca4f3969332ba25a7d6c5802cf976a", size = 11828897, upload-time = "2026-05-11T18:54:17.146Z" },
     { url = "https://files.pythonhosted.org/packages/56/3b/e7d20dea247a3e6dc0bd8a6953854afbedc03951def4e7371e05e7263e25/pandas-3.0.3-cp314-cp314t-win_amd64.whl", hash = "sha256:4db8c527972a821cf5286b40ccc57642a39bc62e62022b42f99f8a67fca8c3a1", size = 10900855, upload-time = "2026-05-11T18:54:19.72Z" },
     { url = "https://files.pythonhosted.org/packages/0f/54/68a0978d1ef8502b8492099beaa6e7a0c1b32e3b5d4f677f5810cb08711c/pandas-3.0.3-cp314-cp314t-win_arm64.whl", hash = "sha256:b2c95f8bfc1ee412bf482605d7bfd30c12d1d26bd59fdd91efeef1d4718decb1", size = 9466464, upload-time = "2026-05-11T18:54:22.754Z" },
+]
+
+[[package]]
+name = "pesummary"
+version = "1.6.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "astropy" },
+    { name = "corner" },
+    { name = "gwpy" },
+    { name = "h5py" },
+    { name = "lalsuite" },
+    { name = "ligo-gracedb" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "pygments" },
+    { name = "scipy" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/71/f1/eda0d99f148d908ae15d7155698b3cb076277bfbeab783f4946af714c9be/pesummary-1.6.4.tar.gz", hash = "sha256:e1ad83096c5fb8d7a2e25c008e413f3e917ff708d7f299566cceff0fd3c0e9d3", size = 1434053, upload-time = "2026-05-21T16:27:49.387Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0b/a1/c6b265fcce68d99b3d1db06cba00d731cd65bad7aee2d3a023baf2862467/pesummary-1.6.4-py3-none-any.whl", hash = "sha256:2fcd1d8aac70ca1cf14de03194424b6268ebe0ada1f5399e9e45433bbc9edef3", size = 1101170, upload-time = "2026-05-21T16:27:47.294Z" },
 ]
 
 [[package]]

@@ -45,6 +45,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import seaborn as sns
+from curved_text import curved_text
 
 DPI = 150
 
@@ -242,32 +243,83 @@ def plot_M_violin(df: pd.DataFrame, plots_dir: Path) -> None:
 # Plots 2a / 2b: speedup decomposition
 # ---------------------------------------------------------------------------
 
-def _draw_reference_lines(ax, all_x: pd.Series, all_y: pd.Series):
-    """Draw reference lines at x=1 and y=1 and return axis limits."""
-    x_lo = 10 ** (np.log10(all_x.min()) - 0.4)
-    x_hi = 10 ** (np.log10(all_x.max()) + 0.4)
-    y_lo = 10 ** (np.log10(all_y.min()) - 0.4)
-    y_hi = 10 ** (np.log10(all_y.max()) + 0.4)
+# Fixed axis limits shared across every speedup-decomposition plot (by
+# waveform and by sampler alike — both groupings are drawn from the same
+# pooled dataset, so one shared range applies to all 8 plots). Computed once
+# from the full dataset's min/max eval_ratio and per_eval_ratio, with 0.4 dex
+# of padding on each side, then hardcoded: the underlying run data is final
+# and won't change, and a fixed range keeps all plots directly comparable.
+_DECOMP_XLIM = (0.1282, 57.62)
+_DECOMP_YLIM = (0.0036862941589315703, 1.152679871788715)
+
+
+def _draw_reference_lines(ax):
+    """Draw reference lines at x=1 and y=1."""
     ax.axvline(1, color="k", lw=0.8, linestyle="--", alpha=0.4)
     ax.axhline(1, color="k", lw=0.8, linestyle="--", alpha=0.4)
-    return x_lo, x_hi, y_lo, y_hi
 
 
-def _decomp_ax_style(ax, x_lo, x_hi, y_lo, y_hi):
+def _decomp_ax_style(ax):
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlim(x_lo, x_hi)
-    ax.set_ylim(y_lo, y_hi)
+    ax.set_xlim(*_DECOMP_XLIM)
+    ax.set_ylim(*_DECOMP_YLIM)
     ax.set_xlabel(_DECOMP_XLABEL, fontsize=11)
     ax.set_ylabel(_DECOMP_YLABEL, fontsize=11)
     ax.grid(True, alpha=0.25, which="both", linestyle="--")
 
 
+def _draw_speedup_lines(ax):
+    """Draw diagonal lines of constant total runtime ratio T_JAX / T_dynesty.
+
+    x = N_JAX / N_dynesty and y = (T/N)_JAX / (T/N)_dynesty (see module
+    docstring), so their *product* is exactly the total runtime ratio:
+        x * y = (N_JAX/N_dynesty) * (T_JAX/N_JAX) / (T_dynesty/N_dynesty)
+              = T_JAX / T_dynesty
+    A line of constant x*y = n therefore marks "Jim took n times as long as
+    dynesty" (n < 1 is a speedup); on log-log axes it's a straight line of
+    slope -1. One line is drawn per decade spanning the visible x*y range.
+    Each segment's endpoints are the exact analytic intersection of y = n/x
+    with the axes box, so every line reaches all the way to the plot edge.
+    Labels are anchored at the highest-x point still in view (curved-text),
+    following the line's actual on-screen angle under log-log scaling.
+    """
+    x_lo, x_hi = _DECOMP_XLIM
+    y_lo, y_hi = _DECOMP_YLIM
+    n_lo = x_lo * y_lo
+    n_hi = x_hi * y_hi
+    log_lo = np.floor(np.log10(n_lo))
+    log_hi = np.ceil(np.log10(n_hi))
+    n_values = 10 ** np.arange(log_lo, log_hi + 1e-9, 1.0)
+
+    for n in n_values:
+        # y = n/x is monotonically decreasing, so it enters the box through
+        # its left edge (x_lo) or top edge (n/y_hi), whichever is reached
+        # first, and exits through its right edge (x_hi) or bottom edge
+        # (n/y_lo), whichever is reached first.
+        x_start = max(x_lo, n / y_hi)
+        x_end = min(x_hi, n / y_lo)
+        if x_start >= x_end:
+            continue
+        x_seg = np.geomspace(x_start, x_end, 20)
+        y_seg = n / x_seg
+        ax.plot(x_seg, y_seg, color="gray", lw=0.8, linestyle=":",
+                 alpha=0.6, zorder=1)
+        # Anchor the label's end near the highest-x point still in view
+        # (x_seg is ordered low-to-high), rather than the segment midpoint,
+        # which tends to land on top of the scatter points. pos=0.90 (not
+        # 1.0) leaves a small margin so the label sits inside the axes
+        # instead of exactly on its edge: clip_on=False avoids clipping there
+        # but makes savefig(bbox_inches="tight") hang trying to size the
+        # figure around an effectively unbounded text extent.
+        curved_text(ax, x_seg, y_seg, f"{n:g}" + r"$\times$",
+                    pos=0.90, anchor="end", offset=5.0,
+                    color="gray", fontsize=6.5, zorder=3)
+
+
 def plot_speedup_by_waveform(df: pd.DataFrame, plots_dir: Path) -> None:
     """One decomposition scatter per waveform; points coloured by sampler."""
     df_dec = df.dropna(subset=["eval_ratio", "per_eval_ratio"])
-    all_x = 1.0 / df_dec["eval_ratio"]
-    all_y = 1.0 / df_dec["per_eval_ratio"]
     smp_present = [s for s in SAMPLER_ORDER if s in df_dec["sampler"].values]
 
     for waveform in WF_ORDER:
@@ -291,10 +343,11 @@ def plot_speedup_by_waveform(df: pd.DataFrame, plots_dir: Path) -> None:
             ax.scatter(1.0 / sub["eval_ratio"], 1.0 / sub["per_eval_ratio"],
                        color=COLORS[sampler], s=35, alpha=0.6, linewidths=0)
 
-        x_lo, x_hi, y_lo, y_hi = _draw_reference_lines(ax, all_x, all_y)
-        _decomp_ax_style(ax, x_lo, x_hi, y_lo, y_hi)
+        _draw_reference_lines(ax)
+        _decomp_ax_style(ax)
+        _draw_speedup_lines(ax)
         ax.set_title(WF_LABELS[waveform], fontsize=12)
-        ax.legend(handles=legend_handles, loc="upper left", fontsize=9)
+        ax.legend(handles=legend_handles, loc="upper right", fontsize=9)
 
         fig.tight_layout()
         out = plots_dir / f"speedup_decomposition_wf_{WF_FNAME[waveform]}.pdf"
@@ -306,8 +359,6 @@ def plot_speedup_by_waveform(df: pd.DataFrame, plots_dir: Path) -> None:
 def plot_speedup_by_sampler(df: pd.DataFrame, plots_dir: Path) -> None:
     """One decomposition scatter per sampler; points coloured by waveform."""
     df_dec = df.dropna(subset=["eval_ratio", "per_eval_ratio"])
-    all_x = 1.0 / df_dec["eval_ratio"]
-    all_y = 1.0 / df_dec["per_eval_ratio"]
     wf_present = [w for w in WF_ORDER if w in df_dec["waveform"].values]
 
     for sampler in SAMPLER_ORDER:
@@ -331,10 +382,11 @@ def plot_speedup_by_sampler(df: pd.DataFrame, plots_dir: Path) -> None:
             ax.scatter(1.0 / sub["eval_ratio"], 1.0 / sub["per_eval_ratio"],
                        color=WF_COLORS[waveform], s=35, alpha=0.6, linewidths=0)
 
-        x_lo, x_hi, y_lo, y_hi = _draw_reference_lines(ax, all_x, all_y)
-        _decomp_ax_style(ax, x_lo, x_hi, y_lo, y_hi)
+        _draw_reference_lines(ax)
+        _decomp_ax_style(ax)
+        _draw_speedup_lines(ax)
         ax.set_title(SAMPLER_NAMES[sampler], fontsize=12)
-        ax.legend(handles=legend_handles, loc="upper left", fontsize=9)
+        ax.legend(handles=legend_handles, loc="upper right", fontsize=9)
 
         fig.tight_layout()
         out = plots_dir / f"speedup_decomposition_smp_{SAMPLER_FNAME[sampler]}.pdf"
