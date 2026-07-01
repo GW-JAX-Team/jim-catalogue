@@ -89,22 +89,17 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
         ess_ratios: list      = []
 
         for event in common_events:
-            bt = bilby_times.get(event, 0.0)
-            be = bilby_evals.get(event, 0)
-            st = data.runtime_minutes.get(event, 0.0)
-            se = data.n_likelihood_evals.get(event, 0)
+            bt = bilby_times[event]
+            be = bilby_evals[event]
+            st = data.runtime_minutes[event]
+            se = data.n_likelihood_evals[event]
+            bess = bilby_ess[event]
+            sess = data.ess[event]
 
-            if bt > 0 and st > 0:
-                rt_ratios.append(st / bt)
-            if be > 0 and se > 0:
-                nl_ratios.append(se / be)
-            if bt > 0 and be > 0 and st > 0 and se > 0:
-                per_eval_ratios.append((st / se) / (bt / be))
-
-            bess = bilby_ess.get(event, 0.0)
-            sess = data.ess.get(event, 0.0)
-            if bess > 0 and sess > 0:
-                ess_ratios.append(sess / bess)
+            rt_ratios.append(st / bt)
+            nl_ratios.append(se / be)
+            per_eval_ratios.append((st / se) / (bt / be))
+            ess_ratios.append(sess / bess)
 
         n_pass = len(pass_per_sampler.get(sampler, set()))
 
