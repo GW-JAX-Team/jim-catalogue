@@ -6,459 +6,45 @@ This script creates a suite of summary plots comparing sampler performance
 against Bilby reference results, for each waveform in WAVEFORMS.
 
 Usage:
-    python plot_summary.py                       # all waveforms in WAVEFORMS
-    python plot_summary.py -w IMRPhenomXPHM      # a subset of waveforms
+    python plot_per_wf_summary.py                       # all waveforms in WAVEFORMS
+    python plot_per_wf_summary.py -w IMRPhenomXPHM      # a subset of waveforms
 
 Output: plots/{waveform}/summary/{all,pass}/{plot_name}.pdf
 """
 
 import argparse
-import json
-import re
+import sys
 from pathlib import Path
-from dataclasses import dataclass, field
-from typing import Optional
+
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+
+from common import (
+    WAVEFORMS,
+    SAMPLER_RUN_IDS,
+    BASE_DIR,
+    DPI,
+    JSD_FLAGGING_THRESHOLD,
+    COLORS,
+    SAMPLER_NAMES,
+    MARKERS,
+    PARAM_LABELS,
+    SamplerData,
+    normalize_param_name,
+    load_sampler_data,
+    load_bilby_data,
+    load_bilby_single_eval_times,
+    get_common_events,
+    get_pass_events,
+    get_pass_events_per_sampler,
+    fill_missing_n_detectors,
+)
 
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from seaborn import color_palette
-from bilby.gw.result import CBCResult
-
-# =============================================================================
-# Configuration - Modify these variables to select runs for summary plots
-# =============================================================================
-
-# Waveform directories to process
-WAVEFORMS = [
-    "IMRPhenomXPHM",
-    "IMRPhenomPv2",
-    "IMRPhenomPv2_PM",
-    "IMRPhenomXAS",
-]
-
-# Sampler run IDs to include in summary plots
-# Set to None to use the most recent run for each sampler
-SAMPLER_RUN_IDS = {
-    'flowmc': 'batch_NTL-20',
-    'blackjax-ns-aw': 'batch_Nlive-1k',
-    'blackjax-smc': 'batch_Nparti-5k_TESS-10k',
-    'blackjax-nss': 'batch_Nlive-1k',
-}
-
-# Base directory for the project
-BASE_DIR = Path.home() / "projects/jim-catalogue"
-
-# =============================================================================
-# Fixed settings
-# =============================================================================
-
-DPI = 150
-
-# JSD flagging threshold — must match JSD_THRESHOLD in plot_diagnostics.py
-JSD_FLAGGING_THRESHOLD = 0.1
-
-# Consistent colors from seaborn colorblind palette
-palette = color_palette("colorblind")
-COLORS = {
-    'flowmc': palette[0],
-    'blackjax-ns-aw': palette[2],
-    'blackjax-smc': palette[1],
-    'blackjax-nss': palette[4],
-    'bilby': palette[7],
-}
-
-SAMPLER_NAMES = {
-    'flowmc': 'flowMC',
-    'blackjax-ns-aw': 'BlackJAX NS AW',
-    'blackjax-smc': 'BlackJAX SMC',
-    'blackjax-nss': 'BlackJAX NSS',
-    'bilby': 'dynesty'
-}
-
-# Marker styles for 2 vs 3 detectors
-MARKERS = {
-    1: 'o',
-    2: '^',
-    3: 's',
-}
-
-# Parameter labels for plots
-PARAM_LABELS = {
-    'chirp_mass': r'$\mathcal{M}$',
-    'mass_ratio': r'$q$',
-    'a_1': r'$a_1$',
-    'a_2': r'$a_2$',
-    'tilt_1': r'$\theta_1$',
-    'tilt_2': r'$\theta_2$',
-    'phi_jl': r'$\phi_{JL}$',
-    'phi_12': r'$\phi_{12}$',
-    'theta_jn': r'$\theta_{JN}$',
-    'luminosity_distance': r'$d_L$',
-    'ra_or_azimuth': r'$\alpha / \epsilon$',
-    'dec_or_zenith': r'$\delta / \kappa$',
-    'time': r'$t$',
-    'phase': r'$\phi_c$',
-    'psi': r'$\psi$',
-    'logL': r'$\log\mathcal{L}$',
-}
-
-
-def normalize_param_name(param_name: str) -> str:
-    """Normalize parameter names for consistent comparison.
-    
-    Maps time parameters (geocent_time, H1_time, etc.) to 'time',
-    ra/azimuth to 'ra_or_azimuth', and dec/zenith to 'dec_or_zenith'.
-    
-    Args:
-        param_name: Original parameter name
-        
-    Returns:
-        Normalized parameter name
-    """
-    # Time parameters
-    if param_name in ['geocent_time', 'H1_time', 'L1_time', 'V1_time']:
-        return 'time'
-    
-    # Sky location parameters
-    if param_name in ['ra', 'azimuth']:
-        return 'ra_or_azimuth'
-    if param_name in ['dec', 'zenith']:
-        return 'dec_or_zenith'
-    
-    # All other parameters unchanged
-    return param_name
-
-
-@dataclass
-class SamplerData:
-    """Container for sampler run data."""
-    sampler: str
-    run_id: str
-    events: list = field(default_factory=list)
-    # Per-event data (keyed by event name)
-    runtime_minutes: dict = field(default_factory=dict)
-    n_likelihood_evals: dict = field(default_factory=dict)
-    ess: dict = field(default_factory=dict)  # Scalar ESS or min ESS across params
-    ess_per_param: dict = field(default_factory=dict)  # ESS per parameter (normalized names)
-    log_evidence: dict = field(default_factory=dict)
-    log_evidence_err: dict = field(default_factory=dict)
-    js_divergences: dict = field(default_factory=dict)  # Per-parameter JSD (normalized names)
-    n_detectors: dict = field(default_factory=dict)
-    network_snr: dict = field(default_factory=dict)  # Network matched-filter SNR from Bilby posterior
-    passed: dict = field(default_factory=dict)  # Per-event pass/fail: True = not flagged
-    single_eval_time: dict = field(default_factory=dict)  # Bilby single-CPU likelihood-eval time (s)
-
-
-def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) -> Optional[SamplerData]:
-    """Load all available data for a sampler run."""
-    run_dir = base_dir / "outdir" / waveform / sampler / run_id
-    if not run_dir.exists():
-        print(f"  Warning: Run directory not found: {run_dir}")
-        return None
-    
-    data = SamplerData(sampler=sampler, run_id=run_id)
-    
-    # Get list of events
-    event_dirs = [d for d in run_dir.iterdir() if d.is_dir() and d.name != 'slurm_logs']
-
-    for event_dir in event_dirs:
-        event = event_dir.name
-        metadata_file = event_dir / "metadata.json"
-        
-        if not metadata_file.exists():
-            print(f"  Warning: No metadata for {sampler}/{run_id}/{event}")
-            continue
-        
-        data.events.append(event)
-        
-        # Load metadata
-        with open(metadata_file) as f:
-            meta = json.load(f)
-        
-        # Runtime
-        if 'sampling_time_minutes' in meta:
-            data.runtime_minutes[event] = meta['sampling_time_minutes']
-        else:
-            print(f"  Warning: Missing 'sampling_time_minutes' for {sampler}/{run_id}/{event}")
-        
-        # Number of likelihood evaluations
-        if 'n_likelihood_evaluations' in meta:
-            data.n_likelihood_evals[event] = meta['n_likelihood_evaluations']
-        else:
-            print(f"  Warning: Missing 'n_likelihood_evaluations' for {sampler}/{run_id}/{event}")
-        
-        # Effective sample size
-        if 'effective_sample_size' in meta:
-            ess = meta['effective_sample_size']
-            if isinstance(ess, dict):
-                # flowMC stores ESS per parameter - normalize parameter names
-                normalized_ess = {normalize_param_name(k): v for k, v in ess.items()}
-                data.ess_per_param[event] = normalized_ess
-                data.ess[event] = min(normalized_ess.values())  # Use min ESS
-            else:
-                data.ess[event] = ess
-        elif 'kish_ess' in meta:
-            data.ess[event] = meta['kish_ess']
-        else:
-            print(f"  Warning: Missing ESS for {sampler}/{run_id}/{event}")
-        
-        # Evidence (for NS/SMC)
-        if 'logZ' in meta:
-            data.log_evidence[event] = meta['logZ']
-        if 'logZ_err' in meta:
-            data.log_evidence_err[event] = meta['logZ_err']
-    
-    # Load JS divergences from plots directory
-    js_file = base_dir / "plots" / waveform / sampler / run_id / "js_divergences.csv"
-    if js_file.exists():
-        js_df = pd.read_csv(js_file)
-        for _, row in js_df.iterrows():
-            event = row['event']
-            # Pass/fail status from flagged column
-            if 'flagged' in js_df.columns:
-                data.passed[event] = not bool(row['flagged'])
-            # Get all parameter columns (excluding 'event' and 'flagged')
-            param_cols = [c for c in js_df.columns if c not in ['event', 'flagged']]
-            # Normalize parameter names
-            js_dict = {normalize_param_name(p): row[p] for p in param_cols if pd.notna(row[p])}
-            data.js_divergences[event] = js_dict
-    
-    return data
-
-
-def load_bilby_data(waveform: str, base_dir: Path) -> SamplerData:
-    """Load Bilby reference data.
-    
-    Loads ESS per parameter (with normalized names) from Bilby results.
-    Uses cached data if available to speed up loading.
-    """
-    bilby_dir = base_dir / "outdir" / waveform / "bilby"
-    data = SamplerData(sampler='bilby', run_id='reference')
-    
-    if not bilby_dir.exists():
-        return data
-    
-    # Check for cached data
-    cache_file = base_dir / "plots" / waveform / "summary" / "bilby_stats.json"
-    
-    # Check if cache exists and is newer than all result files
-    if cache_file.exists():
-        try:
-            # Get cache modification time
-            cache_mtime = cache_file.stat().st_mtime
-            
-            # Check if any result file is newer than cache
-            result_files = list(bilby_dir.glob("*/result/*_result.hdf5"))
-            cache_valid = all(f.stat().st_mtime < cache_mtime for f in result_files)
-            
-            if cache_valid:
-                print("  Loading from cache...")
-                with open(cache_file, 'r') as f:
-                    cache = json.load(f)
-                
-                # Reconstruct SamplerData from cache
-                data.events = cache['events']
-                data.runtime_minutes = cache['runtime_minutes']
-                data.n_likelihood_evals = cache['n_likelihood_evals']
-                data.ess = cache['ess']
-                data.log_evidence = cache['log_evidence']
-                data.log_evidence_err = cache['log_evidence_err']
-                data.n_detectors = cache['n_detectors']
-                data.network_snr = cache.get('network_snr', {})
-                
-                return data
-        except Exception as e:
-            print(f"  Warning: Failed to load cache: {e}")
-            print("  Reloading from HDF5 files...")
-    
-    # Load from HDF5 files
-    event_dirs = [d for d in bilby_dir.iterdir() if d.is_dir() and d.name != 'slurm_logs']
-    
-    for event_dir in event_dirs:
-        event = event_dir.name
-        result_files = list((event_dir / "result").glob("*_result.hdf5"))
-        
-        if not result_files:
-            continue
-        
-        data.events.append(event)
-        
-        try:
-            res = CBCResult.from_hdf5(str(result_files[0]))
-            
-            # Evidence (use Bayes factor which is signal evidence)
-            if hasattr(res, 'log_bayes_factor') and res.log_bayes_factor is not None:
-                data.log_evidence[event] = res.log_bayes_factor
-            if hasattr(res, 'log_evidence_err') and res.log_evidence_err is not None:
-                data.log_evidence_err[event] = res.log_evidence_err
-            
-            # Sampling time (convert from timedelta string to minutes)
-            if hasattr(res, 'sampling_time') and res.sampling_time is not None:
-                # sampling_time is a timedelta, convert to minutes
-                total_seconds = res.sampling_time.total_seconds()
-                data.runtime_minutes[event] = total_seconds / 60.0
-            
-            # Number of likelihood evaluations
-            if hasattr(res, 'num_likelihood_evaluations') and res.num_likelihood_evaluations is not None:
-                data.n_likelihood_evals[event] = res.num_likelihood_evaluations
-            
-            # Get number of detectors from detectors list
-            if 'command_line_args' in res.meta_data:
-                if 'detectors' in res.meta_data['command_line_args']:
-                    detectors = res.meta_data['command_line_args']['detectors']
-                    n_det = len(detectors)
-                    data.n_detectors[event] = n_det
-            
-            # Calculate ESS per parameter from posterior (with normalized names)
-            if hasattr(res, 'posterior') and res.posterior is not None:
-                # For Bilby/dynesty, ESS is just the number of samples (same for all params)
-                n_samples = len(res.posterior)
-                data.ess[event] = n_samples
-
-                # Network matched-filter SNR: median of sqrt(sum_det(|rho_mf|^2))
-                # Uses matched-filter SNR (not optimal) as it reflects the actual
-                # observed signal strength in the data, i.e. how noisy the event is.
-                mf_snr_cols = [c for c in res.posterior.columns if c.endswith('_matched_filter_snr')]
-                if mf_snr_cols:
-                    snr_sq = sum(
-                        np.abs(res.posterior[c].values) ** 2
-                        for c in mf_snr_cols
-                    )
-                    data.network_snr[event] = float(np.median(np.sqrt(snr_sq)))
-
-        except Exception as e:
-            print(f"  Warning: Failed to load Bilby result for {event}: {e}")
-            continue
-    
-    # Save to cache
-    try:
-        cache_file.parent.mkdir(parents=True, exist_ok=True)
-        # Convert numpy types to Python types for JSON serialization
-        cache = {
-            'events': data.events,
-            'runtime_minutes': {k: float(v) for k, v in data.runtime_minutes.items()},
-            'n_likelihood_evals': {k: int(v) for k, v in data.n_likelihood_evals.items()},
-            'ess': {k: float(v) for k, v in data.ess.items()},
-            'log_evidence': {k: float(v) for k, v in data.log_evidence.items()},
-            'log_evidence_err': {k: float(v) for k, v in data.log_evidence_err.items()},
-            'n_detectors': {k: int(v) for k, v in data.n_detectors.items()},
-            'network_snr': {k: float(v) for k, v in data.network_snr.items()},
-        }
-        with open(cache_file, 'w') as f:
-            json.dump(cache, f, indent=2)
-        print(f"  Saved cache to: {cache_file}")
-    except Exception as e:
-        print(f"  Warning: Failed to save cache: {e}")
-    
-    return data
-
-
-# Bilby logs e.g. "Single likelihood evaluation took 1.394e-03 s" in the analysis .err
-_SINGLE_EVAL_RE = re.compile(r"Single likelihood evaluation took\s+([0-9.eE+-]+)\s*s")
-
-
-def load_bilby_single_eval_times(waveform: str, base_dir: Path) -> dict:
-    """Parse the single-CPU likelihood-evaluation time (seconds) bilby logs per event.
-
-    Before sampling, bilby times 100 likelihood evaluations on a single core and
-    logs the average as 'Single likelihood evaluation took X s' to the analysis
-    .err file (bilby base_sampler._time_likelihood). This is a clean serial,
-    batch-1, no-pool, per-event, per-waveform likelihood cost — a usable proxy
-    for the intrinsic per-evaluation cost (τ). Returns {event: seconds}.
-
-    Cached to plots/{waveform}/bilby_single_eval_times.json (logs are immutable
-    once a run finishes; delete the cache to force a re-parse).
-    """
-    bilby_dir = base_dir / "outdir" / waveform / "bilby"
-    times: dict = {}
-    if not bilby_dir.exists():
-        return times
-
-    cache_file = base_dir / "plots" / waveform / "bilby_single_eval_times.json"
-    if cache_file.exists():
-        try:
-            with open(cache_file) as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"  Warning: Failed to load single-eval-time cache: {e}")
-
-    for err_file in bilby_dir.glob("*/log_data_analysis/*.err"):
-        event = err_file.parent.parent.name
-        if event in times:
-            continue  # already found this event's value in another log file
-        try:
-            text = err_file.read_text(errors="ignore")
-        except Exception:
-            continue
-        m = _SINGLE_EVAL_RE.search(text)
-        if m:
-            try:
-                times[event] = float(m.group(1))
-            except ValueError:
-                continue
-
-    try:
-        cache_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(cache_file, "w") as f:
-            json.dump(times, f, indent=2)
-    except Exception as e:
-        print(f"  Warning: Failed to save single-eval-time cache: {e}")
-
-    return times
-
-
-def get_common_events(sampler_data: dict, bilby_data: SamplerData) -> list:
-    """Get events that are common across all samplers and Bilby."""
-    common = set(bilby_data.events)
-    for data in sampler_data.values():
-        if data is not None:
-            common &= set(data.events)
-    return sorted(common)
-
-
-def get_pass_events(sampler_data: dict, common_events: list) -> list:
-    """Events where every sampler's run was not flagged.
-
-    Events with no pass/fail data (no js_divergences.csv) are treated as passed.
-    Uses the intersection across all samplers so comparative plots are consistent.
-    """
-    return [
-        e for e in common_events
-        if all(
-            data is None or data.passed.get(e, True)
-            for data in sampler_data.values()
-        )
-    ]
-
-
-def get_pass_events_per_sampler(sampler_data: dict, common_events: list) -> dict:
-    """Per-sampler set of passing events within common_events.
-
-    Returns {sampler: set_of_passing_events}. Used for independent scatter plots
-    so each sampler only drops its own flagged events, not those of other samplers.
-    Events with no pass/fail data default to passed.
-    """
-    return {
-        sampler: {e for e in common_events if data is None or data.passed.get(e, True)}
-        for sampler, data in sampler_data.items()
-    }
-
-
-def fill_missing_n_detectors(sampler_data: dict, bilby_data: SamplerData):
-    """Fill missing n_detectors from Bilby data for Jim samplers.
-    
-    If a Jim sampler is missing n_detectors for an event, copy it from the
-    Bilby data for the same event.
-    """
-    for sampler, data in sampler_data.items():
-        if data is None:
-            continue
-        
-        for event in data.events:
-            if event not in data.n_detectors and event in bilby_data.n_detectors:
-                data.n_detectors[event] = bilby_data.n_detectors[event]
+from typing import Optional
 
 
 # =============================================================================
@@ -2201,6 +1787,85 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
         print(f"  Saved: {out.name}")
 
 
+def plot_runtime_ratio_histogram(sampler_data: dict, bilby_data: SamplerData,
+                                  common_events: list, output_dir: Path,
+                                  pass_per_sampler: dict = None,
+                                  xlim=None):
+    """Histogram of sampler runtime / dynesty runtime per event.
+
+    Shows how much faster (or slower) each sampler is relative to dynesty on a
+    per-event basis.  A reference line at x=1 marks equal runtime.
+
+    Output: runtime_ratio_histogram.pdf
+    """
+    print("\nPlotting runtime ratio vs dynesty histogram...")
+
+    bilby_times = bilby_data.runtime_minutes
+    if not bilby_times:
+        print("  No Bilby runtime data — skipping")
+        return
+
+    fig, ax = plt.subplots(figsize=(8, 4))
+
+    all_vals: list = []
+    sampler_vals: dict = {}
+    for sampler, data in sampler_data.items():
+        if data is None:
+            continue
+
+        sampler_events = (
+            [e for e in common_events if e in pass_per_sampler[sampler]]
+            if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+        )
+
+        vals = []
+        for event in sampler_events:
+            if event not in bilby_times or event not in data.runtime_minutes:
+                continue
+            if bilby_times[event] <= 0:
+                continue
+            vals.append(data.runtime_minutes[event] / bilby_times[event])
+
+        if not vals:
+            print(f"  Warning: No valid data points for {sampler}")
+            continue
+
+        sampler_vals[sampler] = np.array(vals)
+        all_vals.extend(vals)
+        print(f"  {sampler}: {len(vals)} events")
+
+    if not all_vals:
+        print("  No data — skipping")
+        plt.close(fig)
+        return
+
+    lo, hi = xlim if xlim is not None else (min(all_vals), max(all_vals))
+    edges = np.logspace(np.log10(lo), np.log10(hi), 25)
+
+    for sampler in sampler_data:
+        if sampler not in sampler_vals:
+            continue
+        vals = sampler_vals[sampler]
+        ax.hist(vals, bins=edges, color=COLORS[sampler], alpha=0.4,
+                histtype='stepfilled', edgecolor=COLORS[sampler], linewidth=1.2,
+                label=f"{SAMPLER_NAMES[sampler]} (N={len(vals)})")
+
+    ax.axvline(1, color='k', lw=1.0, linestyle='--', alpha=0.6, label='Equal runtime')
+    ax.set_xscale('log')
+    if xlim is not None:
+        ax.set_xlim(xlim)
+    ax.set_xlabel('Sampler Runtime / dynesty Runtime', fontsize=12)
+    ax.set_ylabel('Counts', fontsize=11)
+    ax.grid(True, alpha=0.3, linestyle='--', axis='x')
+    ax.legend(loc='best', fontsize=9)
+
+    fig.tight_layout()
+    out = output_dir / "runtime_ratio_histogram.pdf"
+    fig.savefig(out, dpi=DPI, bbox_inches='tight')
+    plt.close(fig)
+    print(f"  Saved: {out.name}")
+
+
 def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
                                  common_events: list, output_dir: Path,
                                  pass_per_sampler: Optional[dict] = None,
@@ -2431,6 +2096,9 @@ def generate_waveform_plots(prep: dict, ratio_limits: dict, speedup_xlim=None):
 
         # Independent per-sampler scatter plots (per-waveform autoscaling, except
         # the dynesty-normalised ratio plot which uses shared limits)
+        plot_runtime_ratio_histogram(sampler_data, bilby_data, common_events, subset_dir,
+                                     pass_per_sampler=pps,
+                                     xlim=ratio_limits['ylim'])
         plot_time_vs_snr(sampler_data, bilby_data, common_events, subset_dir,
                          pass_per_sampler=pps, failed_per_sampler=fps)
         plot_time_vs_bilby_time(sampler_data, bilby_data, common_events, subset_dir,
