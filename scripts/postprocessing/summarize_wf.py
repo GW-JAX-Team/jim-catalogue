@@ -56,6 +56,12 @@ class TableBlock(NamedTuple):
     samplers: tuple[str, ...] | None = None
 
 
+class TableOutput(NamedTuple):
+    filename: str
+    blocks: tuple[TableBlock, ...]
+    separate_blocks: bool = False
+
+
 SAMPLER_ORDER = (
     'flowmc',
     'blackjax-ns-aw',
@@ -76,10 +82,10 @@ TABLE_SPECS: dict[str, tuple[TableBlock, ...]] = {
     ),
 }
 
-TABLE_OUTPUTS: dict[str, tuple[tuple[str, tuple[TableBlock, ...]], ...]] = {
+TABLE_OUTPUTS: dict[str, tuple[TableOutput, ...]] = {
     'results-main': (
-        ('results-main-xphm-rows.tex', (TableBlock('IMRPhenomXPHM'),)),
-        (
+        TableOutput('results-main-xphm-rows.tex', (TableBlock('IMRPhenomXPHM'),)),
+        TableOutput(
             'results-main-smc-rows.tex',
             (
                 TableBlock('IMRPhenomPv2', ('blackjax-smc',)),
@@ -88,7 +94,22 @@ TABLE_OUTPUTS: dict[str, tuple[tuple[str, tuple[TableBlock, ...]], ...]] = {
         ),
     ),
     'results-full': (
-        ('results-full-rows.tex', TABLE_SPECS['results-full']),
+        TableOutput(
+            'results-full-rows.tex',
+            TABLE_SPECS['results-full'],
+            separate_blocks=True,
+        ),
+    ),
+}
+
+TABLE_BOLD_GROUPS: dict[str, tuple[tuple[TableBlock, ...], ...]] = {
+    'results-main': (
+        (TableBlock('IMRPhenomXPHM'),),
+    ),
+    'results-full': (
+        (TableBlock('IMRPhenomXAS'),),
+        (TableBlock('IMRPhenomPv2'),),
+        (TableBlock('IMRPhenomXPHM'),),
     ),
 }
 
@@ -265,61 +286,71 @@ def _select_table_rows(
     return table_rows
 
 
-def _best_flags(table_rows: list[tuple[str, dict]]) -> dict[tuple[int, str], bool]:
-    flags: dict[tuple[int, str], bool] = {}
+def _best_flags(table_rows: list[tuple[str, dict]]) -> dict[tuple[str, str, str], bool]:
+    flags: dict[tuple[str, str, str], bool] = {}
 
     for metric, direction in TABLE_METRICS:
         raw_values = []
-        for idx, (_, row) in enumerate(table_rows):
+        for waveform, row in table_rows:
             if metric == 'n_pass_events':
                 value = row['n_pass_events']
             else:
                 value = row[f'{metric}_median']
             if np.isfinite(value):
-                raw_values.append((idx, float(value)))
+                raw_values.append((waveform, row['sampler'], float(value)))
 
         if not raw_values:
             continue
 
-        values = [value for _, value in raw_values]
+        values = [value for _, _, value in raw_values]
         best = max(values) if direction == 'max' else min(values)
-        for idx, value in raw_values:
-            flags[(idx, metric)] = bool(np.isclose(value, best, rtol=0, atol=1e-12))
+        for waveform, sampler, value in raw_values:
+            if np.isclose(value, best, rtol=0, atol=1e-12):
+                flags[(waveform, sampler, metric)] = True
 
+    return flags
+
+
+def _table_best_flags(
+    rows_by_waveform: dict[str, list[dict]],
+    groups: tuple[tuple[TableBlock, ...], ...],
+) -> dict[tuple[str, str, str], bool]:
+    flags: dict[tuple[str, str, str], bool] = {}
+    for group in groups:
+        flags.update(_best_flags(_select_table_rows(rows_by_waveform, group)))
     return flags
 
 
 def _format_tex_row(
     waveform: str,
     row: dict,
-    idx: int,
-    flags: dict[tuple[int, str], bool],
+    flags: dict[tuple[str, str, str], bool],
 ) -> str:
+    sampler = row['sampler']
     runtime = _format_stat(
         row,
         'runtime_speedup',
-        flags.get((idx, 'runtime_speedup'), False),
+        flags.get((waveform, sampler, 'runtime_speedup'), False),
     )
     per_eval = _format_stat(
         row,
         'per_eval_speedup',
-        flags.get((idx, 'per_eval_speedup'), False),
+        flags.get((waveform, sampler, 'per_eval_speedup'), False),
     )
     n_like = _format_stat(
         row,
         'n_likelihood_ratio',
-        flags.get((idx, 'n_likelihood_ratio'), False),
+        flags.get((waveform, sampler, 'n_likelihood_ratio'), False),
     )
     ess = _format_stat(
         row,
         'ess_ratio',
-        flags.get((idx, 'ess_ratio'), False),
+        flags.get((waveform, sampler, 'ess_ratio'), False),
     )
     n_pass = _format_n_pass(row)
-    if flags.get((idx, 'n_pass_events'), False):
+    if flags.get((waveform, sampler, 'n_pass_events'), False):
         n_pass = f'\\best{{{n_pass}}}'
     wf_label = WF_LABELS.get(waveform, waveform)
-    sampler = row['sampler']
 
     return (
         f'\\waveformname{{{wf_label}}} & \\samplername{{{sampler}}}'
@@ -331,6 +362,30 @@ def _format_tex_row(
     )
 
 
+def _format_output_lines(
+    rows_by_waveform: dict[str, list[dict]],
+    output: TableOutput,
+    flags: dict[tuple[str, str, str], bool],
+) -> list[str]:
+    lines: list[str] = []
+
+    for block in output.blocks:
+        block_rows = _select_table_rows(rows_by_waveform, (block,))
+        if not block_rows:
+            continue
+
+        if output.separate_blocks and lines:
+            lines[-1] += r' \\'
+            lines.append(r'\midrule')
+
+        for waveform, row in block_rows:
+            if lines and lines[-1] != r'\midrule':
+                lines[-1] += r' \\'
+            lines.append(_format_tex_row(waveform, row, flags))
+
+    return lines
+
+
 def write_tex_fragments(rows_by_waveform: dict[str, list[dict]], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -340,29 +395,16 @@ def write_tex_fragments(rows_by_waveform: dict[str, list[dict]], out_dir: Path) 
             print(f'No rows for {table_name} TeX fragments - skipping')
             continue
 
-        flags = _best_flags(table_rows)
-        row_index = {
-            (waveform, row['sampler']): idx
-            for idx, (waveform, row) in enumerate(table_rows)
-        }
+        flags = _table_best_flags(rows_by_waveform, TABLE_BOLD_GROUPS[table_name])
 
-        for filename, output_blocks in TABLE_OUTPUTS[table_name]:
-            output_rows = _select_table_rows(rows_by_waveform, output_blocks)
-            if not output_rows:
-                print(f'No rows for {filename} - skipping')
+        for output in TABLE_OUTPUTS[table_name]:
+            lines = _format_output_lines(rows_by_waveform, output, flags)
+            if not lines:
+                print(f'No rows for {output.filename} - skipping')
                 continue
-            lines = [
-                _format_tex_row(
-                    waveform,
-                    row,
-                    row_index[(waveform, row['sampler'])],
-                    flags,
-                )
-                for waveform, row in output_rows
-            ]
 
-            out = out_dir / filename
-            out.write_text(' \\\\\n'.join(lines) + '\n')
+            out = out_dir / output.filename
+            out.write_text('\n'.join(lines) + '\n')
             print(f'Saved: {out}')
 
 
