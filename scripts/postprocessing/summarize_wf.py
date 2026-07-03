@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""
-Compute per-waveform, per-sampler summary statistics and write TeX table rows.
+r"""
+Compute per-waveform, per-sampler summary statistics and write minimal TeX row
+fragments for the paper tables.
 
-Output: plots/summary/results_main_xphm_rows.tex
-        plots/summary/results_main_smc_rows.tex
-        plots/summary/results_full_rows.tex
+Output: plots/tables/*.tex
 
-The generated TeX files intentionally contain only table rows with values. Keep
-the table environment, tabular header, caption, label, and formatting macros in
-the paper's main TeX file.
+Each generated TeX file contains table rows only. The surrounding table,
+tabular layout, rules, caption, label, and display macros should stay in the
+main LaTeX file.
 
-For each metric, three values are written for use in A^{+b}_{-c} notation:
-median (A), upper (b = Q75-A), lower (-c = Q25-A).
+For each ratio metric, the row fragments pass three values to \stat{A}{b}{c}
+for use in A^{+b}_{c} notation: median (A), upper (b = Q75-A), lower
+(c = Q25-A).
 Metrics:
   runtime_speedup          T_bilby / T_sampler
   n_likelihood_ratio       N_sampler / N_bilby
@@ -23,12 +23,15 @@ Plus:
 Usage:
     python summarize_wf.py
     python summarize_wf.py -w IMRPhenomXAS IMRPhenomXPHM
+    python summarize_wf.py --write-csv
 """
+
+from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple
 
 import numpy as np
 
@@ -36,14 +39,21 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 from common import (
+    WAVEFORMS,
     SAMPLER_RUN_IDS,
     BASE_DIR,
+    WF_LABELS,
     WF_FNAME,
     load_sampler_data,
     load_bilby_data,
     get_common_events,
     get_pass_events_per_sampler,
 )
+
+
+class TableBlock(NamedTuple):
+    waveform: str
+    samplers: tuple[str, ...] | None = None
 
 
 SAMPLER_ORDER = (
@@ -53,25 +63,26 @@ SAMPLER_ORDER = (
     'blackjax-smc',
 )
 
-MAIN_WAVEFORM = "IMRPhenomXPHM"
-MAIN_SMC_WAVEFORMS = (
-    "IMRPhenomPv2",
-    "IMRPhenomXAS",
-)
-FULL_TABLE_WAVEFORMS = (
-    "IMRPhenomXAS",
-    "IMRPhenomPv2",
-    "IMRPhenomXPHM",
-)
-TABLE_WAVEFORMS = tuple(dict.fromkeys((MAIN_WAVEFORM, *MAIN_SMC_WAVEFORMS, *FULL_TABLE_WAVEFORMS)))
-
-METRIC_DIRECTIONS = {
-    'runtime_speedup': 'max',
-    'per_eval_speedup': 'max',
-    'n_likelihood_ratio': 'min',
-    'ess_ratio': 'max',
-    'n_pass_events': 'max',
+TABLE_SPECS: dict[str, tuple[TableBlock, ...]] = {
+    'results-main': (
+        TableBlock('IMRPhenomXPHM'),
+        TableBlock('IMRPhenomPv2', ('blackjax-smc',)),
+        TableBlock('IMRPhenomXAS', ('blackjax-smc',)),
+    ),
+    'results-full': (
+        TableBlock('IMRPhenomXAS'),
+        TableBlock('IMRPhenomPv2'),
+        TableBlock('IMRPhenomXPHM'),
+    ),
 }
+
+TABLE_METRICS: tuple[tuple[str, str], ...] = (
+    ('runtime_speedup', 'max'),
+    ('per_eval_speedup', 'max'),
+    ('n_likelihood_ratio', 'min'),
+    ('ess_ratio', 'max'),
+    ('n_pass_events', 'max'),
+)
 
 
 def _stats(arr: list) -> tuple[float, float, float]:
@@ -89,66 +100,18 @@ def _stats(arr: list) -> tuple[float, float, float]:
 
 
 def _is_finite_triplet(values: tuple[float, float, float]) -> bool:
-    return all(np.isfinite(v) for v in values)
+    return all(np.isfinite(value) for value in values)
 
 
-def _metric_command(values: tuple[float, float, float], bold: bool) -> str:
-    if not _is_finite_triplet(values):
-        return r"\text{--}"
-
-    command = "bestmetric" if bold else "metric"
-    med, up, lo = values
-    return rf"\{command}{{{med:.4f}}}{{{up:.4f}}}{{{lo:.4f}}}"
-
-
-def _best_flags(rows: list[dict]) -> dict[tuple[int, str], bool]:
-    flags: dict[tuple[int, str], bool] = {}
-
-    for metric, direction in METRIC_DIRECTIONS.items():
-        values = []
-        for row in rows:
-            value = row[metric]
-            if isinstance(value, tuple):
-                value = value[0]
-            if np.isfinite(value):
-                values.append((id(row), float(value)))
-
-        if not values:
-            continue
-
-        best_value = max(v for _, v in values) if direction == 'max' else min(v for _, v in values)
-        for row_id, value in values:
-            if np.isclose(value, best_value, rtol=0, atol=1e-12):
-                flags[(row_id, metric)] = True
-
-    return flags
-
-
-def _format_row(row: dict, flags: dict[tuple[int, str], bool]) -> str:
-    row_id = id(row)
-    runtime = _metric_command(row['runtime_speedup'], flags.get((row_id, 'runtime_speedup'), False))
-    per_eval = _metric_command(row['per_eval_speedup'], flags.get((row_id, 'per_eval_speedup'), False))
-    n_likelihood = _metric_command(row['n_likelihood_ratio'], flags.get((row_id, 'n_likelihood_ratio'), False))
-    ess = _metric_command(row['ess_ratio'], flags.get((row_id, 'ess_ratio'), False))
-    n_pass = str(row['n_pass_events'])
-    if flags.get((row_id, 'n_pass_events'), False):
-        n_pass = rf"\best{{{n_pass}}}"
-
-    return (
-        rf"\waveformname{{{WF_FNAME[row['waveform']]}}} & "
-        rf"\samplername{{{row['sampler']}}} "
-        rf"& ${runtime}$ "
-        rf"& ${per_eval}$ "
-        rf"& ${n_likelihood}$ "
-        rf"& ${ess}$ "
-        rf"& {n_pass} \\"
+def _sort_rows(rows: list[dict], sampler_order: tuple[str, ...]) -> list[dict]:
+    sampler_rank = {name: idx for idx, name in enumerate(sampler_order)}
+    return sorted(
+        rows,
+        key=lambda row: (
+            sampler_rank.get(row['sampler'], len(sampler_rank)),
+            row['sampler'],
+        ),
     )
-
-
-def _write_rows(path: Path, rows: list[dict], flags: dict[tuple[int, str], bool]) -> None:
-    text = "\n".join(_format_row(row, flags) for row in rows)
-    path.write_text(text + "\n")
-    print(f"Saved: {path}")
 
 
 def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
@@ -156,7 +119,7 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
 
     Returns a list of row dicts (one per sampler) or [] if no common events.
     """
-    print(f"\nProcessing {waveform}...")
+    print(f'\nProcessing {waveform}...')
 
     bilby_data = load_bilby_data(waveform, base_dir)
 
@@ -166,24 +129,24 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
 
     common_events = get_common_events(sampler_data, bilby_data)
     if not common_events:
-        print(f"  No common events — skipping")
+        print('  No common events - skipping')
         return []
 
     pass_per_sampler = get_pass_events_per_sampler(sampler_data, common_events)
 
     bilby_times = bilby_data.runtime_minutes
     bilby_evals = bilby_data.n_likelihood_evals
-    bilby_ess   = bilby_data.ess
+    bilby_ess = bilby_data.ess
 
     rows = []
     for sampler, data in sampler_data.items():
         if data is None:
             continue
 
-        rt_speedups: list      = []
-        nl_ratios: list        = []
+        rt_speedups: list = []
+        nl_ratios: list = []
         per_eval_speedups: list = []
-        ess_ratios: list       = []
+        ess_ratios: list = []
 
         for event in common_events:
             bt = bilby_times[event]
@@ -200,70 +163,214 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
 
         n_pass = len(pass_per_sampler.get(sampler, set()))
 
-        rt_med,  rt_up,  rt_lo  = _stats(rt_speedups)
-        nl_med,  nl_up,  nl_lo  = _stats(nl_ratios)
-        pe_med,  pe_up,  pe_lo  = _stats(per_eval_speedups)
+        rt_med, rt_up, rt_lo = _stats(rt_speedups)
+        nl_med, nl_up, nl_lo = _stats(nl_ratios)
+        pe_med, pe_up, pe_lo = _stats(per_eval_speedups)
         ess_med, ess_up, ess_lo = _stats(ess_ratios)
 
         row = {
-            'waveform':                       waveform,
-            'sampler':                        sampler,
-            'runtime_speedup':                (rt_med, rt_up, rt_lo),
-            'n_likelihood_ratio':             (nl_med, nl_up, nl_lo),
-            'per_eval_speedup':               (pe_med, pe_up, pe_lo),
-            'ess_ratio':                      (ess_med, ess_up, ess_lo),
-            'n_pass_events':                  n_pass,
+            'sampler': sampler,
+            'runtime_speedup_median': rt_med,
+            'runtime_speedup_upper': rt_up,
+            'runtime_speedup_lower': rt_lo,
+            'n_likelihood_ratio_median': nl_med,
+            'n_likelihood_ratio_upper': nl_up,
+            'n_likelihood_ratio_lower': nl_lo,
+            'per_eval_speedup_median': pe_med,
+            'per_eval_speedup_upper': pe_up,
+            'per_eval_speedup_lower': pe_lo,
+            'ess_ratio_median': ess_med,
+            'ess_ratio_upper': ess_up,
+            'ess_ratio_lower': ess_lo,
+            'n_pass_events': n_pass,
         }
         rows.append(row)
 
-        print(f"  {sampler}: N_common={len(common_events)}, N_pass={n_pass}, "
-              f"speedup={rt_med:.3f}+{rt_up:.3f}{rt_lo:.3f}, "
-              f"nl={nl_med:.3f}+{nl_up:.3f}{nl_lo:.3f}, "
-              f"per-eval speedup={pe_med:.3f}+{pe_up:.3f}{pe_lo:.3f}, "
-              f"ess={ess_med:.3f}+{ess_up:.3f}{ess_lo:.3f}")
+        print(
+            f'  {sampler}: N_common={len(common_events)}, N_pass={n_pass}, '
+            f'speedup={rt_med:.3f}+{rt_up:.3f}{rt_lo:.3f}, '
+            f'nl={nl_med:.3f}+{nl_up:.3f}{nl_lo:.3f}, '
+            f'per-eval speedup={pe_med:.3f}+{pe_up:.3f}{pe_lo:.3f}, '
+            f'ess={ess_med:.3f}+{ess_up:.3f}{ess_lo:.3f}'
+        )
 
     return rows
 
 
-def _select_rows(rows_by_waveform: dict[str, list[dict]], waveform: str, sampler: Optional[str] = None) -> list[dict]:
-    rows = rows_by_waveform.get(waveform, [])
-    if sampler is None:
-        sampler_rank = {name: idx for idx, name in enumerate(SAMPLER_ORDER)}
-        return sorted(rows, key=lambda row: sampler_rank.get(row['sampler'], len(sampler_rank)))
-    return [row for row in rows if row['sampler'] == sampler]
+def _format_float(value: float) -> str:
+    return f'{value:.4f}'
 
 
-def write_table_rows(rows_by_waveform: dict[str, list[dict]], out_dir: Path) -> None:
+def _metric_triplet(row: dict, metric: str) -> tuple[float, float, float]:
+    return (
+        row[f'{metric}_median'],
+        row[f'{metric}_upper'],
+        row[f'{metric}_lower'],
+    )
+
+
+def _format_stat(row: dict, metric: str) -> str:
+    values = _metric_triplet(row, metric)
+    if not _is_finite_triplet(values):
+        return '--'
+
+    median, upper, lower = (_format_float(value) for value in values)
+    return f'\\stat{{{median}}}{{{upper}}}{{{lower}}}'
+
+
+def _format_n_pass(row: dict) -> str:
+    return str(int(row['n_pass_events']))
+
+
+def _wrap_best(content: str, is_best: bool) -> str:
+    if is_best:
+        return f'\\best{{{content}}}'
+    return content
+
+
+def _select_table_rows(
+    rows_by_waveform: dict[str, list[dict]],
+    blocks: tuple[TableBlock, ...],
+) -> list[tuple[str, dict]]:
+    table_rows: list[tuple[str, dict]] = []
+    for block in blocks:
+        rows = rows_by_waveform.get(block.waveform, [])
+        if block.samplers is None:
+            block_rows = _sort_rows(rows, SAMPLER_ORDER)
+        else:
+            sampler_filter = set(block.samplers)
+            block_rows = _sort_rows(
+                [row for row in rows if row['sampler'] in sampler_filter],
+                block.samplers,
+            )
+
+        for row in block_rows:
+            table_rows.append((block.waveform, row))
+
+    return table_rows
+
+
+def _best_flags(table_rows: list[tuple[str, dict]]) -> dict[tuple[int, str], bool]:
+    flags: dict[tuple[int, str], bool] = {}
+
+    for metric, direction in TABLE_METRICS:
+        raw_values = []
+        for idx, (_, row) in enumerate(table_rows):
+            if metric == 'n_pass_events':
+                value = row['n_pass_events']
+            else:
+                value = row[f'{metric}_median']
+            if np.isfinite(value):
+                raw_values.append((idx, float(value)))
+
+        if not raw_values:
+            continue
+
+        values = [value for _, value in raw_values]
+        best = max(values) if direction == 'max' else min(values)
+        for idx, value in raw_values:
+            flags[(idx, metric)] = bool(np.isclose(value, best, rtol=0, atol=1e-12))
+
+    return flags
+
+
+def _block_file_name(table_name: str, block: TableBlock) -> str:
+    wf_name = WF_FNAME.get(block.waveform, block.waveform).lower()
+    parts = [table_name, wf_name]
+    if block.samplers is not None:
+        parts.extend(block.samplers)
+    return '-'.join(parts) + '.tex'
+
+
+def _format_tex_row(
+    waveform: str,
+    row: dict,
+    idx: int,
+    flags: dict[tuple[int, str], bool],
+) -> str:
+    runtime = _wrap_best(
+        _format_stat(row, 'runtime_speedup'),
+        flags.get((idx, 'runtime_speedup'), False),
+    )
+    per_eval = _wrap_best(
+        _format_stat(row, 'per_eval_speedup'),
+        flags.get((idx, 'per_eval_speedup'), False),
+    )
+    n_like = _wrap_best(
+        _format_stat(row, 'n_likelihood_ratio'),
+        flags.get((idx, 'n_likelihood_ratio'), False),
+    )
+    ess = _wrap_best(
+        _format_stat(row, 'ess_ratio'),
+        flags.get((idx, 'ess_ratio'), False),
+    )
+    n_pass = _wrap_best(
+        _format_n_pass(row),
+        flags.get((idx, 'n_pass_events'), False),
+    )
+    wf_label = WF_LABELS.get(waveform, waveform)
+    sampler = row['sampler']
+
+    return (
+        f'\\waveformname{{{wf_label}}} & \\samplername{{{sampler}}}'
+        f' & {runtime}'
+        f' & {per_eval}'
+        f' & {n_like}'
+        f' & {ess}'
+        f' & {n_pass} \\\\'
+    )
+
+
+def write_tex_fragments(rows_by_waveform: dict[str, list[dict]], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    main_xphm_rows = _select_rows(rows_by_waveform, MAIN_WAVEFORM)
-    main_smc_rows = []
-    for waveform in MAIN_SMC_WAVEFORMS:
-        main_smc_rows.extend(_select_rows(rows_by_waveform, waveform, sampler='blackjax-smc'))
-    main_rows = main_xphm_rows + main_smc_rows
-    main_flags = _best_flags(main_rows)
+    for table_name, blocks in TABLE_SPECS.items():
+        table_rows = _select_table_rows(rows_by_waveform, blocks)
+        if not table_rows:
+            print(f'No rows for {table_name} TeX fragments - skipping')
+            continue
 
-    full_rows = []
-    for waveform in FULL_TABLE_WAVEFORMS:
-        full_rows.extend(_select_rows(rows_by_waveform, waveform))
-    full_flags = _best_flags(full_rows)
+        flags = _best_flags(table_rows)
+        row_index = {
+            (waveform, row['sampler']): idx
+            for idx, (waveform, row) in enumerate(table_rows)
+        }
 
-    _write_rows(out_dir / 'results_main_xphm_rows.tex', main_xphm_rows, main_flags)
-    _write_rows(out_dir / 'results_main_smc_rows.tex', main_smc_rows, main_flags)
-    _write_rows(out_dir / 'results_full_rows.tex', full_rows, full_flags)
+        for block in blocks:
+            block_rows = _select_table_rows(rows_by_waveform, (block,))
+            if not block_rows:
+                continue
+
+            lines = [
+                _format_tex_row(
+                    waveform,
+                    row,
+                    row_index[(waveform, row['sampler'])],
+                    flags,
+                )
+                for waveform, row in block_rows
+            ]
+
+            out = out_dir / _block_file_name(table_name, block)
+            out.write_text('\n'.join(lines) + '\n')
+            print(f'Saved: {out}')
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Compute per-waveform per-sampler summary stats and write TeX table rows."
+        description='Compute per-waveform per-sampler summary stats and write TeX row fragments.'
     )
     parser.add_argument(
-        '-w', '--waveforms', nargs='+', metavar='WAVEFORM', default=TABLE_WAVEFORMS,
-        help="Waveforms to process (default: waveforms used by the paper tables)"
+        '-w', '--waveforms', nargs='+', metavar='WAVEFORM', default=WAVEFORMS,
+        help='Waveforms to process (default: all)'
     )
     parser.add_argument(
-        '--tex-dir', type=Path, default=None,
-        help="Directory for generated TeX row files (default: BASE_DIR/plots/summary)"
+        '--tex-dir', type=Path, default=BASE_DIR / 'plots' / 'tables',
+        help='Directory for generated TeX row fragments (default: plots/tables)'
+    )
+    parser.add_argument(
+        '--write-csv', action='store_true',
+        help='Also write legacy plots/{waveform}/summary/sampler_stats.csv files'
     )
     args = parser.parse_args()
 
@@ -274,10 +381,20 @@ def main() -> None:
         rows = compute_waveform_stats(wf, base_dir)
         if not rows:
             continue
+
         rows_by_waveform[wf] = rows
 
-    out_dir = args.tex_dir if args.tex_dir is not None else base_dir / 'plots' / 'summary'
-    write_table_rows(rows_by_waveform, out_dir)
+        if args.write_csv:
+            import pandas as pd
+
+            out_dir = base_dir / 'plots' / wf / 'summary'
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out = out_dir / 'sampler_stats.csv'
+            pd.DataFrame(rows).to_csv(out, index=False, float_format='%.4f')
+            print(f'Saved: {out}')
+
+    if rows_by_waveform:
+        write_tex_fragments(rows_by_waveform, args.tex_dir)
 
 
 if __name__ == '__main__':

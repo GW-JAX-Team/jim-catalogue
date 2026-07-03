@@ -14,6 +14,36 @@ import pandas as pd
 from seaborn import color_palette
 
 # =============================================================================
+# Plot style
+# =============================================================================
+
+
+def apply_prd_style() -> None:
+    """RevTeX/PRD-like plot appearance: LaTeX-rendered Computer Modern serif,
+    matching a revtex4-2 draft's body font (10pt) rather than matplotlib's
+    default sans-serif/DejaVu look. Call once, before creating any figures.
+    """
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({
+        "text.usetex": True,
+        "font.family": "serif",
+        "mathtext.fontset": "cm",
+        "font.size": 10,
+        "axes.labelsize": 10,
+        "axes.titlesize": 10,
+        "xtick.labelsize": 9,
+        "ytick.labelsize": 9,
+        "legend.fontsize": 9,
+        "axes.linewidth": 0.7,
+        "xtick.major.width": 0.7,
+        "ytick.major.width": 0.7,
+        "xtick.minor.width": 0.5,
+        "ytick.minor.width": 0.5,
+        "lines.linewidth": 1.1,
+    })
+
+
+# =============================================================================
 # Configuration
 # =============================================================================
 
@@ -47,11 +77,11 @@ COLORS = {
 }
 
 SAMPLER_NAMES = {
-    'flowmc':         'flowMC',
-    'blackjax-ns-aw': 'BlackJAX NS AW',
-    'blackjax-smc':   'BlackJAX SMC',
-    'blackjax-nss':   'BlackJAX NSS',
-    'bilby':          'dynesty',
+    'flowmc':         r'\textsc{flowMC}',
+    'blackjax-ns-aw': r'\textsc{BlackJAX} NS AW',
+    'blackjax-smc':   r'\textsc{BlackJAX} SMC',
+    'blackjax-nss':   r'\textsc{BlackJAX} NSS',
+    'bilby':          r'\textsc{dynesty}',
 }
 
 MARKERS = {

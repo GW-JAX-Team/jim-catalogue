@@ -30,7 +30,7 @@ from common import (
     MARKERS,
     PARAM_LABELS,
     SamplerData,
-    normalize_param_name,
+    apply_prd_style,
     load_sampler_data,
     load_bilby_data,
     load_bilby_single_eval_times,
@@ -41,10 +41,11 @@ from common import (
 )
 
 import numpy as np
-import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from typing import Optional
+
+apply_prd_style()
 
 
 # =============================================================================
@@ -163,7 +164,6 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
 
     samplers_plotted: set = set()
     n_dets_plotted: set = set()
-    sampler_event_counts: dict = {}
     has_failed: bool = False
     sampler_arrays: dict = {}
 
@@ -202,7 +202,6 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
         n_ev = len(snr_list)
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        sampler_event_counts[sampler] = n_ev
         sampler_arrays[sampler] = {
             'x': np.array(snr_list),
             'y': np.array(time_list),
@@ -232,8 +231,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
 
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
                                       label=name, markeredgewidth=0))
@@ -251,7 +249,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
 
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel('Network Matched-Filter SNR (median over dynesty posterior)', fontsize=12)
+    ax.set_xlabel(r'Network Matched-Filter SNR (median over \textsc{dynesty} posterior)', fontsize=12)
     ax.set_ylabel('Sampling Time (minutes)', fontsize=12)
     ax.grid(True, alpha=0.3, which='both', linestyle='--')
     ax.legend(handles=legend_elements, loc='best', fontsize=9)
@@ -276,8 +274,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
             simple_has_failed = True
     leg2 = []
     for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor=COLORS[sampler], markersize=8,
                            label=name, markeredgewidth=0))
@@ -289,7 +286,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
                            label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
-    ax2.set_xlabel('Network Matched-Filter SNR (median over dynesty posterior)', fontsize=12)
+    ax2.set_xlabel(r'Network Matched-Filter SNR (median over \textsc{dynesty} posterior)', fontsize=12)
     ax2.set_ylabel('Sampling Time (minutes)', fontsize=12)
     ax2.grid(True, alpha=0.3, which='both', linestyle='--')
     ax2.legend(handles=leg2, loc='best', fontsize=9)
@@ -326,7 +323,6 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
     n_dets_plotted: set = set()
     all_sampler_times: list = []
     all_bilby_plotted: list = []
-    sampler_event_counts: dict = {}
     has_failed: bool = False
     sampler_arrays: dict = {}
 
@@ -371,7 +367,6 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
         n_ev = len(bilby_time_list)
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        sampler_event_counts[sampler] = n_ev
         sampler_arrays[sampler] = {
             'x': np.array(bilby_time_list),
             'y': np.array(sampler_time_list),
@@ -403,16 +398,15 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
 
     # Add diagonal reference lines — span many decades so they reach the axes edges
     t_range = np.array([1e-3, 1e6])
-    ax.plot(t_range, t_range, 'k-', lw=1.0, alpha=0.6, label='1× dynesty')
+    ax.plot(t_range, t_range, 'k-', lw=1.0, alpha=0.6, label=r'1× \textsc{dynesty}')
     for factor, ls in [(0.1, '--'), (0.01, ':')]:
         ax.plot(t_range, factor * t_range, color='grey', lw=1.0, alpha=0.6,
-                linestyle=ls, label=f'{factor}× dynesty')
+                linestyle=ls, label=rf'{factor}× \textsc{{dynesty}}')
 
     # Build legend
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda x: list(sampler_data.keys()).index(x)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
                                       label=name, markeredgewidth=0))
@@ -422,9 +416,9 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
                                       markerfacecolor='black', markersize=8,
                                       label=f'{n_det} detectors', markeredgewidth=0))
     legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
-    legend_elements.append(Line2D([0], [0], color='k', lw=1.0, label='1× dynesty'))
-    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle='--', label='0.1× dynesty'))
-    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle=':', label='0.01× dynesty'))
+    legend_elements.append(Line2D([0], [0], color='k', lw=1.0, label=r'1× \textsc{dynesty}'))
+    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle='--', label=r'0.1× \textsc{dynesty}'))
+    legend_elements.append(Line2D([0], [0], color='grey', lw=1.0, linestyle=':', label=r'0.01× \textsc{dynesty}'))
     if has_failed:
         legend_elements.append(Line2D([0], [0], marker='', color='w', label=''))
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
@@ -434,7 +428,7 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
 
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel('dynesty Runtime (minutes)', fontsize=12)
+    ax.set_xlabel(r'\textsc{dynesty} Runtime (minutes)', fontsize=12)
     ax.set_ylabel('Sampler Runtime (minutes)', fontsize=12)
     pad = 0.2  # half-decade padding
     if all_bilby_plotted:
@@ -465,14 +459,13 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
                         marker='o', s=50, alpha=0.5, linewidths=0.8, edgecolors='red')
             simple_has_failed = True
     t_range = np.array([1e-3, 1e6])
-    ax2.plot(t_range, t_range, 'k-', lw=1.0, alpha=0.6, label='1× dynesty')
+    ax2.plot(t_range, t_range, 'k-', lw=1.0, alpha=0.6, label=r'1× \textsc{dynesty}')
     for factor, ls in [(0.1, '--'), (0.01, ':')]:
         ax2.plot(t_range, factor * t_range, color='grey', lw=1.0, alpha=0.6,
-                 linestyle=ls, label=f'{factor}× dynesty')
+                 linestyle=ls, label=rf'{factor}× \textsc{{dynesty}}')
     leg2 = []
     for sampler in sorted(sampler_arrays, key=lambda s: list(sampler_data.keys()).index(s)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor=COLORS[sampler], markersize=8,
                            label=name, markeredgewidth=0))
@@ -484,7 +477,7 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
                            label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
-    ax2.set_xlabel('dynesty Runtime (minutes)', fontsize=12)
+    ax2.set_xlabel(r'\textsc{dynesty} Runtime (minutes)', fontsize=12)
     ax2.set_ylabel('Sampler Runtime (minutes)', fontsize=12)
     pad = 0.2  # half-decade padding
     all_x_s = np.concatenate([a['x'] for a in sampler_arrays.values()])
@@ -526,7 +519,6 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     # Track which samplers and detector counts we actually have
     samplers_plotted = set()
     n_dets_plotted = set()
-    sampler_event_counts: dict = {}
     has_failed: bool = False
     sampler_arrays: dict = {}
 
@@ -572,7 +564,6 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
         n_ev = len(n_evals_list)
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        sampler_event_counts[sampler] = n_ev
         sampler_arrays[sampler] = {
             'x': np.array(n_evals_list),
             'y': np.array(time_list),
@@ -603,8 +594,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
     # Create custom legend with separate entries for colors and shapes
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
                                       label=name, markeredgewidth=0))
@@ -647,8 +637,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
             simple_has_failed = True
     leg2 = []
     for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor=COLORS[sampler], markersize=8,
                            label=name, markeredgewidth=0))
@@ -700,7 +689,6 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     n_dets_plotted: set = set()
     all_x: list = []
     all_y: list = []
-    sampler_event_counts: dict = {}
     has_failed: bool = False
     sampler_arrays: dict = {}
 
@@ -739,7 +727,6 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
         n_ev = len(x_list)
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        sampler_event_counts[sampler] = n_ev
         sampler_arrays[sampler] = {
             'x': np.array(x_list),
             'y': np.array(y_list),
@@ -776,8 +763,7 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     # Build legend
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda s: list(sampler_data.keys()).index(s)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
                                       label=name, markeredgewidth=0))
@@ -795,8 +781,8 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
 
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel('Likelihood Evaluations / dynesty Likelihood Evaluations', fontsize=12)
-    ax.set_ylabel('Runtime / dynesty Runtime', fontsize=12)
+    ax.set_xlabel(r'Likelihood Evaluations / \textsc{dynesty} Likelihood Evaluations', fontsize=12)
+    ax.set_ylabel(r'Runtime / \textsc{dynesty} Runtime', fontsize=12)
     pad = 0.2  # half-decade padding
     if xlim is not None:
         ax.set_xlim(xlim)
@@ -833,8 +819,7 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
     ax2.axhline(1, color='k', lw=1.0, linestyle='--', label='Equal Runtime')
     leg2 = []
     for sampler in sorted(sampler_arrays, key=lambda s: list(sampler_data.keys()).index(s)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor=COLORS[sampler], markersize=8,
                            label=name, markeredgewidth=0))
@@ -846,8 +831,8 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
                            label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
-    ax2.set_xlabel('Likelihood Evaluations / dynesty Likelihood Evaluations', fontsize=12)
-    ax2.set_ylabel('Runtime / dynesty Runtime', fontsize=12)
+    ax2.set_xlabel(r'Likelihood Evaluations / \textsc{dynesty} Likelihood Evaluations', fontsize=12)
+    ax2.set_ylabel(r'Runtime / \textsc{dynesty} Runtime', fontsize=12)
     pad = 0.2  # half-decade padding
     all_x_s = np.concatenate([a['x'] for a in sampler_arrays.values()])
     all_y_s = np.concatenate([a['y'] for a in sampler_arrays.values()])
@@ -892,7 +877,6 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
     # Track which samplers and detector counts we actually have
     samplers_plotted = set()
     n_dets_plotted = set()
-    sampler_event_counts: dict = {}
     has_failed: bool = False
     sampler_arrays: dict = {}
 
@@ -945,7 +929,6 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
         n_ev = len(n_evals_per_ess_list)
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        sampler_event_counts[sampler] = n_ev
         sampler_arrays[sampler] = {
             'x': np.array(n_evals_per_ess_list),
             'y': np.array(time_per_ess_list),
@@ -976,8 +959,7 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
     # Create custom legend with separate entries for colors and shapes
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
                                       label=name, markeredgewidth=0))
@@ -1020,8 +1002,7 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
             simple_has_failed = True
     leg2 = []
     for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor=COLORS[sampler], markersize=8,
                            label=name, markeredgewidth=0))
@@ -1055,7 +1036,6 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
     
     samplers_plotted = set()
     n_dets_plotted = set()
-    sampler_event_counts: dict = {}
     has_failed: bool = False
     sampler_arrays: dict = {}
 
@@ -1084,7 +1064,6 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
         n_ev = len(ess_list)
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        sampler_event_counts[sampler] = n_ev
         sampler_arrays[sampler] = {
             'x': np.array(time_list),
             'y': np.array(ess_list),
@@ -1114,8 +1093,7 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
 
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
                                       label=name, markeredgewidth=0))
@@ -1158,8 +1136,7 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
             simple_has_failed = True
     leg2 = []
     for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor=COLORS[sampler], markersize=8,
                            label=name, markeredgewidth=0))
@@ -1193,7 +1170,6 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
     
     samplers_plotted = set()
     n_dets_plotted = set()
-    sampler_event_counts: dict = {}
     has_failed: bool = False
     sampler_arrays: dict = {}
 
@@ -1222,7 +1198,6 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
         n_ev = len(ess_list)
         print(f"  {sampler}: {n_ev} events")
         samplers_plotted.add(sampler)
-        sampler_event_counts[sampler] = n_ev
         sampler_arrays[sampler] = {
             'x': np.array(n_evals_list),
             'y': np.array(ess_list),
@@ -1252,8 +1227,7 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
 
     legend_elements = []
     for sampler in sorted(samplers_plotted, key=lambda x: list(all_data.keys()).index(x)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor=COLORS[sampler], markersize=8,
                                       label=name,
@@ -1298,8 +1272,7 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
             simple_has_failed = True
     leg2 = []
     for sampler in sorted(sampler_arrays, key=lambda s: list(all_data.keys()).index(s)):
-        name = (f"{SAMPLER_NAMES[sampler]} (N={sampler_event_counts[sampler]})"
-                if pass_per_sampler and sampler in sampler_event_counts else SAMPLER_NAMES[sampler])
+        name = SAMPLER_NAMES[sampler]
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor=COLORS[sampler], markersize=8,
                            label=name, markeredgewidth=0))
@@ -1548,10 +1521,10 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
         return
 
     y_label = (
-        r'$(\ln Z_\mathrm{sampler} - \ln Z_\mathrm{dynesty})'
-        r'\;/\;\sigma_\mathrm{dynesty}$'
+        r'$(\ln Z_\mathrm{sampler} - \ln Z_\textsc{dynesty})'
+        r'\;/\;\sigma_\textsc{dynesty}$'
     )
-    x_label = r'dynesty $\ln Z$ (events sorted low$\to$high)'
+    x_label = r'\textsc{dynesty} $\ln Z$ (events sorted low$\to$high)'
 
     # Split samplers into two groups
     ns_keys  = [s for s in pull_data if 'smc' not in s]
@@ -1750,7 +1723,7 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
 
         for sampler, vals in sampler_vals.items():
             color = COLORS[sampler]
-            label = f"{SAMPLER_NAMES[sampler]} (N={len(vals['delta_logz'])})"
+            label = SAMPLER_NAMES[sampler]
 
             def _hist(ax, arr, lbl=None):
                 if arr is None or len(arr) == 0:
@@ -1770,7 +1743,7 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
             ax.grid(True, alpha=0.3, linestyle='--', axis='x')
 
         ax_top.set_xlabel(r'$\Delta\ln Z$', fontsize=11)
-        ax_mid.set_xlabel(r'$\Delta\ln Z\;/\;\ln Z_\mathrm{dynesty}$', fontsize=11)
+        ax_mid.set_xlabel(r'$\Delta\ln Z\;/\;\ln Z_\textsc{dynesty}$', fontsize=11)
         ax_bot.set_xlabel(r'$\Delta\sigma[\ln Z]$', fontsize=11)
 
         ax_top.legend(loc='best', fontsize=9)
@@ -1848,13 +1821,13 @@ def plot_runtime_ratio_histogram(sampler_data: dict, bilby_data: SamplerData,
         vals = sampler_vals[sampler]
         ax.hist(vals, bins=edges, color=COLORS[sampler], alpha=0.4,
                 histtype='stepfilled', edgecolor=COLORS[sampler], linewidth=1.2,
-                label=f"{SAMPLER_NAMES[sampler]} (N={len(vals)})")
+                label=SAMPLER_NAMES[sampler])
 
     ax.axvline(1, color='k', lw=1.0, linestyle='--', alpha=0.6, label='Equal runtime')
     ax.set_xscale('log')
     if xlim is not None:
         ax.set_xlim(xlim)
-    ax.set_xlabel('Sampler Runtime / dynesty Runtime', fontsize=12)
+    ax.set_xlabel(r'Sampler Runtime / \textsc{dynesty} Runtime', fontsize=12)
     ax.set_ylabel('Counts', fontsize=11)
     ax.grid(True, alpha=0.3, linestyle='--', axis='x')
     ax.legend(loc='best', fontsize=9)
@@ -1942,7 +1915,7 @@ def plot_parallelisation_speedup(sampler_data: dict, bilby_data: SamplerData,
         vals = sampler_vals[sampler]
         ax.hist(vals, bins=edges, color=COLORS[sampler], alpha=0.4,
                 histtype='stepfilled', edgecolor=COLORS[sampler], linewidth=1.2,
-                label=f"{SAMPLER_NAMES[sampler]} (N={len(vals)})")
+                label=SAMPLER_NAMES[sampler])
 
     ax.set_xscale('log')
     if xlim is not None:

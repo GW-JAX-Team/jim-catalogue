@@ -35,6 +35,7 @@ from common import (
     SAMPLER_NAMES,
     WF_LABELS,
     WF_ORDER,
+    apply_prd_style,
     load_sampler_data,
     load_bilby_data,
     load_bilby_single_eval_times,
@@ -48,6 +49,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+
+apply_prd_style()
 
 SAMPLER_ORDER = list(SAMPLER_RUN_IDS.keys())
 
@@ -166,10 +169,8 @@ def plot_runtime_violin(df: pd.DataFrame, plots_dir: Path, subset: str) -> None:
     ax.set_ylabel('Sampling Runtime (minutes)', fontsize=12)
     ax.grid(True, alpha=0.25, axis='y', linestyle='--')
 
-    n_per_sampler = df.groupby('sampler').size().to_dict()
     legend_handles = [
-        Line2D([0], [0], color=COLORS[s], linewidth=2.5,
-               label=f"{SAMPLER_NAMES[s]} (N={n_per_sampler.get(s, 0)})")
+        Line2D([0], [0], color=COLORS[s], linewidth=2.5, label=SAMPLER_NAMES[s])
         for s in smp_order
     ]
     ax.legend(handles=legend_handles, loc='best', fontsize=9)
