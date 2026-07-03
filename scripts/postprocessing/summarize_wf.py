@@ -327,7 +327,7 @@ def _format_tex_row(
         f' & ${per_eval}$'
         f' & ${n_like}$'
         f' & ${ess}$'
-        f' & {n_pass} \\\\'
+        f' & {n_pass}'
     )
 
 
@@ -362,7 +362,7 @@ def write_tex_fragments(rows_by_waveform: dict[str, list[dict]], out_dir: Path) 
             ]
 
             out = out_dir / filename
-            out.write_text('\n'.join(lines) + '\n')
+            out.write_text(' \\\\\n'.join(lines) + '\n')
             print(f'Saved: {out}')
 
 
