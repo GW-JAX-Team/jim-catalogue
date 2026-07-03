@@ -3,13 +3,15 @@ r"""
 Compute per-waveform, per-sampler summary statistics and write minimal TeX row
 fragments for the paper tables.
 
-Output: plots/tables/*.tex
+Output: plots/tables/results-main-xphm-rows.tex
+        plots/tables/results-main-smc-rows.tex
+        plots/tables/results-full-rows.tex
 
 Each generated TeX file contains table rows only. The surrounding table,
 tabular layout, rules, caption, label, and display macros should stay in the
 main LaTeX file.
 
-For each ratio metric, the row fragments pass three values to \stat{A}{b}{c}
+For each ratio metric, the row fragments pass three values to \metric{A}{b}{c}
 for use in A^{+b}_{c} notation: median (A), upper (b = Q75-A), lower
 (c = Q25-A).
 Metrics:
@@ -39,11 +41,9 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 from common import (
-    WAVEFORMS,
     SAMPLER_RUN_IDS,
     BASE_DIR,
     WF_LABELS,
-    WF_FNAME,
     load_sampler_data,
     load_bilby_data,
     get_common_events,
@@ -75,6 +75,26 @@ TABLE_SPECS: dict[str, tuple[TableBlock, ...]] = {
         TableBlock('IMRPhenomXPHM'),
     ),
 }
+
+TABLE_OUTPUTS: dict[str, tuple[tuple[str, tuple[TableBlock, ...]], ...]] = {
+    'results-main': (
+        ('results-main-xphm-rows.tex', (TableBlock('IMRPhenomXPHM'),)),
+        (
+            'results-main-smc-rows.tex',
+            (
+                TableBlock('IMRPhenomPv2', ('blackjax-smc',)),
+                TableBlock('IMRPhenomXAS', ('blackjax-smc',)),
+            ),
+        ),
+    ),
+    'results-full': (
+        ('results-full-rows.tex', TABLE_SPECS['results-full']),
+    ),
+}
+
+TABLE_WAVEFORMS = tuple(
+    dict.fromkeys(block.waveform for blocks in TABLE_SPECS.values() for block in blocks)
+)
 
 TABLE_METRICS: tuple[tuple[str, str], ...] = (
     ('runtime_speedup', 'max'),
@@ -209,23 +229,18 @@ def _metric_triplet(row: dict, metric: str) -> tuple[float, float, float]:
     )
 
 
-def _format_stat(row: dict, metric: str) -> str:
+def _format_stat(row: dict, metric: str, is_best: bool) -> str:
     values = _metric_triplet(row, metric)
     if not _is_finite_triplet(values):
-        return '--'
+        return r'\text{--}'
 
     median, upper, lower = (_format_float(value) for value in values)
-    return f'\\stat{{{median}}}{{{upper}}}{{{lower}}}'
+    command = 'bestmetric' if is_best else 'metric'
+    return f'\\{command}{{{median}}}{{{upper}}}{{{lower}}}'
 
 
 def _format_n_pass(row: dict) -> str:
     return str(int(row['n_pass_events']))
-
-
-def _wrap_best(content: str, is_best: bool) -> str:
-    if is_best:
-        return f'\\best{{{content}}}'
-    return content
 
 
 def _select_table_rows(
@@ -274,49 +289,44 @@ def _best_flags(table_rows: list[tuple[str, dict]]) -> dict[tuple[int, str], boo
     return flags
 
 
-def _block_file_name(table_name: str, block: TableBlock) -> str:
-    wf_name = WF_FNAME.get(block.waveform, block.waveform).lower()
-    parts = [table_name, wf_name]
-    if block.samplers is not None:
-        parts.extend(block.samplers)
-    return '-'.join(parts) + '.tex'
-
-
 def _format_tex_row(
     waveform: str,
     row: dict,
     idx: int,
     flags: dict[tuple[int, str], bool],
 ) -> str:
-    runtime = _wrap_best(
-        _format_stat(row, 'runtime_speedup'),
+    runtime = _format_stat(
+        row,
+        'runtime_speedup',
         flags.get((idx, 'runtime_speedup'), False),
     )
-    per_eval = _wrap_best(
-        _format_stat(row, 'per_eval_speedup'),
+    per_eval = _format_stat(
+        row,
+        'per_eval_speedup',
         flags.get((idx, 'per_eval_speedup'), False),
     )
-    n_like = _wrap_best(
-        _format_stat(row, 'n_likelihood_ratio'),
+    n_like = _format_stat(
+        row,
+        'n_likelihood_ratio',
         flags.get((idx, 'n_likelihood_ratio'), False),
     )
-    ess = _wrap_best(
-        _format_stat(row, 'ess_ratio'),
+    ess = _format_stat(
+        row,
+        'ess_ratio',
         flags.get((idx, 'ess_ratio'), False),
     )
-    n_pass = _wrap_best(
-        _format_n_pass(row),
-        flags.get((idx, 'n_pass_events'), False),
-    )
+    n_pass = _format_n_pass(row)
+    if flags.get((idx, 'n_pass_events'), False):
+        n_pass = f'\\best{{{n_pass}}}'
     wf_label = WF_LABELS.get(waveform, waveform)
     sampler = row['sampler']
 
     return (
         f'\\waveformname{{{wf_label}}} & \\samplername{{{sampler}}}'
-        f' & {runtime}'
-        f' & {per_eval}'
-        f' & {n_like}'
-        f' & {ess}'
+        f' & ${runtime}$'
+        f' & ${per_eval}$'
+        f' & ${n_like}$'
+        f' & ${ess}$'
         f' & {n_pass} \\\\'
     )
 
@@ -336,11 +346,11 @@ def write_tex_fragments(rows_by_waveform: dict[str, list[dict]], out_dir: Path) 
             for idx, (waveform, row) in enumerate(table_rows)
         }
 
-        for block in blocks:
-            block_rows = _select_table_rows(rows_by_waveform, (block,))
-            if not block_rows:
+        for filename, output_blocks in TABLE_OUTPUTS[table_name]:
+            output_rows = _select_table_rows(rows_by_waveform, output_blocks)
+            if not output_rows:
+                print(f'No rows for {filename} - skipping')
                 continue
-
             lines = [
                 _format_tex_row(
                     waveform,
@@ -348,10 +358,10 @@ def write_tex_fragments(rows_by_waveform: dict[str, list[dict]], out_dir: Path) 
                     row_index[(waveform, row['sampler'])],
                     flags,
                 )
-                for waveform, row in block_rows
+                for waveform, row in output_rows
             ]
 
-            out = out_dir / _block_file_name(table_name, block)
+            out = out_dir / filename
             out.write_text('\n'.join(lines) + '\n')
             print(f'Saved: {out}')
 
@@ -361,8 +371,8 @@ def main() -> None:
         description='Compute per-waveform per-sampler summary stats and write TeX row fragments.'
     )
     parser.add_argument(
-        '-w', '--waveforms', nargs='+', metavar='WAVEFORM', default=WAVEFORMS,
-        help='Waveforms to process (default: all)'
+        '-w', '--waveforms', nargs='+', metavar='WAVEFORM', default=TABLE_WAVEFORMS,
+        help='Waveforms to process (default: waveforms used by the paper tables)'
     )
     parser.add_argument(
         '--tex-dir', type=Path, default=BASE_DIR / 'plots' / 'tables',
