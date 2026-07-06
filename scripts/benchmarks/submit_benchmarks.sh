@@ -21,7 +21,7 @@ JOB_IDS=()
 # ---------------------------------------------------------------------------
 
 WAVEFORMS=("IMRPhenomPv2" "IMRPhenomXPHM" "IMRPhenomXAS")
-FREQ_KEYS=("cheap" "expensive")
+FREQ_KEYS=("cheap" "median" "expensive")
 
 declare -A WF_TIME=(
     ["IMRPhenomPv2"]="00:30:00"
@@ -55,6 +55,7 @@ done
 # ---------------------------------------------------------------------------
 
 EVENT_KEYS=("cheap_xphm" "cheap_xas" "cheap_pv2" "cheap_pv2pm"
+            "median_xphm" "median_xas" "median_pv2" "median_pv2pm"
             "expensive_xphm" "expensive_xas" "expensive_pv2" "expensive_pv2pm")
 
 declare -A LH_TIME=(
@@ -62,6 +63,10 @@ declare -A LH_TIME=(
     ["cheap_xas"]="00:30:00"
     ["cheap_pv2"]="00:30:00"
     ["cheap_pv2pm"]="00:30:00"
+    ["median_xphm"]="01:00:00"
+    ["median_xas"]="00:30:00"
+    ["median_pv2"]="00:30:00"
+    ["median_pv2pm"]="00:30:00"
     ["expensive_xphm"]="01:00:00"
     ["expensive_xas"]="00:30:00"
     ["expensive_pv2"]="00:30:00"

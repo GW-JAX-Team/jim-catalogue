@@ -6,7 +6,7 @@ Run one (waveform, freq-key) combination per SLURM job. Use submit_benchmarks.sh
 to dispatch all combinations in parallel.
 
 Usage:
-    python batch_scaling_waveform.py --waveform IMRPhenomXPHM --freq-key cheap
+    python batch_scaling_waveform.py --waveform IMRPhenomXPHM --freq-key median
 """
 
 import json
@@ -40,6 +40,13 @@ FREQ_CONFIGS = {
         "f_max": 224.25,   # +1 df so arange includes 224.0, matching bilby's n_freq
         "duration": 4.0,
         "f_ref": 10.0,
+    },
+    "median": {
+        "event": "GW150914_095045",
+        "f_min": 20.0,
+        "f_max": 896.25,   # +1 df so arange includes 896.0, matching bilby's n_freq
+        "duration": 4.0,
+        "f_ref": 20.0,
     },
     "expensive": {
         "event": "GW190924_021846",

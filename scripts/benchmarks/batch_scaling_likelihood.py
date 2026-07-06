@@ -6,7 +6,7 @@ Run one event-key per SLURM job. Use submit_benchmarks.sh to dispatch all
 combinations in parallel.
 
 Usage:
-    python batch_scaling_likelihood.py --event-key cheap_xphm
+    python batch_scaling_likelihood.py --event-key median_xphm
 """
 
 
@@ -65,6 +65,30 @@ EVENTS = {
     "cheap_pv2pm": {
         "label": "GW190521 / Pv2 (PM)",
         "event_name": "GW190521_030229",
+        "waveform_name": "IMRPhenomPv2",
+        "likelihood_type": 1,
+    },
+    "median_xphm": {
+        "label": "GW150914 / XPHM",
+        "event_name": "GW150914_095045",
+        "waveform_name": "IMRPhenomXPHM",
+        "likelihood_type": 0,
+    },
+    "median_xas": {
+        "label": "GW150914 / XAS",
+        "event_name": "GW150914_095045",
+        "waveform_name": "IMRPhenomXAS",
+        "likelihood_type": 0,
+    },
+    "median_pv2": {
+        "label": "GW150914 / Pv2",
+        "event_name": "GW150914_095045",
+        "waveform_name": "IMRPhenomPv2",
+        "likelihood_type": 0,
+    },
+    "median_pv2pm": {
+        "label": "GW150914 / Pv2 (PM)",
+        "event_name": "GW150914_095045",
         "waveform_name": "IMRPhenomPv2",
         "likelihood_type": 1,
     },
