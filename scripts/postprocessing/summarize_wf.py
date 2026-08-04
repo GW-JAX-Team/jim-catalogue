@@ -22,6 +22,10 @@ Metrics:
 Plus:
   n_pass_events            events that passed the JSD check
 
+All ratio metrics are summarized over the events that pass the JSD check for
+the corresponding sampler.  The pass sets are obtained with the shared
+``get_pass_events_per_sampler`` helper used by the per-waveform plot script.
+
 Usage:
     python summarize_wf.py
     python summarize_wf.py -w IMRPhenomXAS IMRPhenomXPHM
@@ -159,6 +163,7 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
     """Compute per-sampler summary stats for one waveform.
 
     Returns a list of row dicts (one per sampler) or [] if no common events.
+    Each sampler's ratio statistics use only its own validation-passing events.
     """
     print(f'\nProcessing {waveform}...')
 
@@ -184,12 +189,14 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
         if data is None:
             continue
 
+        pass_events = sorted(pass_per_sampler.get(sampler, set()))
+
         rt_speedups: list = []
         nl_ratios: list = []
         per_eval_speedups: list = []
         ess_ratios: list = []
 
-        for event in common_events:
+        for event in pass_events:
             bt = bilby_times[event]
             be = bilby_evals[event]
             st = data.runtime_minutes[event]
@@ -202,7 +209,7 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
             per_eval_speedups.append((bt / be) / (st / se))
             ess_ratios.append(sess / bess)
 
-        n_pass = len(pass_per_sampler.get(sampler, set()))
+        n_pass = len(pass_events)
 
         rt_med, rt_up, rt_lo = _stats(rt_speedups)
         nl_med, nl_up, nl_lo = _stats(nl_ratios)
