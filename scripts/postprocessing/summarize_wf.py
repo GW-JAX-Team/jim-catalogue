@@ -1,19 +1,39 @@
 #!/usr/bin/env python3
 r"""
-Compute per-waveform, per-sampler summary statistics and write minimal TeX row
-fragments for the paper tables.
+Compute per-waveform, per-sampler summary statistics and write a single TeX
+file of \newcommand macros for the paper.
 
-Output: plots/tables/results-main-xphm-rows.tex
-        plots/tables/results-main-smc-rows.tex
-        plots/tables/results-full-rows.tex
+Output: plots/tables/values.tex
 
-Each generated TeX file contains table rows only. The surrounding table,
-tabular layout, rules, caption, label, and display macros should stay in the
-main LaTeX file.
+The generated file defines three kinds of macro so every number that appears
+anywhere in the paper - table cells and prose alike - is sourced from the
+same computation:
 
-For each ratio metric, the row fragments pass three values to \metric{A}{b}{c}
-for use in A^{+b}_{c} notation: median (A), upper (b = Q75-A), lower
-(c = Q25-A).
+  \val<Waveform><Sampler><Metric><Role>
+      Raw value (4-decimal string) for one metric's median/upper/lower.
+      Intended for prose, e.g. via \quantity{\valXphmNsAwRuntimeSpeedupMedian}
+      {\valXphmNsAwRuntimeSpeedupUpper}{\valXphmNsAwRuntimeSpeedupLower} or a
+      bare \rnd{\valXphmNssRuntimeSpeedupMedian}.
+
+  \npass<Waveform><Sampler>
+      Raw pass-event count.
+
+  \cell<Table><Waveform><Sampler><Metric>
+      A ready-to-use \metric{...}/\bestmetric{...} call (bold flag and
+      decimal-point padding already resolved for that table), referencing
+      the \val macros above. Intended for table cells.
+
+  \npasscell<Table><Waveform><Sampler>
+      Ready-to-use $N_\mathrm{pass}$ table-cell content (bold flag resolved).
+
+<Table> is 'Main' (\Cref{tab:results-main}) or 'Full' (\Cref{tab:results-full}).
+Table layout - which rows, in what order, with what \textsc{} labels - is
+written by hand directly in main.tex using these macros; this script only
+computes and names the numbers.
+
+For each ratio metric, upper = Q75 - median (positive) and lower = Q25 -
+median (negative), matching the \metric{median}{upper}{lower} convention
+used by \metric's A^{+upper}_{lower} display.
 Metrics:
   runtime_speedup          T_bilby / T_sampler
   n_likelihood_ratio       N_sampler / N_bilby
@@ -48,7 +68,6 @@ sys.path.insert(0, str(_HERE))
 from common import (
     SAMPLER_RUN_IDS,
     BASE_DIR,
-    WF_LABELS,
     load_sampler_data,
     load_bilby_data,
     get_common_events,
@@ -56,22 +75,43 @@ from common import (
 )
 
 
-# Waveform labels as they should appear in the LaTeX table (the "(PM)"
-# suffix sits outside \textsc{} so it isn't rendered in small caps).
-WF_TEX_LABELS = {
-    "IMRPhenomPv2_PM": r'\textsc{Pv2} (PM)',
+# Letters-only identifiers for building \newcommand-safe macro names.
+WF_MACRO_KEY = {
+    "IMRPhenomXAS": "Xas",
+    "IMRPhenomPv2": "PvTwo",
+    "IMRPhenomPv2_PM": "PvTwoPm",
+    "IMRPhenomXPHM": "Xphm",
+}
+
+SAMPLER_MACRO_KEY = {
+    "flowmc": "Flowmc",
+    "blackjax-ns-aw": "NsAw",
+    "blackjax-nss": "Nss",
+    "blackjax-smc": "Smc",
+}
+
+METRIC_MACRO_KEY = {
+    "runtime_speedup": "RuntimeSpeedup",
+    "per_eval_speedup": "PerEvalSpeedup",
+    "n_likelihood_ratio": "NLikelihoodRatio",
+    "ess_ratio": "EssRatio",
+}
+
+ROLE_MACRO_KEY = {
+    "median": "Median",
+    "upper": "Upper",
+    "lower": "Lower",
+}
+
+TABLE_MACRO_KEY = {
+    "results-main": "Main",
+    "results-full": "Full",
 }
 
 
 class TableBlock(NamedTuple):
     waveform: str
     samplers: tuple[str, ...] | None = None
-
-
-class TableOutput(NamedTuple):
-    filename: str
-    blocks: tuple[TableBlock, ...]
-    separate_blocks: bool = False
 
 
 SAMPLER_ORDER = (
@@ -81,11 +121,14 @@ SAMPLER_ORDER = (
     'blackjax-smc',
 )
 
+# Which (waveform, sampler) rows feed into each table's decimal-alignment
+# padding and per-metric bold-best computation. Table layout itself (row
+# order, labels) is written by hand in main.tex - this only scopes the
+# numbers.
 TABLE_SPECS: dict[str, tuple[TableBlock, ...]] = {
     'results-main': (
         TableBlock('IMRPhenomXPHM'),
         TableBlock('IMRPhenomPv2', ('blackjax-smc',)),
-        TableBlock('IMRPhenomPv2_PM', ('blackjax-smc',)),
         TableBlock('IMRPhenomXAS', ('blackjax-smc',)),
     ),
     'results-full': (
@@ -93,27 +136,6 @@ TABLE_SPECS: dict[str, tuple[TableBlock, ...]] = {
         TableBlock('IMRPhenomPv2_PM'),
         TableBlock('IMRPhenomPv2'),
         TableBlock('IMRPhenomXPHM'),
-    ),
-}
-
-TABLE_OUTPUTS: dict[str, tuple[TableOutput, ...]] = {
-    'results-main': (
-        TableOutput('results-main-xphm-rows.tex', (TableBlock('IMRPhenomXPHM'),)),
-        TableOutput(
-            'results-main-smc-rows.tex',
-            (
-                TableBlock('IMRPhenomPv2', ('blackjax-smc',)),
-                TableBlock('IMRPhenomPv2_PM', ('blackjax-smc',)),
-                TableBlock('IMRPhenomXAS', ('blackjax-smc',)),
-            ),
-        ),
-    ),
-    'results-full': (
-        TableOutput(
-            'results-full-rows.tex',
-            TABLE_SPECS['results-full'],
-            separate_blocks=True,
-        ),
     ),
 }
 
@@ -282,7 +304,7 @@ def _hphantom(width: int) -> str:
 def _table_column_widths(
     table_rows: list[tuple[str, dict]],
 ) -> dict[str, dict[str, int]]:
-    """Max integer-digit width per (metric, median/upper/lower), so table rows
+    """Max integer-digit width per (metric, median/upper/lower), so table cells
     can pad with \\hphantom{} and line up decimal points down each column."""
     widths: dict[str, dict[str, int]] = {}
     for metric, _ in TABLE_METRICS:
@@ -301,29 +323,41 @@ def _table_column_widths(
     return widths
 
 
-def _format_stat(
-    row: dict, metric: str, is_best: bool, widths: dict[str, int]
-) -> str:
-    values = _metric_triplet(row, metric)
-    if not _is_finite_triplet(values):
-        return r'\text{--}'
-
-    median, upper, lower = values
-    pad_median = _hphantom(widths['median'] - _int_digit_count(median))
-    pad_upper = _hphantom(widths['upper'] - _int_digit_count(upper))
-    pad_lower = _hphantom(widths['lower'] - _int_digit_count(lower))
-    median_s, upper_s, lower_s = (_format_float(value) for value in values)
-    command = 'bestmetric' if is_best else 'metric'
+def _val_macro(waveform: str, sampler: str, metric: str, role: str) -> str:
     return (
-        f'\\{command}'
-        f'{{{pad_median}}}{{{median_s}}}'
-        f'{{{pad_upper}}}{{{upper_s}}}'
-        f'{{{pad_lower}}}{{{lower_s}}}'
+        r'\val'
+        + WF_MACRO_KEY[waveform]
+        + SAMPLER_MACRO_KEY[sampler]
+        + METRIC_MACRO_KEY[metric]
+        + ROLE_MACRO_KEY[role]
     )
 
 
-def _format_n_pass(row: dict) -> str:
-    return str(int(row['n_pass_events']))
+def _npass_macro(waveform: str, sampler: str) -> str:
+    return r'\npass' + WF_MACRO_KEY[waveform] + SAMPLER_MACRO_KEY[sampler]
+
+
+def _cell_macro(table_name: str, waveform: str, sampler: str, metric: str) -> str:
+    return (
+        r'\cell'
+        + TABLE_MACRO_KEY[table_name]
+        + WF_MACRO_KEY[waveform]
+        + SAMPLER_MACRO_KEY[sampler]
+        + METRIC_MACRO_KEY[metric]
+    )
+
+
+def _npass_cell_macro(table_name: str, waveform: str, sampler: str) -> str:
+    return (
+        r'\npasscell'
+        + TABLE_MACRO_KEY[table_name]
+        + WF_MACRO_KEY[waveform]
+        + SAMPLER_MACRO_KEY[sampler]
+    )
+
+
+def _newcommand(name: str, body: str) -> str:
+    return f'\\newcommand{{{name}}}{{{body}}}'
 
 
 def _select_table_rows(
@@ -383,108 +417,113 @@ def _table_best_flags(
     return flags
 
 
-def _format_tex_row(
-    waveform: str,
-    row: dict,
-    flags: dict[tuple[str, str, str], bool],
-    widths: dict[str, dict[str, int]],
-) -> str:
-    sampler = row['sampler']
-    runtime = _format_stat(
-        row,
-        'runtime_speedup',
-        flags.get((waveform, sampler, 'runtime_speedup'), False),
-        widths['runtime_speedup'],
-    )
-    per_eval = _format_stat(
-        row,
-        'per_eval_speedup',
-        flags.get((waveform, sampler, 'per_eval_speedup'), False),
-        widths['per_eval_speedup'],
-    )
-    n_like = _format_stat(
-        row,
-        'n_likelihood_ratio',
-        flags.get((waveform, sampler, 'n_likelihood_ratio'), False),
-        widths['n_likelihood_ratio'],
-    )
-    ess = _format_stat(
-        row,
-        'ess_ratio',
-        flags.get((waveform, sampler, 'ess_ratio'), False),
-        widths['ess_ratio'],
-    )
-    n_pass = _format_n_pass(row)
-    if flags.get((waveform, sampler, 'n_pass_events'), False):
-        n_pass = f'\\best{{{n_pass}}}'
-    wf_tex = WF_TEX_LABELS.get(
-        waveform, f'\\textsc{{{WF_LABELS.get(waveform, waveform)}}}'
-    )
+def _value_macro_lines(rows_by_waveform: dict[str, list[dict]]) -> list[str]:
+    """\\val... and \\npass... macros: the raw numbers, for prose and cells."""
+    lines: list[str] = []
+    for waveform, rows in rows_by_waveform.items():
+        if waveform not in WF_MACRO_KEY:
+            continue
+        for row in rows:
+            sampler = row['sampler']
+            if sampler not in SAMPLER_MACRO_KEY:
+                continue
 
-    return (
-        f'{wf_tex} & \\samplername{{{sampler}}}'
-        f' & ${runtime}$'
-        f' & ${per_eval}$'
-        f' & ${n_like}$'
-        f' & ${ess}$'
-        f' & {n_pass}'
-    )
+            lines.append(
+                _newcommand(
+                    _npass_macro(waveform, sampler), str(int(row['n_pass_events']))
+                )
+            )
+
+            for metric, _ in TABLE_METRICS:
+                if metric == 'n_pass_events':
+                    continue
+                values = _metric_triplet(row, metric)
+                if not _is_finite_triplet(values):
+                    continue
+                for role, value in zip(('median', 'upper', 'lower'), values):
+                    lines.append(
+                        _newcommand(
+                            _val_macro(waveform, sampler, metric, role),
+                            _format_float(value),
+                        )
+                    )
+    return lines
 
 
-def _format_output_lines(
-    rows_by_waveform: dict[str, list[dict]],
-    output: TableOutput,
+def _cell_macro_lines(
+    table_name: str,
+    table_rows: list[tuple[str, dict]],
     flags: dict[tuple[str, str, str], bool],
     widths: dict[str, dict[str, int]],
 ) -> list[str]:
+    """\\cell...  and \\npasscell... macros: ready-to-use table-cell content."""
     lines: list[str] = []
+    for waveform, row in table_rows:
+        sampler = row['sampler']
 
-    for block in output.blocks:
-        block_rows = _select_table_rows(rows_by_waveform, (block,))
-        if not block_rows:
-            continue
+        for metric, _ in TABLE_METRICS:
+            if metric == 'n_pass_events':
+                continue
 
-        if output.separate_blocks and lines:
-            lines[-1] += r' \\'
-            lines.append(r'\midrule')
+            values = _metric_triplet(row, metric)
+            name = _cell_macro(table_name, waveform, sampler, metric)
+            if not _is_finite_triplet(values):
+                lines.append(_newcommand(name, r'\text{--}'))
+                continue
 
-        for waveform, row in block_rows:
-            if lines and lines[-1] != r'\midrule':
-                lines[-1] += r' \\'
-            lines.append(_format_tex_row(waveform, row, flags, widths))
+            median, upper, lower = values
+            column_widths = widths[metric]
+            pad_median = _hphantom(column_widths['median'] - _int_digit_count(median))
+            pad_upper = _hphantom(column_widths['upper'] - _int_digit_count(upper))
+            pad_lower = _hphantom(column_widths['lower'] - _int_digit_count(lower))
+            command = 'bestmetric' if flags.get((waveform, sampler, metric), False) else 'metric'
+            body = (
+                f'\\{command}'
+                f'{{{pad_median}}}{{{_val_macro(waveform, sampler, metric, "median")}}}'
+                f'{{{pad_upper}}}{{{_val_macro(waveform, sampler, metric, "upper")}}}'
+                f'{{{pad_lower}}}{{{_val_macro(waveform, sampler, metric, "lower")}}}'
+            )
+            lines.append(_newcommand(name, body))
+
+        n_pass = str(int(row['n_pass_events']))
+        if flags.get((waveform, sampler, 'n_pass_events'), False):
+            n_pass = f'\\best{{{n_pass}}}'
+        lines.append(_newcommand(_npass_cell_macro(table_name, waveform, sampler), n_pass))
 
     return lines
 
 
-def write_tex_fragments(rows_by_waveform: dict[str, list[dict]], out_dir: Path) -> None:
+def write_value_macros(rows_by_waveform: dict[str, list[dict]], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    lines: list[str] = [
+        '% Auto-generated by summarize_wf.py. Do not edit by hand.',
+        '% \\val.../\\npass... hold raw numbers (for prose, via \\quantity{}{}{} or \\rnd).',
+        '% \\cell.../\\npasscell... hold ready-to-use table-cell content.',
+    ]
+    lines.extend(_value_macro_lines(rows_by_waveform))
 
     for table_name, blocks in TABLE_SPECS.items():
         table_rows = _select_table_rows(rows_by_waveform, blocks)
         if not table_rows:
-            print(f'No rows for {table_name} TeX fragments - skipping')
+            print(f'No rows for {table_name} - skipping its cell macros')
             continue
 
         flags = _table_best_flags(rows_by_waveform, TABLE_BOLD_GROUPS[table_name])
         # Column widths (for decimal-point alignment) are computed once over
-        # every row that shares a tabular environment, spanning all of the
-        # table's output fragments.
+        # every row assigned to this table, regardless of where in main.tex
+        # each row's cell macros end up being used.
         widths = _table_column_widths(table_rows)
+        lines.extend(_cell_macro_lines(table_name, table_rows, flags, widths))
 
-        for output in TABLE_OUTPUTS[table_name]:
-            lines = _format_output_lines(rows_by_waveform, output, flags, widths)
-            if not lines:
-                print(f'No rows for {output.filename} - skipping')
-                continue
-
-            out = out_dir / output.filename
-            out.write_text('\n'.join(lines) + '\n')
-            print(f'Saved: {out}')
+    out = out_dir / 'values.tex'
+    out.write_text('\n'.join(lines) + '\n')
+    print(f'Saved: {out}')
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description='Compute per-waveform per-sampler summary stats and write TeX row fragments.'
+        description='Compute per-waveform per-sampler summary stats and write TeX value macros.'
     )
     parser.add_argument(
         '-w', '--waveforms', nargs='+', metavar='WAVEFORM', default=TABLE_WAVEFORMS,
@@ -492,7 +531,7 @@ def main() -> None:
     )
     parser.add_argument(
         '--tex-dir', type=Path, default=BASE_DIR / 'plots' / 'tables',
-        help='Directory for generated TeX row fragments (default: plots/tables)'
+        help='Directory for the generated values.tex (default: plots/tables)'
     )
     parser.add_argument(
         '--write-csv', action='store_true',
@@ -520,7 +559,7 @@ def main() -> None:
             print(f'Saved: {out}')
 
     if rows_by_waveform:
-        write_tex_fragments(rows_by_waveform, args.tex_dir)
+        write_value_macros(rows_by_waveform, args.tex_dir)
 
 
 if __name__ == '__main__':
