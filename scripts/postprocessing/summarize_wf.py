@@ -81,6 +81,7 @@ TABLE_SPECS: dict[str, tuple[TableBlock, ...]] = {
     ),
     'results-full': (
         TableBlock('IMRPhenomXAS'),
+        TableBlock('IMRPhenomPv2_PM'),
         TableBlock('IMRPhenomPv2'),
         TableBlock('IMRPhenomXPHM'),
     ),
@@ -112,6 +113,7 @@ TABLE_BOLD_GROUPS: dict[str, tuple[tuple[TableBlock, ...], ...]] = {
     ),
     'results-full': (
         (TableBlock('IMRPhenomXAS'),),
+        (TableBlock('IMRPhenomPv2_PM'),),
         (TableBlock('IMRPhenomPv2'),),
         (TableBlock('IMRPhenomXPHM'),),
     ),
