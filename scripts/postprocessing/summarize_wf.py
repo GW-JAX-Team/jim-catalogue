@@ -55,6 +55,13 @@ from common import (
 )
 
 
+# Waveform labels as they should appear in the LaTeX table (the "(PM)"
+# suffix sits outside \textsc{} so it isn't rendered in small caps).
+WF_TEX_LABELS = {
+    "IMRPhenomPv2_PM": r'\textsc{Pv2} (PM)',
+}
+
+
 class TableBlock(NamedTuple):
     waveform: str
     samplers: tuple[str, ...] | None = None
@@ -359,10 +366,12 @@ def _format_tex_row(
     n_pass = _format_n_pass(row)
     if flags.get((waveform, sampler, 'n_pass_events'), False):
         n_pass = f'\\best{{{n_pass}}}'
-    wf_label = WF_LABELS.get(waveform, waveform)
+    wf_tex = WF_TEX_LABELS.get(
+        waveform, f'\\textsc{{{WF_LABELS.get(waveform, waveform)}}}'
+    )
 
     return (
-        f'\\textsc{{{wf_label}}} & \\samplername{{{sampler}}}'
+        f'{wf_tex} & \\samplername{{{sampler}}}'
         f' & ${runtime}$'
         f' & ${per_eval}$'
         f' & ${n_like}$'
