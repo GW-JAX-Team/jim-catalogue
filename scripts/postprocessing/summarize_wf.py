@@ -360,7 +360,7 @@ def _format_tex_row(
     wf_label = WF_LABELS.get(waveform, waveform)
 
     return (
-        f'\\waveformname{{{wf_label}}} & \\samplername{{{sampler}}}'
+        f'\\textsc{{{wf_label}}} & \\samplername{{{sampler}}}'
         f' & ${runtime}$'
         f' & ${per_eval}$'
         f' & ${n_like}$'
