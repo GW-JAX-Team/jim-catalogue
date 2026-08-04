@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import NamedTuple
 
@@ -84,6 +85,7 @@ TABLE_SPECS: dict[str, tuple[TableBlock, ...]] = {
     'results-main': (
         TableBlock('IMRPhenomXPHM'),
         TableBlock('IMRPhenomPv2', ('blackjax-smc',)),
+        TableBlock('IMRPhenomPv2_PM', ('blackjax-smc',)),
         TableBlock('IMRPhenomXAS', ('blackjax-smc',)),
     ),
     'results-full': (
@@ -101,6 +103,7 @@ TABLE_OUTPUTS: dict[str, tuple[TableOutput, ...]] = {
             'results-main-smc-rows.tex',
             (
                 TableBlock('IMRPhenomPv2', ('blackjax-smc',)),
+                TableBlock('IMRPhenomPv2_PM', ('blackjax-smc',)),
                 TableBlock('IMRPhenomXAS', ('blackjax-smc',)),
             ),
         ),
@@ -266,14 +269,57 @@ def _metric_triplet(row: dict, metric: str) -> tuple[float, float, float]:
     )
 
 
-def _format_stat(row: dict, metric: str, is_best: bool) -> str:
+def _int_digit_count(value: float) -> int:
+    """Digit count of the integer part after rounding to 2 dp (matches \\rnd)."""
+    rounded = Decimal(repr(value)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    return len(str(abs(int(rounded))))
+
+
+def _hphantom(width: int) -> str:
+    return r'\hphantom{' + '0' * width + '}' if width > 0 else ''
+
+
+def _table_column_widths(
+    table_rows: list[tuple[str, dict]],
+) -> dict[str, dict[str, int]]:
+    """Max integer-digit width per (metric, median/upper/lower), so table rows
+    can pad with \\hphantom{} and line up decimal points down each column."""
+    widths: dict[str, dict[str, int]] = {}
+    for metric, _ in TABLE_METRICS:
+        if metric == 'n_pass_events':
+            continue
+        digits = {'median': 0, 'upper': 0, 'lower': 0}
+        for _, row in table_rows:
+            values = _metric_triplet(row, metric)
+            if not _is_finite_triplet(values):
+                continue
+            median, upper, lower = values
+            digits['median'] = max(digits['median'], _int_digit_count(median))
+            digits['upper'] = max(digits['upper'], _int_digit_count(upper))
+            digits['lower'] = max(digits['lower'], _int_digit_count(lower))
+        widths[metric] = digits
+    return widths
+
+
+def _format_stat(
+    row: dict, metric: str, is_best: bool, widths: dict[str, int]
+) -> str:
     values = _metric_triplet(row, metric)
     if not _is_finite_triplet(values):
         return r'\text{--}'
 
-    median, upper, lower = (_format_float(value) for value in values)
+    median, upper, lower = values
+    pad_median = _hphantom(widths['median'] - _int_digit_count(median))
+    pad_upper = _hphantom(widths['upper'] - _int_digit_count(upper))
+    pad_lower = _hphantom(widths['lower'] - _int_digit_count(lower))
+    median_s, upper_s, lower_s = (_format_float(value) for value in values)
     command = 'bestmetric' if is_best else 'metric'
-    return f'\\{command}{{{median}}}{{{upper}}}{{{lower}}}'
+    return (
+        f'\\{command}'
+        f'{{{pad_median}}}{{{median_s}}}'
+        f'{{{pad_upper}}}{{{upper_s}}}'
+        f'{{{pad_lower}}}{{{lower_s}}}'
+    )
 
 
 def _format_n_pass(row: dict) -> str:
@@ -341,27 +387,32 @@ def _format_tex_row(
     waveform: str,
     row: dict,
     flags: dict[tuple[str, str, str], bool],
+    widths: dict[str, dict[str, int]],
 ) -> str:
     sampler = row['sampler']
     runtime = _format_stat(
         row,
         'runtime_speedup',
         flags.get((waveform, sampler, 'runtime_speedup'), False),
+        widths['runtime_speedup'],
     )
     per_eval = _format_stat(
         row,
         'per_eval_speedup',
         flags.get((waveform, sampler, 'per_eval_speedup'), False),
+        widths['per_eval_speedup'],
     )
     n_like = _format_stat(
         row,
         'n_likelihood_ratio',
         flags.get((waveform, sampler, 'n_likelihood_ratio'), False),
+        widths['n_likelihood_ratio'],
     )
     ess = _format_stat(
         row,
         'ess_ratio',
         flags.get((waveform, sampler, 'ess_ratio'), False),
+        widths['ess_ratio'],
     )
     n_pass = _format_n_pass(row)
     if flags.get((waveform, sampler, 'n_pass_events'), False):
@@ -384,6 +435,7 @@ def _format_output_lines(
     rows_by_waveform: dict[str, list[dict]],
     output: TableOutput,
     flags: dict[tuple[str, str, str], bool],
+    widths: dict[str, dict[str, int]],
 ) -> list[str]:
     lines: list[str] = []
 
@@ -399,7 +451,7 @@ def _format_output_lines(
         for waveform, row in block_rows:
             if lines and lines[-1] != r'\midrule':
                 lines[-1] += r' \\'
-            lines.append(_format_tex_row(waveform, row, flags))
+            lines.append(_format_tex_row(waveform, row, flags, widths))
 
     return lines
 
@@ -414,9 +466,13 @@ def write_tex_fragments(rows_by_waveform: dict[str, list[dict]], out_dir: Path) 
             continue
 
         flags = _table_best_flags(rows_by_waveform, TABLE_BOLD_GROUPS[table_name])
+        # Column widths (for decimal-point alignment) are computed once over
+        # every row that shares a tabular environment, spanning all of the
+        # table's output fragments.
+        widths = _table_column_widths(table_rows)
 
         for output in TABLE_OUTPUTS[table_name]:
-            lines = _format_output_lines(rows_by_waveform, output, flags)
+            lines = _format_output_lines(rows_by_waveform, output, flags, widths)
             if not lines:
                 print(f'No rows for {output.filename} - skipping')
                 continue
