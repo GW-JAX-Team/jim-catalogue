@@ -304,23 +304,53 @@ def _hphantom(width: int) -> str:
 def _table_column_widths(
     table_rows: list[tuple[str, dict]],
 ) -> dict[str, dict[str, int]]:
-    """Max integer-digit width per (metric, median/upper/lower), so table cells
-    can pad with \\hphantom{} and line up decimal points down each column."""
+    """Max integer-digit width per (metric, median), so median cells can pad
+    with \\hphantom{} and line up decimal points down each column.
+
+    Upper/lower use a different mechanism (see _table_exponent_refs): they sit
+    inside a superscript/subscript, where a bare \\hphantom{0} digit is not
+    guaranteed to have the same width as a digit rendered by \\rnd/\\num in
+    that smaller context, which can leave them visibly unaligned even though
+    the padding math is correct. Measuring an actual \\rnd-rendered reference
+    with \\settowidth sidesteps that rather than assuming digit widths match.
+    """
     widths: dict[str, dict[str, int]] = {}
     for metric, _ in TABLE_METRICS:
         if metric == 'n_pass_events':
             continue
-        digits = {'median': 0, 'upper': 0, 'lower': 0}
+        digits = {'median': 0}
         for _, row in table_rows:
             values = _metric_triplet(row, metric)
             if not _is_finite_triplet(values):
                 continue
-            median, upper, lower = values
+            median, _upper, _lower = values
             digits['median'] = max(digits['median'], _int_digit_count(median))
-            digits['upper'] = max(digits['upper'], _int_digit_count(upper))
-            digits['lower'] = max(digits['lower'], _int_digit_count(lower))
         widths[metric] = digits
     return widths
+
+
+def _table_exponent_refs(
+    table_rows: list[tuple[str, dict]],
+) -> dict[str, dict[str, float]]:
+    """Widest raw upper/lower value per metric, used as the \\settowidth
+    reference so every row's exponent can be right-aligned to a common,
+    actually-measured width instead of a hand-counted digit-phantom."""
+    refs: dict[str, dict[str, float]] = {}
+    for metric, _ in TABLE_METRICS:
+        if metric == 'n_pass_events':
+            continue
+        role_refs: dict[str, float] = {}
+        for role_idx, role in ((1, 'upper'), (2, 'lower')):
+            candidates = [
+                _metric_triplet(row, metric)[role_idx]
+                for _, row in table_rows
+                if _is_finite_triplet(_metric_triplet(row, metric))
+            ]
+            if candidates:
+                role_refs[role] = max(candidates, key=_int_digit_count)
+        if role_refs:
+            refs[metric] = role_refs
+    return refs
 
 
 def _val_macro(waveform: str, sampler: str, metric: str, role: str) -> str:
@@ -356,8 +386,35 @@ def _npass_cell_macro(table_name: str, waveform: str, sampler: str) -> str:
     )
 
 
+def _exponent_width_macro(table_name: str, metric: str, role: str) -> str:
+    return (
+        r'\len'
+        + TABLE_MACRO_KEY[table_name]
+        + METRIC_MACRO_KEY[metric]
+        + ROLE_MACRO_KEY[role]
+    )
+
+
 def _newcommand(name: str, body: str) -> str:
     return f'\\newcommand{{{name}}}{{{body}}}'
+
+
+def _exponent_width_lines(
+    table_name: str,
+    exponent_refs: dict[str, dict[str, float]],
+) -> list[str]:
+    """\\newlength/\\settowidth pairs measuring the widest \\rnd-rendered
+    upper/lower value per metric, in the \\scriptstyle size a superscript or
+    subscript actually renders at."""
+    lines: list[str] = []
+    for metric, role_refs in exponent_refs.items():
+        for role, value in role_refs.items():
+            name = _exponent_width_macro(table_name, metric, role)
+            lines.append(f'\\newlength{{{name}}}')
+            lines.append(
+                f'\\settowidth{{{name}}}{{$\\scriptstyle\\rnd{{{_format_float(value)}}}$}}'
+            )
+    return lines
 
 
 def _select_table_rows(
@@ -471,17 +528,16 @@ def _cell_macro_lines(
                 lines.append(_newcommand(name, r'\text{--}'))
                 continue
 
-            median, upper, lower = values
-            column_widths = widths[metric]
-            pad_median = _hphantom(column_widths['median'] - _int_digit_count(median))
-            pad_upper = _hphantom(column_widths['upper'] - _int_digit_count(upper))
-            pad_lower = _hphantom(column_widths['lower'] - _int_digit_count(lower))
+            median, _upper, _lower = values
+            pad_median = _hphantom(widths[metric]['median'] - _int_digit_count(median))
             command = 'bestmetric' if flags.get((waveform, sampler, metric), False) else 'metric'
             body = (
                 f'\\{command}'
                 f'{{{pad_median}}}{{{_val_macro(waveform, sampler, metric, "median")}}}'
-                f'{{{pad_upper}}}{{{_val_macro(waveform, sampler, metric, "upper")}}}'
-                f'{{{pad_lower}}}{{{_val_macro(waveform, sampler, metric, "lower")}}}'
+                f'{{{_exponent_width_macro(table_name, metric, "upper")}}}'
+                f'{{{_val_macro(waveform, sampler, metric, "upper")}}}'
+                f'{{{_exponent_width_macro(table_name, metric, "lower")}}}'
+                f'{{{_val_macro(waveform, sampler, metric, "lower")}}}'
             )
             lines.append(_newcommand(name, body))
 
@@ -514,6 +570,7 @@ def write_value_macros(rows_by_waveform: dict[str, list[dict]], out_dir: Path) -
         # every row assigned to this table, regardless of where in main.tex
         # each row's cell macros end up being used.
         widths = _table_column_widths(table_rows)
+        lines.extend(_exponent_width_lines(table_name, _table_exponent_refs(table_rows)))
         lines.extend(_cell_macro_lines(table_name, table_rows, flags, widths))
 
     out = out_dir / 'values.tex'
