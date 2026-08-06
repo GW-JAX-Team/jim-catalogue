@@ -14,11 +14,17 @@ Usage:
 
 import json
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Shared PRD/revtex plot style (LaTeX-rendered Computer Modern serif), same
+# as every other plotting script — see scripts/postprocessing/common.py.
+sys.path.insert(0, str(_REPO_ROOT / "scripts" / "postprocessing"))
+from common import apply_prd_style
 
 # Consistent color indices across all plots; skip palette index 3.
 WF_COLOR_IDX = {
@@ -34,7 +40,7 @@ WF_LABELS = {
     "IMRPhenomPv2_PM": "Pv2 (PM)",
 }
 WF_ORDER    = ["IMRPhenomXAS", "IMRPhenomPv2", "IMRPhenomXPHM"]
-LH_WF_ORDER = ["IMRPhenomXAS", "IMRPhenomPv2_PM", "IMRPhenomPv2", "IMRPhenomXPHM"]
+LH_WF_ORDER = ["IMRPhenomXAS", "IMRPhenomPv2", "IMRPhenomXPHM"]
 CONDITION_ORDER = ("cheap", "median", "expensive")
 CONDITION_MS    = {"cheap": 5, "median": 3, "expensive": 5}
 CONDITION_ALPHA = {"cheap": 0.65, "median": 1.0, "expensive": 0.65}
@@ -61,6 +67,7 @@ def _setup_plot():
     import seaborn as sns
     from matplotlib.lines import Line2D
 
+    apply_prd_style()
     palette = sns.color_palette("colorblind")
     return plt, sns, Line2D, palette
 
@@ -76,7 +83,7 @@ def _base_ax(ax) -> None:
     ax.set_xscale("log", base=2)
     ax.set_yscale("log")
     ax.grid(True, which="both", alpha=0.3)
-    ax.set_xlabel(r"$N_{\mathrm{batch}}$", fontsize=12)
+    ax.set_xlabel(r"$N_{\mathrm{batch}}$")
     ax.set_xlim(1, 2**13)
 
 
@@ -180,21 +187,14 @@ def _condition_handles(Line2D, n_freq_labels: dict, event_name_labels: dict, mar
     return handles
 
 
-def _sampler_handles(Line2D) -> list:
-    return [
-        Line2D(
-            [0], [0], color="0.25", linestyle=linestyle, linewidth=1.0,
-            label=fr"Optimal $N_{{\mathrm{{batch}}}}$ ({label})",
-        )
-        for label, batch_size, linestyle in SAMPLER_BATCH_LINES
-    ]
-
-
-def _add_legends(ax, color_handles: list, condition_handles: list, sampler_handles: list) -> None:
+def _add_legends(ax, color_handles: list, condition_handles: list) -> None:
+    # The optimal-batch-size markers (SAMPLER_BATCH_LINES, drawn by
+    # _add_sampler_batch_lines) are described in the figure caption instead
+    # of a third legend group, to keep the legend to two groups.
     import matplotlib.lines as _mlines
     blank = _mlines.Line2D([], [], alpha=0, label=" ")
-    all_handles = color_handles + [blank] + condition_handles + [blank] + sampler_handles
-    ax.legend(handles=all_handles, loc="best", fontsize=8)
+    all_handles = color_handles + [blank] + condition_handles
+    ax.legend(handles=all_handles, loc="best")
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +237,6 @@ def _plot_waveform_panels(series, n_freq_labels, event_name_labels, present_wfs_
                marker="o", markersize=6, label=WF_LABELS[wf])
         for wf in present_wfs
     ]
-    sampler_handles = _sampler_handles(Line2D)
 
     # Throughput
     fig, ax = plt.subplots(figsize=(6, 5))
@@ -245,10 +244,12 @@ def _plot_waveform_panels(series, n_freq_labels, event_name_labels, present_wfs_
         ax, series, "wf_name", "freq_key", present_wfs, wf_colors, "throughput", normalize
     )
     _base_ax(ax)
+    if normalize:
+        ax.set_ylim(bottom=1)
     _add_sampler_batch_lines(ax)
     ylabel = r"Normalised throughput" if normalize else r"Throughput [$\mathrm{wf\,s^{-1}}$]"
-    ax.set_ylabel(ylabel, fontsize=12)
-    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("throughput")), sampler_handles)
+    ax.set_ylabel(ylabel)
+    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("throughput")))
     _save_fig(plt, plots_dir / f"batch_scaling_waveform_throughput{suffix}.pdf")
 
     # Cost
@@ -259,8 +260,8 @@ def _plot_waveform_panels(series, n_freq_labels, event_name_labels, present_wfs_
     _base_ax(ax)
     _add_sampler_batch_lines(ax)
     ylabel = r"Normalised time per waveform" if normalize else r"Time per waveform [$\mathrm{ms}$]"
-    ax.set_ylabel(ylabel, fontsize=12)
-    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("tpe_ms")), sampler_handles)
+    ax.set_ylabel(ylabel)
+    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("tpe_ms")))
     _save_fig(plt, plots_dir / f"batch_scaling_waveform_cost{suffix}.pdf")
 
     # Wall time
@@ -271,8 +272,8 @@ def _plot_waveform_panels(series, n_freq_labels, event_name_labels, present_wfs_
     _base_ax(ax)
     _add_sampler_batch_lines(ax)
     ylabel = r"$T_{\mathrm{batch}} \;/\; T_{\mathrm{single}}$" if normalize else r"Wall-clock time [$\mathrm{s}$]"
-    ax.set_ylabel(ylabel, fontsize=12)
-    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("time_s")), sampler_handles)
+    ax.set_ylabel(ylabel)
+    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("time_s")))
     _save_fig(plt, plots_dir / f"batch_scaling_waveform_time{suffix}.pdf")
 
 
@@ -329,7 +330,6 @@ def _plot_likelihood_panels(series, n_freq_labels, event_name_labels, present_wf
         for wf in present_wfs
         if wf in wf_colors
     ]
-    sampler_handles = _sampler_handles(Line2D)
 
     # Throughput
     fig, ax = plt.subplots(figsize=(6, 5))
@@ -337,10 +337,12 @@ def _plot_likelihood_panels(series, n_freq_labels, event_name_labels, present_wf
         ax, series, "display_wf", "event_prefix", present_wfs, wf_colors, "throughput", normalize
     )
     _base_ax(ax)
+    if normalize:
+        ax.set_ylim(bottom=1)
     _add_sampler_batch_lines(ax)
     ylabel = r"Normalised throughput" if normalize else r"Throughput [$\mathrm{eval\,s^{-1}}$]"
-    ax.set_ylabel(ylabel, fontsize=12)
-    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("throughput")), sampler_handles)
+    ax.set_ylabel(ylabel)
+    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("throughput")))
     _save_fig(plt, plots_dir / f"batch_scaling_likelihood_throughput{suffix}.pdf")
 
     # Cost
@@ -351,8 +353,8 @@ def _plot_likelihood_panels(series, n_freq_labels, event_name_labels, present_wf
     _base_ax(ax)
     _add_sampler_batch_lines(ax)
     ylabel = r"Normalised time per evaluation" if normalize else r"Time per evaluation [$\mathrm{ms}$]"
-    ax.set_ylabel(ylabel, fontsize=12)
-    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("tpe_ms")), sampler_handles)
+    ax.set_ylabel(ylabel)
+    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("tpe_ms")))
     _save_fig(plt, plots_dir / f"batch_scaling_likelihood_cost{suffix}.pdf")
 
     # Wall time
@@ -363,8 +365,8 @@ def _plot_likelihood_panels(series, n_freq_labels, event_name_labels, present_wf
     _base_ax(ax)
     _add_sampler_batch_lines(ax)
     ylabel = r"$T_{\mathrm{batch}} \;/\; T_{\mathrm{single}}$" if normalize else r"Wall-clock time [$\mathrm{s}$]"
-    ax.set_ylabel(ylabel, fontsize=12)
-    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("time_s")), sampler_handles)
+    ax.set_ylabel(ylabel)
+    _add_legends(ax, color_handles, _condition_handles(Line2D, n_freq_labels, event_name_labels, _get_condition_markers("time_s")))
     _save_fig(plt, plots_dir / f"batch_scaling_likelihood_time{suffix}.pdf")
 
 

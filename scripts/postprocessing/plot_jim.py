@@ -78,7 +78,7 @@ COLORS = {
     'blackjax-nss': palette[3],   # Red
     'bilby': palette[0]        # Blue
 }
-NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'BlackJAX NS AW', 'blackjax-smc': 'BlackJAX SMC', 'blackjax-nss': 'BlackJAX NSS'}
+NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'NS AW', 'blackjax-smc': 'SMC', 'blackjax-nss': 'NSS'}
 
 
 def load_jim(path):

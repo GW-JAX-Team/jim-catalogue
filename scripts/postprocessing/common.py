@@ -78,9 +78,9 @@ COLORS = {
 
 SAMPLER_NAMES = {
     'flowmc':         r'\textsc{flowMC}',
-    'blackjax-ns-aw': r'\textsc{BlackJAX} NS AW',
-    'blackjax-smc':   r'\textsc{BlackJAX} SMC',
-    'blackjax-nss':   r'\textsc{BlackJAX} NSS',
+    'blackjax-ns-aw': r'NS AW',
+    'blackjax-smc':   r'SMC',
+    'blackjax-nss':   r'NSS',
     'bilby':          r'\textsc{dynesty}',
 }
 

@@ -8,8 +8,8 @@ Plots saved to plots/parallelism/:
       Violin of T_GPU / N_evals / tau_CPU per (waveform, sampler).
 
   speedup_decomposition_wf_{WF}.pdf  (4 plots, one per waveform)
-      2D scatter: X = evaluation count ratio N_dynesty / N_JAX,
-                  Y = per-evaluation efficiency (T/N)_dynesty / (T/N)_JAX.
+      2D scatter: X = evaluation count ratio N_JAX / N_dynesty,
+                  Y = per-evaluation speedup (T/N)_dynesty / (T/N)_JAX.
       All samplers shown with different colours.
 
   speedup_decomposition_smp_{SMP}.pdf  (4 plots, one per sampler)
@@ -80,8 +80,8 @@ WF_COLORS = {
     "IMRPhenomXPHM":   _sns_palette[1],
 }
 
-_DECOMP_XLABEL = r"$N_\mathrm{eval}^\textsc{Jim} / N_\mathrm{eval}^\textsc{dynesty}$"
-_DECOMP_YLABEL = r"$(T_\mathrm{total}/N_\mathrm{eval})^\textsc{Jim} / (T_\mathrm{total}/N_\mathrm{eval})^\textsc{dynesty}$"
+_DECOMP_XLABEL = r"Likelihood evaluation count ratio"
+_DECOMP_YLABEL = r"Per-evaluation speedup"
 
 
 # ---------------------------------------------------------------------------
@@ -255,7 +255,7 @@ def plot_M_violin(df: pd.DataFrame, plots_dir: Path) -> None:
 #                 from the line to the label.
 _DEFAULT_DECOMP_PARAMS = dict(
     xlim=(0.1282, 57.62),
-    ylim=(0.0036862941589315703, 1.152679871788715),
+    ylim=(0.867543560423426, 271.2751497536047),
     label_pos=0.90,
     label_offset=5.0,
 )
@@ -265,16 +265,16 @@ _DECOMP_PARAMS = {
     # otherwise silently mutate every other entry too, since they'd all be
     # the *same* object. To override a value for one plot, merge on top of
     # the defaults, e.g.:
-    #   "wf_XPHM": {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (0.02, 0.5)},
+    #   "wf_XPHM": {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (2, 50)},
     "wf_XAS":     dict(_DEFAULT_DECOMP_PARAMS),
     "wf_Pv2PM":   dict(_DEFAULT_DECOMP_PARAMS),
     "wf_Pv2":     dict(_DEFAULT_DECOMP_PARAMS),
-    "wf_XPHM":    {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (0.008, 1.1), "label_pos": 0.5},
+    "wf_XPHM":    {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (0.909090909090909, 125.0), "label_pos": 0.5},
     "smp_flowmc": dict(_DEFAULT_DECOMP_PARAMS),
     "smp_ns-aw":  dict(_DEFAULT_DECOMP_PARAMS),
     "smp_smc":    dict(_DEFAULT_DECOMP_PARAMS),
     "smp_nss":    dict(_DEFAULT_DECOMP_PARAMS),
-    "custom":     {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (0.008, 1.1), "label_pos": 0.5},
+    "custom":     {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (0.909090909090909, 125.0), "label_pos": 0.5},
 }
 
 # Hand-picked (waveform, sampler) pairs to overlay on the custom
@@ -318,39 +318,39 @@ def _decomp_ax_style(ax, params):
 
 
 def _draw_speedup_lines(ax, params):
-    """Draw diagonal lines of constant total runtime ratio T_JAX / T_dynesty.
+    """Draw diagonal lines of constant total speedup T_dynesty / T_JAX.
 
-    x = N_JAX / N_dynesty and y = (T/N)_JAX / (T/N)_dynesty (see module
-    docstring), so their *product* is exactly the total runtime ratio:
-        x * y = (N_JAX/N_dynesty) * (T_JAX/N_JAX) / (T_dynesty/N_dynesty)
-              = T_JAX / T_dynesty
-    A line of constant x*y = n therefore marks "Jim took n times as long as
-    dynesty" (n < 1 is a speedup); on log-log axes it's a straight line of
-    slope -1. One line is drawn per decade spanning the visible x*y range.
-    Each segment's endpoints are the exact analytic intersection of y = n/x
+    x = N_JAX / N_dynesty and y = (T/N)_dynesty / (T/N)_JAX (see module
+    docstring), so their *ratio* is exactly the total speedup:
+        y / x = [(T_dynesty/N_dynesty) / (T_JAX/N_JAX)] / (N_JAX/N_dynesty)
+              = T_dynesty / T_JAX
+    A line of constant y/x = n therefore marks "dynesty took n times as long
+    as Jim" (n > 1 is a Jim speedup); on log-log axes it's a straight line of
+    slope +1. One line is drawn per decade spanning the visible y/x range.
+    Each segment's endpoints are the exact analytic intersection of y = n*x
     with the axes box, so every line reaches all the way to the plot edge.
     Labels are anchored via curved-text at `params["label_pos"]` along each
     line, offset by `params["label_offset"]` points.
     """
     x_lo, x_hi = params["xlim"]
     y_lo, y_hi = params["ylim"]
-    n_lo = x_lo * y_lo
-    n_hi = x_hi * y_hi
+    n_lo = y_lo / x_hi
+    n_hi = y_hi / x_lo
     log_lo = np.floor(np.log10(n_lo))
     log_hi = np.ceil(np.log10(n_hi))
     n_values = 10 ** np.arange(log_lo, log_hi + 1e-9, 1.0)
 
     for n in n_values:
-        # y = n/x is monotonically decreasing, so it enters the box through
-        # its left edge (x_lo) or top edge (n/y_hi), whichever is reached
-        # first, and exits through its right edge (x_hi) or bottom edge
-        # (n/y_lo), whichever is reached first.
-        x_start = max(x_lo, n / y_hi)
-        x_end = min(x_hi, n / y_lo)
+        # y = n*x is monotonically increasing, so it enters the box through
+        # its left edge (x_lo) or bottom edge (y_lo/n), whichever is reached
+        # last, and exits through its right edge (x_hi) or top edge
+        # (y_hi/n), whichever is reached first.
+        x_start = max(x_lo, y_lo / n)
+        x_end = min(x_hi, y_hi / n)
         if x_start >= x_end:
             continue
         x_seg = np.geomspace(x_start, x_end, 20)
-        y_seg = n / x_seg
+        y_seg = n * x_seg
         ax.plot(x_seg, y_seg, color="gray", lw=0.8, linestyle=":",
                  alpha=0.6, zorder=1)
         curved_text(ax, x_seg, y_seg, f"{n:g}" + r"$\times$",
@@ -380,14 +380,14 @@ def plot_speedup_by_waveform(df: pd.DataFrame, plots_dir: Path) -> None:
             sub = sub_wf[sub_wf["sampler"] == sampler]
             if sub.empty:
                 continue
-            ax.scatter(1.0 / sub["eval_ratio"], 1.0 / sub["per_eval_ratio"],
+            ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        color=COLORS[sampler], s=35, alpha=0.6, linewidths=0)
 
         params = _DECOMP_PARAMS[f"wf_{WF_FNAME[waveform]}"]
         _draw_reference_lines(ax)
         _decomp_ax_style(ax, params)
         _draw_speedup_lines(ax, params)
-        ax.legend(handles=legend_handles, loc="upper right", fontsize=9)
+        ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
 
         fig.tight_layout()
         out = plots_dir / f"speedup_decomposition_wf_{WF_FNAME[waveform]}.pdf"
@@ -417,14 +417,14 @@ def plot_speedup_by_sampler(df: pd.DataFrame, plots_dir: Path) -> None:
             sub = sub_smp[sub_smp["waveform"] == waveform]
             if sub.empty:
                 continue
-            ax.scatter(1.0 / sub["eval_ratio"], 1.0 / sub["per_eval_ratio"],
+            ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        color=WF_COLORS[waveform], s=35, alpha=0.6, linewidths=0)
 
         params = _DECOMP_PARAMS[f"smp_{SAMPLER_FNAME[sampler]}"]
         _draw_reference_lines(ax)
         _decomp_ax_style(ax, params)
         _draw_speedup_lines(ax, params)
-        ax.legend(handles=legend_handles, loc="upper right", fontsize=9)
+        ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
 
         fig.tight_layout()
         out = plots_dir / f"speedup_decomposition_smp_{SAMPLER_FNAME[sampler]}.pdf"
@@ -465,11 +465,11 @@ def plot_speedup_custom(df: pd.DataFrame, plots_dir: Path, combos: list) -> None
             # from facecolor, not edgecolor, so scatter() silently ignores
             # edgecolors for them (and drops the colour entirely if
             # facecolors="none" is also set, as for the other markers).
-            ax.scatter(1.0 / sub["eval_ratio"], 1.0 / sub["per_eval_ratio"],
+            ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        marker=marker, color=COLORS[sampler],
                        linewidths=1.2, s=35, alpha=0.7)
         else:
-            ax.scatter(1.0 / sub["eval_ratio"], 1.0 / sub["per_eval_ratio"],
+            ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        marker=marker, facecolors="none",
                        edgecolors=COLORS[sampler], linewidths=1.2, s=35, alpha=0.7)
 
@@ -490,7 +490,7 @@ def plot_speedup_custom(df: pd.DataFrame, plots_dir: Path, combos: list) -> None
     _draw_reference_lines(ax)
     _decomp_ax_style(ax, params)
     _draw_speedup_lines(ax, params)
-    ax.legend(handles=legend_handles, loc="upper right", fontsize=9)
+    ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
 
     fig.tight_layout()
     out = plots_dir / "speedup_decomposition_custom.pdf"
