@@ -243,19 +243,17 @@ def plot_M_violin(df: pd.DataFrame, plots_dir: Path) -> None:
 # Plots 2a / 2b: speedup decomposition
 # ---------------------------------------------------------------------------
 
-# Per-plot tuning knobs: x/y axis limits and diagonal speedup-line label
-# placement, one set per scatter plot (4 "by waveform" + 4 "by sampler").
-# Each plot's data spread is different, so these are hand-tuned rather than
-# derived automatically — edit the numbers below directly.
+# Per-plot tuning knobs for the diagonal speedup-line labels, one set per
+# scatter plot (4 "by waveform" + 4 "by sampler" + "custom"). Axis limits are
+# *not* listed here any more — they're computed directly from each plot's own
+# data (see _tight_log_limits), so every marker is included with a small,
+# fixed margin and nothing is hand-tuned per plot.
 #
-#   xlim, ylim:   axes limits, passed straight to ax.set_xlim/set_ylim.
 #   label_pos:    curved_text's `pos` — where along each diagonal line
 #                 (0=start, 1=end) its label is anchored.
 #   label_offset: curved_text's `offset` — perpendicular distance (points)
 #                 from the line to the label.
 _DEFAULT_DECOMP_PARAMS = dict(
-    xlim=(0.1282, 57.62),
-    ylim=(0.867543560423426, 271.2751497536047),
     label_pos=0.90,
     label_offset=5.0,
 )
@@ -265,17 +263,34 @@ _DECOMP_PARAMS = {
     # otherwise silently mutate every other entry too, since they'd all be
     # the *same* object. To override a value for one plot, merge on top of
     # the defaults, e.g.:
-    #   "wf_XPHM": {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (2, 50)},
+    #   "wf_XPHM": {**_DEFAULT_DECOMP_PARAMS, "label_pos": 0.5},
     "wf_XAS":     dict(_DEFAULT_DECOMP_PARAMS),
     "wf_Pv2PM":   dict(_DEFAULT_DECOMP_PARAMS),
     "wf_Pv2":     dict(_DEFAULT_DECOMP_PARAMS),
-    "wf_XPHM":    {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (0.909090909090909, 125.0), "label_pos": 0.5},
+    "wf_XPHM":    {**_DEFAULT_DECOMP_PARAMS, "label_pos": 0.5},
     "smp_flowmc": dict(_DEFAULT_DECOMP_PARAMS),
     "smp_ns-aw":  dict(_DEFAULT_DECOMP_PARAMS),
     "smp_smc":    dict(_DEFAULT_DECOMP_PARAMS),
     "smp_nss":    dict(_DEFAULT_DECOMP_PARAMS),
-    "custom":     {**_DEFAULT_DECOMP_PARAMS, "xlim": (0.3, 10), "ylim": (0.909090909090909, 125.0), "label_pos": 0.5},
+    "custom":     {**_DEFAULT_DECOMP_PARAMS, "label_pos": 0.5},
 }
+
+# Multiplicative padding applied to the tight [min, max] of each plot's own
+# data to get its axis limits — just enough that marker edges and the 1x
+# reference lines aren't flush against the frame. 1.0 would mean "exactly
+# the data range, no margin".
+_DECOMP_PAD_FACTOR = 1.1
+
+
+def _tight_log_limits(*value_arrays, pad_factor=_DECOMP_PAD_FACTOR):
+    """Tight (lo, hi) axis limits spanning all values in value_arrays.
+
+    Every point is included; the only slack is the fixed multiplicative
+    pad_factor on each end, so limits are entirely data-driven rather than
+    hand-tuned per plot.
+    """
+    combined = np.concatenate([np.asarray(v) for v in value_arrays])
+    return combined.min() / pad_factor, combined.max() * pad_factor
 
 # Hand-picked (waveform, sampler) pairs to overlay on the custom
 # decomposition plot — edit this list to choose the combination. Colour
@@ -307,17 +322,17 @@ def _draw_reference_lines(ax):
     ax.axhline(1, color="k", lw=0.8, linestyle="--", alpha=0.4)
 
 
-def _decomp_ax_style(ax, params):
+def _decomp_ax_style(ax, xlim, ylim):
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlim(*params["xlim"])
-    ax.set_ylim(*params["ylim"])
+    ax.set_xlim(*xlim)
+    ax.set_ylim(*ylim)
     ax.set_xlabel(_DECOMP_XLABEL, fontsize=11)
     ax.set_ylabel(_DECOMP_YLABEL, fontsize=11)
     ax.grid(True, alpha=0.25, which="both", linestyle="--")
 
 
-def _draw_speedup_lines(ax, params):
+def _draw_speedup_lines(ax, xlim, ylim, params):
     """Draw diagonal lines of constant total speedup T_dynesty / T_JAX.
 
     x = N_JAX / N_dynesty and y = (T/N)_dynesty / (T/N)_JAX (see module
@@ -328,12 +343,14 @@ def _draw_speedup_lines(ax, params):
     as Jim" (n > 1 is a Jim speedup); on log-log axes it's a straight line of
     slope +1. One line is drawn per decade spanning the visible y/x range.
     Each segment's endpoints are the exact analytic intersection of y = n*x
-    with the axes box, so every line reaches all the way to the plot edge.
+    with the (xlim, ylim) box, so every line is exactly as long as it can be
+    without leaving the axes — how long that is varies decade to decade,
+    since xlim/ylim don't generally span the same number of decades.
     Labels are anchored via curved-text at `params["label_pos"]` along each
     line, offset by `params["label_offset"]` points.
     """
-    x_lo, x_hi = params["xlim"]
-    y_lo, y_hi = params["ylim"]
+    x_lo, x_hi = xlim
+    y_lo, y_hi = ylim
     n_lo = y_lo / x_hi
     n_hi = y_hi / x_lo
     log_lo = np.floor(np.log10(n_lo))
@@ -383,10 +400,12 @@ def plot_speedup_by_waveform(df: pd.DataFrame, plots_dir: Path) -> None:
             ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        color=COLORS[sampler], s=35, alpha=0.6, linewidths=0)
 
+        xlim = _tight_log_limits(1.0 / sub_wf["eval_ratio"])
+        ylim = _tight_log_limits(sub_wf["per_eval_ratio"])
         params = _DECOMP_PARAMS[f"wf_{WF_FNAME[waveform]}"]
         _draw_reference_lines(ax)
-        _decomp_ax_style(ax, params)
-        _draw_speedup_lines(ax, params)
+        _decomp_ax_style(ax, xlim, ylim)
+        _draw_speedup_lines(ax, xlim, ylim, params)
         ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
 
         fig.tight_layout()
@@ -420,10 +439,12 @@ def plot_speedup_by_sampler(df: pd.DataFrame, plots_dir: Path) -> None:
             ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        color=WF_COLORS[waveform], s=35, alpha=0.6, linewidths=0)
 
+        xlim = _tight_log_limits(1.0 / sub_smp["eval_ratio"])
+        ylim = _tight_log_limits(sub_smp["per_eval_ratio"])
         params = _DECOMP_PARAMS[f"smp_{SAMPLER_FNAME[sampler]}"]
         _draw_reference_lines(ax)
-        _decomp_ax_style(ax, params)
-        _draw_speedup_lines(ax, params)
+        _decomp_ax_style(ax, xlim, ylim)
+        _draw_speedup_lines(ax, xlim, ylim, params)
         ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
 
         fig.tight_layout()
@@ -454,11 +475,13 @@ def plot_speedup_custom(df: pd.DataFrame, plots_dir: Path, combos: list) -> None
     smp_present = [s for s in SAMPLER_ORDER if s in {s for _, s in combos}]
 
     fig, ax = plt.subplots(figsize=(7, 6))
+    plotted_subs = []
     for waveform, sampler in combos:
         sub = df_dec[(df_dec["waveform"] == waveform) & (df_dec["sampler"] == sampler)]
         if sub.empty:
             print(f"  Warning: no data for {waveform} / {sampler} — skipping")
             continue
+        plotted_subs.append(sub)
         marker = wf_marker[waveform]
         if marker in _LINE_ONLY_MARKERS:
             # Markers like 'x' have no interior to fill — they're drawn
@@ -472,6 +495,7 @@ def plot_speedup_custom(df: pd.DataFrame, plots_dir: Path, combos: list) -> None
             ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        marker=marker, facecolors="none",
                        edgecolors=COLORS[sampler], linewidths=1.2, s=35, alpha=0.7)
+    plotted = pd.concat(plotted_subs)
 
     legend_handles = [
         Line2D([0], [0], marker="o", color="w", markerfacecolor=COLORS[s],
@@ -486,10 +510,12 @@ def plot_speedup_custom(df: pd.DataFrame, plots_dir: Path, combos: list) -> None
         for w in wf_present
     ]
 
+    xlim = _tight_log_limits(1.0 / plotted["eval_ratio"])
+    ylim = _tight_log_limits(plotted["per_eval_ratio"])
     params = _DECOMP_PARAMS["custom"]
     _draw_reference_lines(ax)
-    _decomp_ax_style(ax, params)
-    _draw_speedup_lines(ax, params)
+    _decomp_ax_style(ax, xlim, ylim)
+    _draw_speedup_lines(ax, xlim, ylim, params)
     ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
 
     fig.tight_layout()
