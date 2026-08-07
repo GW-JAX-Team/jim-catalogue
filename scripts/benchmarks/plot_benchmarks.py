@@ -30,8 +30,8 @@ from common import apply_prd_style
 WF_COLOR_IDX = {
     "IMRPhenomPv2":    0,
     "IMRPhenomXPHM":   1,
-    "IMRPhenomXAS":    2,
-    "IMRPhenomPv2_PM": 4,
+    "IMRPhenomXAS":    4,
+    "IMRPhenomPv2_PM": 2,
 }
 WF_LABELS = {
     "IMRPhenomPv2":    "Pv2",
