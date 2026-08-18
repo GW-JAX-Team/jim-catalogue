@@ -65,7 +65,34 @@ BASE_DIR = Path.home() / "projects/jim-catalogue"
 
 DPI = 150
 
-JSD_FLAGGING_THRESHOLD = 0.1
+# Single source of truth for the JSD pass/fail cutoff, in millibits (mbits
+# -- see kde_utils.JSD_UNIT/JSDResult; JSD is computed in bits internally,
+# rescaled x1000 for human-scale numbers everywhere it's stored/displayed).
+# plot_jim.py imports this rather than keeping its own copy.
+#
+# Recalibrated for the vendored SMC-GW JSD methodology (see kde_utils.py),
+# replacing the old flat 0.1-bit (100 mbit) cutoff picked for the previous,
+# differently-scaled one-shot method. Derivation, in two steps:
+#
+# 1. Same-distribution noise floor, synthetic: at our real settings
+#    (n_tests=10, n_samples=5000, xsteps=100), the JSD between two
+#    *same-distribution* 6000-sample draws (zero real disagreement) measured
+#    0.5-1.1 mbits across representative reflective/periodic/
+#    unbounded-override parameters, using real per-event bilby priors.
+# 2. Same-distribution noise floor, real data: Bilby posteriors compared
+#    against themselves (same pipeline, same settings, real per-event
+#    priors), taking the max over all ~19 simultaneous parameter
+#    comparisons per event (since that's what actually drives the flag)
+#    across 12 real events: median 0.4 mbits, 95th percentile 5.8 mbits,
+#    worst observed 9.2 mbits.
+#
+# 50 mbits (comfortably above both noise-floor estimates above, ~5-10x the
+# worst real-data self-comparison observed) was the first recalibrated
+# value. Raised to 100 mbits per explicit user direction on 2026-08-18, to
+# give more margin above marginal/eye-invisible cross-sampler differences
+# -- still ~10x the worst observed real-data self-comparison noise floor
+# (9.2 mbits), so it stays well clear of pure resampling noise.
+JSD_FLAGGING_THRESHOLD = 100
 
 _palette = color_palette("colorblind")
 COLORS = {
@@ -223,7 +250,15 @@ def load_sampler_data(sampler: str, run_id: str, waveform: str, base_dir: Path) 
             event = row['event']
             if 'flagged' in js_df.columns:
                 data.passed[event] = not bool(row['flagged'])
-            param_cols = [c for c in js_df.columns if c not in ['event', 'flagged']]
+            # Parameter columns are the median JSD only; skip the
+            # companion _jsd_upper/_jsd_lower/_n_eff columns written
+            # alongside each parameter (see plot_jim.py's CSV writer) so
+            # they don't get treated as fake extra "parameters" here.
+            param_cols = [
+                c for c in js_df.columns
+                if c not in ('event', 'flagged')
+                and not c.endswith(('_jsd_upper', '_jsd_lower', '_n_eff'))
+            ]
             js_dict = {normalize_param_name(p): row[p] for p in param_cols if pd.notna(row[p])}
             data.js_divergences[event] = js_dict
 

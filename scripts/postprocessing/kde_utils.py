@@ -1,202 +1,158 @@
-"""KDE utilities for computing the Jensen-Shannon divergence (JSD) between two
-sets of posterior samples (bilby vs. jim) for the same GW event, correctly
-accounting for parameters with a hard physical boundary (e.g. spin magnitudes
-in [0,1]) or a periodic one (e.g. an angle that wraps at a full rotation).
+"""Jensen-Shannon divergence (JSD) between two sets of posterior samples
+(bilby vs. jim) for the same GW event, used to validate GPU-sampler
+posteriors against the Bilby--dynesty reference.
 
-Three KDE constructions are used, all built by mirroring/rotating samples
-before handing them to a plain `scipy.stats.gaussian_kde`, so the boundary
-is respected both when the bandwidth is chosen and when the KDE is evaluated:
-  - `_make_bounded_kde`: reflection method for hard-boundary parameters
-  - `_make_periodic_kde`: for parameters where xlow and xhigh are the same
-    physical point (e.g. phase, sky angles), samples are rotated so a
-    data-dependent point opposite the bulk of the data lands at the domain
-    edge, then a reflection KDE is fit on the rotated samples.
-  - `_make_unbounded_kde`: plain KDE for parameters with no known domain.
+This module is a thin adapter, not itself vendored code: it translates this
+project's bilby ``Prior`` objects into the ``boundary_type``/``lower_bound``/
+``upper_bound`` arguments the vendored JSD machinery expects, and applies
+the "these parameters are effectively unbounded" override used in the
+reference method. The actual JSD/KDE computation lives in
+``vendor/gw_smc_js.py`` and ``vendor/gw_smc_kde.py``, ported from
+https://github.com/mj-will/gw-smc (GPL-3.0; see ``vendor/NOTICE``) so that
+this benchmark's posterior-agreement validation follows the same JSD
+methodology used to validate `pocoMC` against `dynesty` in Williams et al.
+2025, "Validating Sequential Monte Carlo for Gravitational-wave Inference",
+arXiv:2506.18977 ("SMC-GW") -- specifically the settings and parameter
+treatment in the actual script that produced that paper's real BBH JSD
+figure:
+https://github.com/mj-will/gw-smc/blob/main/experiments/simulated_data/pp_tests/compute_js.py
 
-We don't use pesummary's own `PeriodicBoundedKDE` for the periodic case — it
-has a couple of correctness bugs that a from-scratch construction on top of
-pesummary's `ReflectionBoundedKDE` avoids.
+We deliberately do *not* maintain a hand-written per-parameter bounds table
+(the previous version of this file did, and several entries were wrong --
+e.g. `a_1`/`a_2` reflecting at 1.0 instead of each event's real 0.99 prior
+maximum, `mass_ratio` reflecting at 0 instead of each event's real,
+event-specific minimum, `geocent_time` getting no boundary treatment at
+all). Reading bounds from the actual per-event bilby prior, as SMC-GW's own
+script does, fixes all of these for free and can't silently drift out of
+sync with the priors actually used.
 
-All three floor their output density (see `_DENSITY_FLOOR`) so a deep-tail
-float64 underflow in one distribution but not the other can't be read by
-pesummary's entropy calculation as an infinite divergence.
+Units: JSDResult reports millibits (mbits), not the vendored code's native
+bits -- see JSDResult's own docstring for why.
 """
 
+from typing import NamedTuple, Sequence
+
 import numpy as np
-import scipy.stats as ss
-from pesummary.utils.utils import jensen_shannon_divergence_from_samples
-from pesummary.utils.bounded_1d_kde import ReflectionBoundedKDE
 
-# Floor applied to every KDE's output density before it reaches pesummary's
-# entropy calculation. Deep in the tail of two KDEs being compared, both
-# densities are astronomically small but float64 rounding can push one to an
-# exact 0.0 and the other to a subnormal (e.g. 1e-322) instead — and
-# scipy.special.rel_entr(p, q), which pesummary's JSD is built on, returns
-# +inf for any p>0, q==0, turning that rounding noise into a computed
-# infinity. 1e-12 is far below any real density in this application (which
-# range roughly 1e-3 to 10) but comfortably above float64's underflow regime
-# (~1e-308), so flooring here is a no-op for every real density difference.
-_DENSITY_FLOOR = 1e-12
+from vendor.gw_smc_js import calculate_js, calc_median_error
 
-# Bilby parameter name → (xlow, xhigh). None means that side is unbounded.
-PARAM_BOUNDS = {
-    'chirp_mass':          (0, None),
-    'mass_ratio':          (0, 1),
-    'a_1':                 (0, 1),
-    'a_2':                 (0, 1),
-    'tilt_1':              (0, np.pi),
-    'tilt_2':              (0, np.pi),
-    'phi_jl':              (0, 2 * np.pi),
-    'phi_12':              (0, 2 * np.pi),
-    'theta_jn':            (0, np.pi),
-    'luminosity_distance': (0, None),
-    'ra':                  (0, 2 * np.pi),
-    'dec':                 (-np.pi / 2, np.pi / 2),
-    'azimuth':             (0, 2 * np.pi),
-    'zenith':              (0, np.pi),
-    'phase':               (0, 2 * np.pi),
-    'psi':                 (0, np.pi),
-}
-
-# Parameters where the domain boundary is a full-rotation identification
-# (x=xlow and x=xhigh are the same physical configuration) rather than a hard
-# wall, so the KDE should wrap around instead of reflect. Confirmed against
-# this project's own bilby prior files (boundary='periodic' in
-# bilby_configs/*.ini) and jim's _PERIODIC_DICT in
-# scripts/analysis/jim/common_config.py.
-PARAM_PERIODIC = {'phi_jl', 'phi_12', 'phase', 'ra', 'azimuth', 'psi'}
-
-# tilt_1, tilt_2, theta_jn, dec, and zenith use priors (Sine/Cosine) that
-# vanish at the domain edge, but real posteriors for these can still pile up
-# there (e.g. theta_jn's face-on/face-off degeneracy) — so they get the same
-# reflection treatment as every other bounded parameter, with no exemption.
+# Parameters SMC-GW's own real-BBH-analysis script explicitly treats as
+# fully unbounded (boundary_type="none", i.e. no reflection at all), even
+# though each has a hard numerical prior minimum/maximum, because the
+# *prior probability* vanishes at that boundary (Sine/Cosine-type priors).
+# Quoting their own code comment verbatim: "These parameters are bounded
+# but have zero prior probability at the boundary, so we can treat them as
+# unbounded." Note `zenith` -- the detector-frame analogue of `dec` -- is
+# conspicuously absent from their list; we default to matching them exactly
+# and revisit this only with real evidence (see the Stage 3 sanity check in
+# the implementation plan) rather than guessing either way.
+DEFAULT_UNBOUNDED_OVERRIDE = ("theta_jn", "tilt_1", "tilt_2", "dec")
 
 
-def _make_bounded_kde(xlow, xhigh):
-    """Return a KDE factory for pesummary's ``kde=`` argument.
+JSD_UNIT = "mbits"
+_MBITS_PER_BIT = 1000  # display/storage rescale only -- see JSDResult docstring
 
-    pesummary calls ``kde(samples)`` and expects a callable ``k`` such that
-    ``k(x)`` returns PDF values.  The returned factory implements the
-    reflection method: mirrors samples at each boundary so that probability
-    mass is not lost outside the domain.
+
+class JSDResult(NamedTuple):
+    """Per-parameter JSD summary.
+
+    ``median``/``upper``/``lower`` follow the vendored `calc_median_error`'s
+    convention: the median of `n_tests` independent random-subsample
+    repeats, plus the offsets to the 16th (`-lower`) and 84th (`+upper`)
+    percentiles across those repeats.
+
+    Units: millibits (mbits), i.e. bits * 1000 -- not itself a vendored-code
+    convention (the vendored `calculate_js` returns plain bits, `base=2`).
+    Rescaled here, once, so every downstream consumer (CSV columns, plot
+    titles/labels, JSD_FLAGGING_THRESHOLD) shares one unit and human-scale
+    numbers (single digits to tens of mbits, rather than 1e-3-1e-1 bits).
     """
-    def kde_factory(samples, **kwargs):
-        samples = np.atleast_1d(samples)
-        base = ss.gaussian_kde(samples.T, **kwargs)
 
-        def evaluate(pts):
-            pts = np.atleast_1d(pts)
-            x = pts.T
-            pdf = base.evaluate(x)
-            if xlow is not None:
-                pdf += base.evaluate(2 * xlow - x)
-            if xhigh is not None:
-                pdf += base.evaluate(2 * xhigh - x)
-            pdf = np.maximum(pdf, _DENSITY_FLOOR)
-            if xlow is not None:
-                pdf[pts < xlow] = 0.0
-            if xhigh is not None:
-                pdf[pts > xhigh] = 0.0
-            return pdf
-
-        return evaluate
-
-    return kde_factory
+    median: float
+    upper: float
+    lower: float
+    values: tuple
+    n_samples_used: int
 
 
-def _make_unbounded_kde():
-    """Return a KDE factory for pesummary's ``kde=`` argument, for parameters
-    with no known domain (e.g. logL, geocent_time). Applies the same density
-    floor as the bounded/periodic factories, since the float64 underflow
-    pathology they guard against isn't specific to bounded parameters.
-    """
-    def kde_factory(samples, **kwargs):
-        samples = np.atleast_1d(samples)
-        base = ss.gaussian_kde(samples.T, **kwargs)
+def jsd_1d(
+    samples1,
+    samples2,
+    param_name: str,
+    prior,
+    rng: np.random.Generator,
+    *,
+    n_tests: int = 10,
+    n_samples: int = 5000,
+    xsteps: int = 100,
+    base: float = 2,
+    unbounded_override: Sequence[str] = DEFAULT_UNBOUNDED_OVERRIDE,
+) -> JSDResult:
+    """Jensen-Shannon divergence (bits, by default) between two 1D sample
+    arrays for one parameter.
 
-        def evaluate(pts):
-            pts = np.atleast_1d(pts)
-            return np.maximum(base.evaluate(pts.T), _DENSITY_FLOOR)
-
-        return evaluate
-
-    return kde_factory
-
-
-def _circular_mean(samples, xlow, xhigh):
-    """Circular mean of ``samples`` on the periodic domain ``[xlow, xhigh)``."""
-    period = xhigh - xlow
-    theta = 2 * np.pi * (np.asarray(samples) - xlow) / period
-    mean_theta = np.arctan2(np.mean(np.sin(theta)), np.mean(np.cos(theta))) % (2 * np.pi)
-    return xlow + mean_theta * period / (2 * np.pi)
-
-
-def _make_periodic_kde(xlow, xhigh, shift):
-    """Return a KDE factory for pesummary's ``kde=`` argument.
-
-    Fits a periodic KDE on ``[xlow, xhigh)`` (the two ends are the same
-    physical point) by rotating samples so ``shift`` lands on the domain edge,
-    then fitting a reflection KDE on the rotated samples. ``jsd_1d`` passes a
-    ``shift`` antipodal to the data (see its docstring), so the rotation never
-    splits a real mode across the domain edge. The same rotation is applied to
-    query points before evaluating; points outside ``[xlow, xhigh]`` are then
-    zeroed, since the rotation (a modulo operation) would otherwise fold them
-    back into range.
-    """
-    period = xhigh - xlow
-
-    def recentre(pts):
-        return xlow + np.mod(pts - shift, period)
-
-    def kde_factory(samples, **kwargs):
-        samples = np.atleast_1d(samples)
-        kde = ReflectionBoundedKDE(recentre(samples), xlow=xlow, xhigh=xhigh, **kwargs)
-
-        def evaluate(pts):
-            pts = np.atleast_1d(pts)
-            out_of_bounds = (pts < xlow) | (pts > xhigh)
-            result = np.maximum(kde(recentre(pts)), _DENSITY_FLOOR)
-            result[out_of_bounds] = 0.0
-            return result
-
-        return evaluate
-
-    return kde_factory
-
-
-def jsd_1d(samples1, samples2, param_name):
-    """Jensen-Shannon divergence (bits) between two 1D sample arrays.
-
-    Automatically uses a periodic KDE for parameters in PARAM_PERIODIC, a
-    reflective bounded KDE for other parameters listed in PARAM_BOUNDS, and
-    otherwise falls back to the default unbounded Gaussian KDE. For the
-    periodic case, the rotation point handed to `_make_periodic_kde` is the
-    circular mean of both sample sets pooled together, plus half the domain
-    — i.e. antipodal to wherever the actual data sits, rather than a fixed
-    convention like 0 or pi.
+    Computed via the vendored SMC-GW methodology: the median of `n_tests`
+    independent random subsamples of size `n_samples` (or fewer, if either
+    sample set is smaller), each pair evaluated only over the overlap of
+    the two samples' empirical ranges with a boundary-appropriate KDE
+    (reflective, periodic von Mises, or none).
 
     Parameters
     ----------
     samples1, samples2 : array-like
-        1D sample arrays from the two distributions.
+        1D sample arrays from the two distributions being compared.
     param_name : str
-        Bilby parameter name used to look up physical bounds.
+        Parameter name, used only to check against `unbounded_override`.
+    prior : bilby.core.prior.Prior
+        The parameter's actual prior *for this event*, supplying
+        `.minimum`, `.maximum`, and `.boundary` -- exactly what SMC-GW's
+        own `compute_js.py` reads (`priors[key].boundary/.minimum/.maximum`)
+        rather than a hand-maintained bounds table.
+    rng : numpy.random.Generator
+        Shared RNG for the repeat-subsampling, so a run is reproducible
+        given a fixed seed.
+    unbounded_override : sequence of str
+        Parameter names to force `boundary_type="none"` for, regardless of
+        what `prior.boundary` says. Defaults to SMC-GW's own override list.
 
     Returns
     -------
-    float
-        JSD in bits (base 2).
+    JSDResult
     """
-    bounds = PARAM_BOUNDS.get(param_name)
-    if bounds is None:
-        kwargs = {'kde': _make_unbounded_kde()}
-    elif param_name in PARAM_PERIODIC:
-        xlow, xhigh = bounds
-        pooled = np.concatenate([np.asarray(samples1), np.asarray(samples2)])
-        shift = _circular_mean(pooled, xlow, xhigh) + (xhigh - xlow) / 2.0
-        kwargs = {'kde': _make_periodic_kde(xlow, xhigh, shift)}
+    if param_name in unbounded_override or (prior.minimum is None and prior.maximum is None):
+        # Every parameter in our real comparison has a bounded bilby prior
+        # (confirmed for the whole set), so a fully-unbounded prior should
+        # never actually occur here -- this is a defensive fallback, not a
+        # real code path, since gw_smc_kde.fit_kde's own boundary-type
+        # inference only defaults to "reflective" when *both* bounds are
+        # present, and otherwise requires an explicit boundary_type.
+        boundary_type = "none"
     else:
-        kwargs = {'kde': _make_bounded_kde(*bounds)}
-    return float(jensen_shannon_divergence_from_samples(
-        [np.asarray(samples1), np.asarray(samples2)], base=2, **kwargs
-    ))
+        boundary_type = prior.boundary
+    js_values = calculate_js(
+        np.asarray(samples1),
+        np.asarray(samples2),
+        n_tests=n_tests,
+        n_samples=n_samples,
+        xsteps=xsteps,
+        base=base,
+        rng=rng,
+        boundary_type=boundary_type,
+        lower_bound=prior.minimum,
+        upper_bound=prior.maximum,
+    )
+    # calc_median_error operates on whatever unit it's given -- rescale the
+    # raw bits to mbits before summarizing, not after, so median/upper/lower
+    # stay mutually consistent (percentiles don't commute with taking a
+    # median first and rescaling second, but they do commute with rescaling
+    # first, since it's just a positive linear rescale).
+    js_values_mbits = [v * _MBITS_PER_BIT for v in js_values]
+    median, upper, lower = calc_median_error(js_values_mbits)
+    n_samples_used = min(n_samples, len(samples1), len(samples2))
+    return JSDResult(
+        median=float(median),
+        upper=float(upper),
+        lower=float(lower),
+        values=tuple(float(v) for v in js_values_mbits),
+        n_samples_used=n_samples_used,
+    )

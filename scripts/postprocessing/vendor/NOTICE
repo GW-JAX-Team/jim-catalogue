@@ -1,0 +1,38 @@
+This directory contains code vendored from other projects.
+
+================================================================================
+gw_smc_js.py, gw_smc_kde.py
+================================================================================
+
+Source repository:  https://github.com/mj-will/gw-smc
+Files:               src/gw_smc_utils/js.py, src/gw_smc_utils/kde.py
+Commit:              b25f83fbd276459b996aa6b8532f355b3ad23654
+Author:              Michael J. Williams (https://github.com/mj-will)
+License:             GNU General Public License v3.0
+                     (GPL-3.0; see repository root LICENSE)
+
+Because this project vendors GPL-3.0-licensed code and is distributed
+publicly, the whole of this repository is licensed under the GNU General
+Public License v3.0; see the LICENSE file at the repository root.
+
+Modifications from upstream:
+  - gw_smc_js.py: one import line changed to match the vendored file name
+    (`from .kde import fit_kde` -> `from .gw_smc_kde import fit_kde`).
+    No other logic changed.
+  - gw_smc_kde.py: `np.trapz` (removed in numpy>=2.0) replaced with a
+    two-line shim (`_trapezoid`) that uses `np.trapezoid` if available and
+    falls back to `np.trapz` otherwise, for compatibility with this
+    project's numpy version. No other logic changed.
+
+Provenance, per the upstream code's own docstring: gw_smc_js.py is itself
+"Based on the code used in https://doi.org/10.5281/zenodo.8124198".
+
+This code implements the Jensen-Shannon divergence methodology used to
+validate `pocoMC` against `dynesty` in:
+    Williams, M. J., Karamanis, M., Luo, Y., & Seljak, U. (2025).
+    "Validating Sequential Monte Carlo for Gravitational-wave Inference."
+    arXiv:2506.18977.
+
+It was ported here so that jim-catalogue's own Jim-vs-Bilby--dynesty
+posterior-agreement validation follows the same, field-standard JSD
+methodology rather than an independently-invented one.

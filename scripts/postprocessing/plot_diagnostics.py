@@ -26,6 +26,8 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from seaborn import color_palette
 
+from kde_utils import JSD_UNIT
+
 # =============================================================================
 # Configuration
 # =============================================================================
@@ -81,11 +83,22 @@ def load_run_data(sampler: str, run_id: str, waveform: str, base_dir: Path) -> d
             if "sampling_time_minutes" in meta:
                 run_data.setdefault(event_dir.name, {})["runtime_minutes"] = meta["sampling_time_minutes"]
 
-    # JSD from js_divergences.csv (median / min / max across parameters)
+    # JSD from js_divergences.csv (median / min / max ACROSS PARAMETERS for
+    # one event -- not to be confused with each parameter cell's own value,
+    # which is itself already a median across kde_utils.jsd_1d's 10 repeats
+    # for that one parameter. Two different, unrelated aggregations that
+    # happen to share the word "median".)
     js_file = base_dir / "plots" / waveform / sampler / run_id / "js_divergences.csv"
     if js_file.exists():
         js_df = pd.read_csv(js_file)
-        param_cols = [c for c in js_df.columns if c not in ("event", "flagged")]
+        # Parameter columns only -- skip the companion _jsd_upper/_jsd_lower/
+        # _n_eff columns written alongside each parameter (see plot_jim.py's
+        # CSV writer), which are not themselves parameters.
+        param_cols = [
+            c for c in js_df.columns
+            if c not in ("event", "flagged")
+            and not c.endswith(("_jsd_upper", "_jsd_lower", "_n_eff"))
+        ]
         for _, row in js_df.iterrows():
             event = row["event"]
             values = [row[p] for p in param_cols if pd.notna(row[p])]
@@ -177,12 +190,12 @@ def plot_config_comparison(
         agg_points.append((x_med, y_med, run_key))
         print(
             f"    {short_label}: {len(jsd_vals)} events, "
-            f"median JSD={x_med:.4f}, median runtime={y_med:.1f} min"
+            f"median JSD={x_med:.2f} {JSD_UNIT}, median runtime={y_med:.1f} min"
         )
 
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlabel("Median max JSD across parameters  [IQR error bars]", fontsize=11)
+    ax.set_xlabel(f"Median max JSD across parameters [{JSD_UNIT}]  [IQR error bars]", fontsize=11)
     ax.set_ylabel("Median sampling time (minutes)  [IQR error bars]", fontsize=11)
     if title_suffix:
         ax.set_title(title_suffix, fontsize=11)

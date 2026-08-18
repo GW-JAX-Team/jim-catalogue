@@ -19,6 +19,7 @@ from pathlib import Path
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
+from kde_utils import JSD_UNIT
 from common import (
     WAVEFORMS,
     SAMPLER_RUN_IDS,
@@ -245,7 +246,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
                                       markeredgecolor='red', markeredgewidth=0.8,
-                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -283,7 +284,7 @@ def plot_time_vs_snr(sampler_data: dict, bilby_data: SamplerData,
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor='gray', markersize=8,
                            markeredgecolor='red', markeredgewidth=0.8,
-                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
     ax2.set_xlabel(r'Network Matched-Filter SNR (median over \textsc{dynesty} posterior)', fontsize=12)
@@ -424,7 +425,7 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
                                       markeredgecolor='red', markeredgewidth=0.8,
-                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -474,7 +475,7 @@ def plot_time_vs_bilby_time(sampler_data: dict, bilby_data: SamplerData,
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor='gray', markersize=8,
                            markeredgecolor='red', markeredgewidth=0.8,
-                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
     ax2.set_xlabel(r'\textsc{dynesty} Runtime (minutes)', fontsize=12)
@@ -608,7 +609,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
                                       markeredgecolor='red', markeredgewidth=0.8,
-                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -646,7 +647,7 @@ def plot_time_vs_likelihood_evals(sampler_data: dict, bilby_data: SamplerData,
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor='gray', markersize=8,
                            markeredgecolor='red', markeredgewidth=0.8,
-                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
     ax2.set_xlabel('Number of Likelihood Evaluations', fontsize=12)
@@ -777,7 +778,7 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
                                       markeredgecolor='red', markeredgewidth=0.8,
-                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -828,7 +829,7 @@ def plot_time_ratio_vs_likelihood_ratio(sampler_data: dict, bilby_data: SamplerD
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor='gray', markersize=8,
                            markeredgecolor='red', markeredgewidth=0.8,
-                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
     ax2.set_xlabel(r'Likelihood Evaluations / \textsc{dynesty} Likelihood Evaluations', fontsize=12)
@@ -973,7 +974,7 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
                                       markeredgecolor='red', markeredgewidth=0.8,
-                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -1011,7 +1012,7 @@ def plot_time_per_ess_vs_likelihood_per_ess(sampler_data: dict, bilby_data: Samp
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor='gray', markersize=8,
                            markeredgecolor='red', markeredgewidth=0.8,
-                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
     ax2.set_xlabel('Likelihood Evaluations per Effective Sample', fontsize=12)
@@ -1107,7 +1108,7 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
                                       markeredgecolor='red', markeredgewidth=0.8,
-                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -1145,7 +1146,7 @@ def plot_ess_vs_time(sampler_data, bilby_data, common_events, output_dir, pass_p
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor='gray', markersize=8,
                            markeredgecolor='red', markeredgewidth=0.8,
-                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
     ax2.set_xlabel('Sampling Time (minutes)', fontsize=12)
@@ -1243,7 +1244,7 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='gray', markersize=8,
                                       markeredgecolor='red', markeredgewidth=0.8,
-                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                                      label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
 
     ax.set_xscale('log')
     ax.set_yscale('log')
@@ -1281,7 +1282,7 @@ def plot_ess_vs_likelihood_evals(sampler_data, bilby_data, common_events, output
         leg2.append(Line2D([0], [0], marker='o', color='w',
                            markerfacecolor='gray', markersize=8,
                            markeredgecolor='red', markeredgewidth=0.8,
-                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                           label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
     ax2.set_xscale('log')
     ax2.set_yscale('log')
     ax2.set_xlabel('Likelihood Evaluations', fontsize=12)
@@ -1420,7 +1421,7 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     
     ax.set_xticks(x_positions)
     ax.set_xticklabels(x_tick_labels, fontsize=9, rotation=45, ha='right')
-    ax.set_ylabel(r'Jensen-Shannon Divergence ($D_{JS}$)', fontsize=12)
+    ax.set_ylabel(rf'Jensen-Shannon Divergence ($D_{{JS}}$) [{JSD_UNIT}]', fontsize=12)
     ax.set_yscale('log')
     ax.grid(True, alpha=0.3, axis='y', linestyle='--', which='both')
     
@@ -1635,7 +1636,7 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
             handles.append(Line2D([0], [0], marker='o', color='w',
                                   markerfacecolor='gray', markersize=6,
                                   markeredgecolor='red', markeredgewidth=0.8,
-                                  label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD}'))
+                                  label=f'max(JSD) > {JSD_FLAGGING_THRESHOLD:.0f} {JSD_UNIT}'))
             ax_sc.legend(handles=handles, loc='best', fontsize=9)
         else:
             ax_sc.legend(loc='best', fontsize=9)
