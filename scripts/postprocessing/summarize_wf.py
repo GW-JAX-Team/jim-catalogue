@@ -26,10 +26,20 @@ same computation:
   \npasscell<Table><Waveform><Sampler>
       Ready-to-use $N_\mathrm{pass}$ table-cell content (bold flag resolved).
 
-<Table> is 'Main' (\Cref{tab:results-main}) or 'Full' (\Cref{tab:results-full}).
+<Table> is 'Main' (\Cref{tab:results-main}), 'Full' (\Cref{tab:results-full}),
+or '' (\Cref{tab:results-allpass}).
 Table layout - which rows, in what order, with what \textsc{} labels - is
 written by hand directly in main.tex using these macros; this script only
 computes and names the numbers.
+
+The 'results-allpass' table is a variant of 'results-full': for each
+waveform, every sampler's row is summarised over the INTERSECTION of all
+four samplers' passing events for that waveform, rather than each sampler's
+own passing events (so $N_\mathrm{pass}$ is identical across the four rows
+in a waveform block). Its waveform key carries an '#allpass' suffix
+internally (see ALL_PASS_SUFFIX) so its \val.../\npass... macros - e.g.
+\valXphmAllPassNsAwRuntimeSpeedupMedian, \npassXphmAllPassNsAw - don't
+collide with the regular per-sampler-pass ones for the same waveform.
 
 For each ratio metric, upper = Q75 - median (positive) and lower = Q25 -
 median (negative), matching the \metric{median}{upper}{lower} convention
@@ -71,9 +81,21 @@ from common import (
     load_sampler_data,
     load_bilby_data,
     get_common_events,
+    get_pass_events,
     get_pass_events_per_sampler,
 )
 
+# Suffix marking the "all-samplers-pass" waveform variant (see module
+# docstring). Appended to a real waveform name to make a distinct key into
+# rows_by_waveform / WF_MACRO_KEY.
+ALL_PASS_SUFFIX = '#allpass'
+
+ALL_PASS_WAVEFORMS = (
+    "IMRPhenomXAS",
+    "IMRPhenomPv2_PM",
+    "IMRPhenomPv2",
+    "IMRPhenomXPHM",
+)
 
 # Letters-only identifiers for building \newcommand-safe macro names.
 WF_MACRO_KEY = {
@@ -81,6 +103,10 @@ WF_MACRO_KEY = {
     "IMRPhenomPv2": "PvTwo",
     "IMRPhenomPv2_PM": "PvTwoPm",
     "IMRPhenomXPHM": "Xphm",
+    "IMRPhenomXAS" + ALL_PASS_SUFFIX: "XasAllPass",
+    "IMRPhenomPv2" + ALL_PASS_SUFFIX: "PvTwoAllPass",
+    "IMRPhenomPv2_PM" + ALL_PASS_SUFFIX: "PvTwoPmAllPass",
+    "IMRPhenomXPHM" + ALL_PASS_SUFFIX: "XphmAllPass",
 }
 
 SAMPLER_MACRO_KEY = {
@@ -106,6 +132,7 @@ ROLE_MACRO_KEY = {
 TABLE_MACRO_KEY = {
     "results-main": "Main",
     "results-full": "Full",
+    "results-allpass": "",
 }
 
 
@@ -137,6 +164,12 @@ TABLE_SPECS: dict[str, tuple[TableBlock, ...]] = {
         TableBlock('IMRPhenomPv2'),
         TableBlock('IMRPhenomXPHM'),
     ),
+    'results-allpass': (
+        TableBlock('IMRPhenomXAS' + ALL_PASS_SUFFIX),
+        TableBlock('IMRPhenomPv2_PM' + ALL_PASS_SUFFIX),
+        TableBlock('IMRPhenomPv2' + ALL_PASS_SUFFIX),
+        TableBlock('IMRPhenomXPHM' + ALL_PASS_SUFFIX),
+    ),
 }
 
 TABLE_BOLD_GROUPS: dict[str, tuple[tuple[TableBlock, ...], ...]] = {
@@ -149,10 +182,24 @@ TABLE_BOLD_GROUPS: dict[str, tuple[tuple[TableBlock, ...], ...]] = {
         (TableBlock('IMRPhenomPv2'),),
         (TableBlock('IMRPhenomXPHM'),),
     ),
+    'results-allpass': (
+        (TableBlock('IMRPhenomXAS' + ALL_PASS_SUFFIX),),
+        (TableBlock('IMRPhenomPv2_PM' + ALL_PASS_SUFFIX),),
+        (TableBlock('IMRPhenomPv2' + ALL_PASS_SUFFIX),),
+        (TableBlock('IMRPhenomXPHM' + ALL_PASS_SUFFIX),),
+    ),
 }
 
+# Real waveform names only - the '#allpass' variants are computed separately
+# (see ALL_PASS_WAVEFORMS / compute_waveform_stats_all_pass) and are not a
+# valid --waveforms argument on their own.
 TABLE_WAVEFORMS = tuple(
-    dict.fromkeys(block.waveform for blocks in TABLE_SPECS.values() for block in blocks)
+    dict.fromkeys(
+        block.waveform
+        for blocks in TABLE_SPECS.values()
+        for block in blocks
+        if not block.waveform.endswith(ALL_PASS_SUFFIX)
+    )
 )
 
 TABLE_METRICS: tuple[tuple[str, str], ...] = (
@@ -193,27 +240,15 @@ def _sort_rows(rows: list[dict], sampler_order: tuple[str, ...]) -> list[dict]:
     )
 
 
-def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
-    """Compute per-sampler summary stats for one waveform.
-
-    Returns a list of row dicts (one per sampler) or [] if no common events.
-    Each sampler's ratio statistics use only its own validation-passing events.
-    """
-    print(f'\nProcessing {waveform}...')
-
-    bilby_data = load_bilby_data(waveform, base_dir)
-
-    sampler_data = {}
-    for sampler, run_id in SAMPLER_RUN_IDS.items():
-        sampler_data[sampler] = load_sampler_data(sampler, run_id, waveform, base_dir)
-
-    common_events = get_common_events(sampler_data, bilby_data)
-    if not common_events:
-        print('  No common events - skipping')
-        return []
-
-    pass_per_sampler = get_pass_events_per_sampler(sampler_data, common_events)
-
+def _rows_from_pass_events(
+    sampler_data: dict,
+    bilby_data,
+    pass_events_by_sampler: dict[str, list],
+    n_common: int,
+) -> list[dict]:
+    """Build one summary row per sampler from an already-chosen pass-event
+    list for each sampler (shared logic for both per-sampler-pass and
+    all-samplers-pass summaries)."""
     bilby_times = bilby_data.runtime_minutes
     bilby_evals = bilby_data.n_likelihood_evals
     bilby_ess = bilby_data.ess
@@ -223,7 +258,7 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
         if data is None:
             continue
 
-        pass_events = sorted(pass_per_sampler.get(sampler, set()))
+        pass_events = pass_events_by_sampler.get(sampler, [])
 
         rt_speedups: list = []
         nl_ratios: list = []
@@ -269,7 +304,7 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
         rows.append(row)
 
         print(
-            f'  {sampler}: N_common={len(common_events)}, N_pass={n_pass}, '
+            f'  {sampler}: N_common={n_common}, N_pass={n_pass}, '
             f'speedup={rt_med:.3f}+{rt_up:.3f}{rt_lo:.3f}, '
             f'nl={nl_med:.3f}+{nl_up:.3f}{nl_lo:.3f}, '
             f'per-eval speedup={pe_med:.3f}+{pe_up:.3f}{pe_lo:.3f}, '
@@ -277,6 +312,65 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
         )
 
     return rows
+
+
+def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
+    """Compute per-sampler summary stats for one waveform.
+
+    Returns a list of row dicts (one per sampler) or [] if no common events.
+    Each sampler's ratio statistics use only its own validation-passing events.
+    """
+    print(f'\nProcessing {waveform}...')
+
+    bilby_data = load_bilby_data(waveform, base_dir)
+
+    sampler_data = {}
+    for sampler, run_id in SAMPLER_RUN_IDS.items():
+        sampler_data[sampler] = load_sampler_data(sampler, run_id, waveform, base_dir)
+
+    common_events = get_common_events(sampler_data, bilby_data)
+    if not common_events:
+        print('  No common events - skipping')
+        return []
+
+    pass_per_sampler = get_pass_events_per_sampler(sampler_data, common_events)
+    pass_events_by_sampler = {
+        sampler: sorted(pass_per_sampler.get(sampler, set())) for sampler in sampler_data
+    }
+
+    return _rows_from_pass_events(sampler_data, bilby_data, pass_events_by_sampler, len(common_events))
+
+
+def compute_waveform_stats_all_pass(waveform: str, base_dir: Path) -> list[dict]:
+    """Compute per-sampler summary stats for one waveform, restricted to the
+    INTERSECTION of all four samplers' validation-passing events.
+
+    Unlike compute_waveform_stats, every sampler's row is summarised over the
+    same shared event subset, so N_pass is identical across the four rows.
+    Returns a list of row dicts (one per sampler), or [] if no common events
+    or no event passes for every sampler.
+    """
+    print(f'\nProcessing {waveform} (all-samplers-pass subset)...')
+
+    bilby_data = load_bilby_data(waveform, base_dir)
+
+    sampler_data = {}
+    for sampler, run_id in SAMPLER_RUN_IDS.items():
+        sampler_data[sampler] = load_sampler_data(sampler, run_id, waveform, base_dir)
+
+    common_events = get_common_events(sampler_data, bilby_data)
+    if not common_events:
+        print('  No common events - skipping')
+        return []
+
+    all_pass_events = sorted(get_pass_events(sampler_data, common_events))
+    if not all_pass_events:
+        print('  No events pass for every sampler - skipping')
+        return []
+
+    pass_events_by_sampler = {sampler: all_pass_events for sampler in sampler_data}
+
+    return _rows_from_pass_events(sampler_data, bilby_data, pass_events_by_sampler, len(common_events))
 
 
 def _format_float(value: float) -> str:
@@ -552,6 +646,14 @@ def main() -> None:
             out = out_dir / 'sampler_stats.csv'
             pd.DataFrame(rows).to_csv(out, index=False, float_format='%.4f')
             print(f'Saved: {out}')
+
+    for wf in ALL_PASS_WAVEFORMS:
+        if wf not in args.waveforms:
+            continue
+        rows = compute_waveform_stats_all_pass(wf, base_dir)
+        if not rows:
+            continue
+        rows_by_waveform[wf + ALL_PASS_SUFFIX] = rows
 
     if rows_by_waveform:
         write_value_macros(rows_by_waveform, args.tex_dir)
