@@ -17,6 +17,41 @@ from seaborn import color_palette
 # Plot style
 # =============================================================================
 
+# Single-column width of the revtex4-2 twocolumn draft, in inches (the
+# standard APS/PRD column width, 246pt).
+COLUMN_WIDTH_IN = 3.4
+
+# Figures meant for a single \linewidth \includegraphics (i.e. most figures
+# in this paper) are saved at this many times COLUMN_WIDTH_IN, so
+# \includegraphics shrinks them back down by the same factor. Every
+# font/marker/linewidth size below is likewise multiplied by FIGSIZE_SCALE,
+# so the *final*, post-shrink on-page appearance stays fixed (matching the
+# 10pt body font — see the _BASE_* sizes) no matter what FIGSIZE_SCALE is.
+# Two figures saved at the same FIGSIZE_SCALE, using this same scaling for
+# every size value, always end up with the same final appearance — that's
+# the point of routing everything through one shared knob instead of
+# re-tuning each figure's numbers by hand. Raise it to shrink the final
+# on-page text/markers relative to the plotted data (or lower it to grow
+# them) without touching anything else.
+FIGSIZE_SCALE = 2.0
+
+# Shared figure size (in inches, before FIGSIZE_SCALE) for the paper's
+# single-\linewidth figures — same dimensions for every script, so their
+# final on-page size (width *and* height) matches exactly.
+FIGSIZE = (COLUMN_WIDTH_IN * FIGSIZE_SCALE, COLUMN_WIDTH_IN * FIGSIZE_SCALE * 5 / 6)
+
+# Base sizes (points, or points for linewidths), tuned for FIGSIZE_SCALE==1
+# (figures saved at exactly COLUMN_WIDTH_IN, i.e. no \includegraphics
+# shrinking) to match the revtex4-2 draft's 10pt body font. apply_prd_style
+# multiplies these by FIGSIZE_SCALE — see the module-level comment above.
+_BASE_FONT_SIZE = 10
+_BASE_TICK_LABEL_SIZE = 9
+_BASE_LEGEND_SIZE = 6
+_BASE_AXES_LINEWIDTH = 0.6
+_BASE_TICK_MINOR_WIDTH = 0.4
+_BASE_LINE_LINEWIDTH = 0.9
+_BASE_MARKEREDGEWIDTH = 0.4
+
 
 def apply_prd_style() -> None:
     """RevTeX/PRD-like plot appearance: LaTeX-rendered Computer Modern serif,
@@ -28,18 +63,19 @@ def apply_prd_style() -> None:
         "text.usetex": True,
         "font.family": "serif",
         "mathtext.fontset": "cm",
-        "font.size": 10,
-        "axes.labelsize": 10,
-        "axes.titlesize": 10,
-        "xtick.labelsize": 9,
-        "ytick.labelsize": 9,
-        "legend.fontsize": 9,
-        "axes.linewidth": 0.7,
-        "xtick.major.width": 0.7,
-        "ytick.major.width": 0.7,
-        "xtick.minor.width": 0.5,
-        "ytick.minor.width": 0.5,
-        "lines.linewidth": 1.1,
+        "font.size": _BASE_FONT_SIZE * FIGSIZE_SCALE,
+        "axes.labelsize": _BASE_FONT_SIZE * FIGSIZE_SCALE,
+        "axes.titlesize": _BASE_FONT_SIZE * FIGSIZE_SCALE,
+        "xtick.labelsize": _BASE_TICK_LABEL_SIZE * FIGSIZE_SCALE,
+        "ytick.labelsize": _BASE_TICK_LABEL_SIZE * FIGSIZE_SCALE,
+        "legend.fontsize": _BASE_LEGEND_SIZE * FIGSIZE_SCALE,
+        "axes.linewidth": _BASE_AXES_LINEWIDTH * FIGSIZE_SCALE,
+        "xtick.major.width": _BASE_AXES_LINEWIDTH * FIGSIZE_SCALE,
+        "ytick.major.width": _BASE_AXES_LINEWIDTH * FIGSIZE_SCALE,
+        "xtick.minor.width": _BASE_TICK_MINOR_WIDTH * FIGSIZE_SCALE,
+        "ytick.minor.width": _BASE_TICK_MINOR_WIDTH * FIGSIZE_SCALE,
+        "lines.linewidth": _BASE_LINE_LINEWIDTH * FIGSIZE_SCALE,
+        "lines.markeredgewidth": _BASE_MARKEREDGEWIDTH * FIGSIZE_SCALE,
     })
 
 

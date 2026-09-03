@@ -34,12 +34,27 @@ from common import (
     BASE_DIR,
     COLORS,
     SAMPLER_NAMES,
+    FIGSIZE,
+    FIGSIZE_SCALE,
     apply_prd_style,
     load_sampler_data,
     load_bilby_data,
     load_bilby_single_eval_times,
     get_common_events,
 )
+
+_DECOMP_FIGSIZE = FIGSIZE
+
+# Marker/line sizes below are tuned for FIGSIZE_SCALE==1 and multiplied by
+# FIGSIZE_SCALE (area-like sizes — scatter's `s=` — by FIGSIZE_SCALE**2), the
+# same convention apply_prd_style uses for fonts — see common.py.
+_MARKER_AREA = 12 * FIGSIZE_SCALE**2
+_LEGEND_MARKERSIZE = 5 * FIGSIZE_SCALE
+_LEGEND_MARKERSIZE_CUSTOM = 5.5 * FIGSIZE_SCALE
+_OPEN_MARKER_LINEWIDTH = 0.8 * FIGSIZE_SCALE
+_REF_LINE_WIDTH = 0.6 * FIGSIZE_SCALE
+_CONTOUR_LINE_WIDTH = 0.6 * FIGSIZE_SCALE
+_CONTOUR_LABEL_FONTSIZE = 5 * FIGSIZE_SCALE
 
 import matplotlib
 matplotlib.use("Agg")
@@ -218,11 +233,10 @@ def plot_M_violin(df: pd.DataFrame, plots_dir: Path) -> None:
 
     ax.set_yscale("log")
     ax.set_xticks(range(len(wf_order)))
-    ax.set_xticklabels(wf_order, fontsize=12)
-    ax.set_xlabel("Waveform", fontsize=12)
+    ax.set_xticklabels(wf_order)
+    ax.set_xlabel("Waveform")
     ax.set_ylabel(
         r"$T_\mathrm{GPU} \;/\; N_\mathrm{evals} \;/\; \tau_\mathrm{CPU}$",
-        fontsize=12,
     )
     ax.grid(True, alpha=0.25, axis="y", linestyle="--")
 
@@ -230,11 +244,11 @@ def plot_M_violin(df: pd.DataFrame, plots_dir: Path) -> None:
         Line2D([0], [0], color=COLORS[s], linewidth=2.5, label=SAMPLER_NAMES[s])
         for s in smp_order
     ]
-    ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
+    ax.legend(handles=legend_handles, loc="lower right")
 
     fig.tight_layout()
     out = plots_dir / "parallelism_by_waveform.pdf"
-    plt.savefig(out, dpi=DPI, bbox_inches="tight")
+    plt.savefig(out, dpi=DPI)
     plt.close()
     print(f"Saved {out}")
 
@@ -318,8 +332,8 @@ _LINE_ONLY_MARKERS = {"x", "+", "1", "2", "3", "4", "|", "_"}
 
 def _draw_reference_lines(ax):
     """Draw reference lines at x=1 and y=1."""
-    ax.axvline(1, color="k", lw=0.8, linestyle="--", alpha=0.4)
-    ax.axhline(1, color="k", lw=0.8, linestyle="--", alpha=0.4)
+    ax.axvline(1, color="k", lw=_REF_LINE_WIDTH, linestyle="--", alpha=0.4)
+    ax.axhline(1, color="k", lw=_REF_LINE_WIDTH, linestyle="--", alpha=0.4)
 
 
 def _decomp_ax_style(ax, xlim, ylim):
@@ -327,8 +341,8 @@ def _decomp_ax_style(ax, xlim, ylim):
     ax.set_yscale("log")
     ax.set_xlim(*xlim)
     ax.set_ylim(*ylim)
-    ax.set_xlabel(_DECOMP_XLABEL, fontsize=11)
-    ax.set_ylabel(_DECOMP_YLABEL, fontsize=11)
+    ax.set_xlabel(_DECOMP_XLABEL)
+    ax.set_ylabel(_DECOMP_YLABEL)
     ax.grid(True, alpha=0.25, which="both", linestyle="--")
 
 
@@ -368,12 +382,14 @@ def _draw_speedup_lines(ax, xlim, ylim, params):
             continue
         x_seg = np.geomspace(x_start, x_end, 20)
         y_seg = n * x_seg
-        ax.plot(x_seg, y_seg, color="gray", lw=0.8, linestyle=":",
-                 alpha=0.6, zorder=1)
+        # zorder above the scatter markers (default ~2), so a contour line
+        # stays visible even where a marker sits on top of it.
+        ax.plot(x_seg, y_seg, color="gray", lw=_CONTOUR_LINE_WIDTH, linestyle=":",
+                 alpha=0.6, zorder=2.5)
         curved_text(ax, x_seg, y_seg, f"{n:g}" + r"$\times$",
                     pos=params["label_pos"], anchor="end",
                     offset=params["label_offset"],
-                    color="gray", fontsize=6.5, zorder=3)
+                    color="gray", fontsize=_CONTOUR_LABEL_FONTSIZE, zorder=3)
 
 
 def plot_speedup_by_waveform(df: pd.DataFrame, plots_dir: Path) -> None:
@@ -388,17 +404,17 @@ def plot_speedup_by_waveform(df: pd.DataFrame, plots_dir: Path) -> None:
 
         legend_handles = [
             Line2D([0], [0], color=COLORS[s], marker="o", linewidth=0,
-                   markersize=7, markeredgewidth=0, label=SAMPLER_NAMES[s])
+                   markersize=_LEGEND_MARKERSIZE, markeredgewidth=0, label=SAMPLER_NAMES[s])
             for s in smp_present
         ]
 
-        fig, ax = plt.subplots(figsize=(7, 6))
+        fig, ax = plt.subplots(figsize=_DECOMP_FIGSIZE)
         for sampler in smp_present:
             sub = sub_wf[sub_wf["sampler"] == sampler]
             if sub.empty:
                 continue
             ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
-                       color=COLORS[sampler], s=35, alpha=0.6, linewidths=0)
+                       color=COLORS[sampler], s=_MARKER_AREA, alpha=0.6, linewidths=0)
 
         xlim = _tight_log_limits(1.0 / sub_wf["eval_ratio"])
         ylim = _tight_log_limits(sub_wf["per_eval_ratio"])
@@ -406,11 +422,11 @@ def plot_speedup_by_waveform(df: pd.DataFrame, plots_dir: Path) -> None:
         _draw_reference_lines(ax)
         _decomp_ax_style(ax, xlim, ylim)
         _draw_speedup_lines(ax, xlim, ylim, params)
-        ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
+        ax.legend(handles=legend_handles, loc="lower right")
 
         fig.tight_layout()
         out = plots_dir / f"speedup_decomposition_wf_{WF_FNAME[waveform]}.pdf"
-        plt.savefig(out, dpi=DPI, bbox_inches="tight")
+        plt.savefig(out, dpi=DPI)
         plt.close()
         print(f"Saved {out}")
 
@@ -427,17 +443,17 @@ def plot_speedup_by_sampler(df: pd.DataFrame, plots_dir: Path) -> None:
 
         legend_handles = [
             Line2D([0], [0], color=WF_COLORS[w], marker="o", linewidth=0,
-                   markersize=7, markeredgewidth=0, label=WF_LABELS[w])
+                   markersize=_LEGEND_MARKERSIZE, markeredgewidth=0, label=WF_LABELS[w])
             for w in wf_present
         ]
 
-        fig, ax = plt.subplots(figsize=(7, 6))
+        fig, ax = plt.subplots(figsize=_DECOMP_FIGSIZE)
         for waveform in wf_present:
             sub = sub_smp[sub_smp["waveform"] == waveform]
             if sub.empty:
                 continue
             ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
-                       color=WF_COLORS[waveform], s=35, alpha=0.6, linewidths=0)
+                       color=WF_COLORS[waveform], s=_MARKER_AREA, alpha=0.6, linewidths=0)
 
         xlim = _tight_log_limits(1.0 / sub_smp["eval_ratio"])
         ylim = _tight_log_limits(sub_smp["per_eval_ratio"])
@@ -445,11 +461,11 @@ def plot_speedup_by_sampler(df: pd.DataFrame, plots_dir: Path) -> None:
         _draw_reference_lines(ax)
         _decomp_ax_style(ax, xlim, ylim)
         _draw_speedup_lines(ax, xlim, ylim, params)
-        ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
+        ax.legend(handles=legend_handles, loc="lower right")
 
         fig.tight_layout()
         out = plots_dir / f"speedup_decomposition_smp_{SAMPLER_FNAME[sampler]}.pdf"
-        plt.savefig(out, dpi=DPI, bbox_inches="tight")
+        plt.savefig(out, dpi=DPI)
         plt.close()
         print(f"Saved {out}")
 
@@ -474,7 +490,7 @@ def plot_speedup_custom(df: pd.DataFrame, plots_dir: Path, combos: list) -> None
     wf_marker = dict(zip(wf_present, _CUSTOM_WF_MARKERS))
     smp_present = [s for s in SAMPLER_ORDER if s in {s for _, s in combos}]
 
-    fig, ax = plt.subplots(figsize=(7, 6))
+    fig, ax = plt.subplots(figsize=_DECOMP_FIGSIZE)
     plotted_subs = []
     for waveform, sampler in combos:
         sub = df_dec[(df_dec["waveform"] == waveform) & (df_dec["sampler"] == sampler)]
@@ -490,37 +506,40 @@ def plot_speedup_custom(df: pd.DataFrame, plots_dir: Path, combos: list) -> None
             # facecolors="none" is also set, as for the other markers).
             ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        marker=marker, color=COLORS[sampler],
-                       linewidths=1.2, s=35, alpha=0.7)
+                       linewidths=_OPEN_MARKER_LINEWIDTH, s=_MARKER_AREA, alpha=0.7)
         else:
             ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
                        marker=marker, facecolors="none",
-                       edgecolors=COLORS[sampler], linewidths=1.2, s=35, alpha=0.7)
+                       edgecolors=COLORS[sampler], linewidths=_OPEN_MARKER_LINEWIDTH, s=_MARKER_AREA, alpha=0.7)
     plotted = pd.concat(plotted_subs)
 
     legend_handles = [
         Line2D([0], [0], marker="o", color="w", markerfacecolor=COLORS[s],
-               markeredgewidth=0, markersize=8, label=SAMPLER_NAMES[s])
+               markeredgewidth=0, markersize=_LEGEND_MARKERSIZE_CUSTOM, label=SAMPLER_NAMES[s])
         for s in smp_present
     ]
     legend_handles.append(Line2D([0], [0], marker="", color="w", label=""))
     legend_handles += [
         Line2D([0], [0], marker=wf_marker[w], color="w", markerfacecolor="none",
-               markeredgecolor="black", markeredgewidth=1.2, markersize=8,
+               markeredgecolor="black", markeredgewidth=_OPEN_MARKER_LINEWIDTH, markersize=_LEGEND_MARKERSIZE_CUSTOM,
                label=WF_LABELS[w])
         for w in wf_present
     ]
 
-    xlim = _tight_log_limits(1.0 / plotted["eval_ratio"])
-    ylim = _tight_log_limits(plotted["per_eval_ratio"])
+    # A bit more padding than the other decomposition plots (pad_factor=1.1)
+    # — this is the one figure actually used in the paper, and the default
+    # margin left markers on the 100x/1x lines flush against the frame.
+    xlim = _tight_log_limits(1.0 / plotted["eval_ratio"], pad_factor=1.3)
+    ylim = _tight_log_limits(plotted["per_eval_ratio"], pad_factor=1.3)
     params = _DECOMP_PARAMS["custom"]
     _draw_reference_lines(ax)
     _decomp_ax_style(ax, xlim, ylim)
     _draw_speedup_lines(ax, xlim, ylim, params)
-    ax.legend(handles=legend_handles, loc="lower right", fontsize=9)
+    ax.legend(handles=legend_handles, loc="lower right")
 
     fig.tight_layout()
     out = plots_dir / "speedup_decomposition_custom.pdf"
-    plt.savefig(out, dpi=DPI, bbox_inches="tight")
+    plt.savefig(out, dpi=DPI)
     plt.close()
     print(f"Saved {out}")
 

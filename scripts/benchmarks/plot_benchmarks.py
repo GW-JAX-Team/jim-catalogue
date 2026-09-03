@@ -24,7 +24,14 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 # Shared PRD/revtex plot style (LaTeX-rendered Computer Modern serif), same
 # as every other plotting script — see scripts/postprocessing/common.py.
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "postprocessing"))
-from common import apply_prd_style
+from common import apply_prd_style, FIGSIZE, FIGSIZE_SCALE
+
+# Marker/line sizes below are tuned for FIGSIZE_SCALE==1 and multiplied by
+# FIGSIZE_SCALE, the same convention apply_prd_style uses for fonts — see
+# common.py.
+_TREND_LINEWIDTH = 0.6 * FIGSIZE_SCALE
+_BATCH_VLINE_WIDTH = 0.7 * FIGSIZE_SCALE
+_LEGEND_MARKERSIZE = 4.5 * FIGSIZE_SCALE
 
 # Consistent color indices across all plots; skip palette index 3.
 WF_COLOR_IDX = {
@@ -42,7 +49,7 @@ WF_LABELS = {
 WF_ORDER    = ["IMRPhenomXAS", "IMRPhenomPv2", "IMRPhenomXPHM"]
 LH_WF_ORDER = ["IMRPhenomXAS", "IMRPhenomPv2", "IMRPhenomXPHM"]
 CONDITION_ORDER = ("cheap", "median", "expensive")
-CONDITION_MS    = {"cheap": 5, "median": 3, "expensive": 5}
+CONDITION_MS    = {k: v * FIGSIZE_SCALE for k, v in {"cheap": 3.5, "median": 2, "expensive": 3.5}.items()}
 CONDITION_ALPHA = {"cheap": 0.65, "median": 1.0, "expensive": 0.65}
 SAMPLER_BATCH_LINES = (
     ("NS",  500,  ":"),
@@ -141,7 +148,7 @@ def _plot_condition_bands(
                 ax.plot(
                     s["bs"], vals,
                     linestyle="-", color=color,
-                    linewidth=0.8, alpha=0.6, zorder=0.9,
+                    linewidth=_TREND_LINEWIDTH, alpha=0.6, zorder=0.9,
                 )
             ax.plot(
                 s["bs"], vals,
@@ -159,7 +166,7 @@ def _add_sampler_batch_lines(ax) -> None:
             batch_size,
             color="0.25",
             linestyle=linestyle,
-            linewidth=1.0,
+            linewidth=_BATCH_VLINE_WIDTH,
             alpha=0.65,
             zorder=0.5,
         )
@@ -178,7 +185,7 @@ def _condition_handles(Line2D, n_freq_labels: dict, event_name_labels: dict, mar
                 [0], [0],
                 linestyle="none",
                 marker=markers[condition],
-                markersize=CONDITION_MS[condition] + 1,
+                markersize=CONDITION_MS[condition] + FIGSIZE_SCALE,
                 color="gray",
                 alpha=CONDITION_ALPHA[condition],
                 label=fr"$N_{{\mathrm{{freq}}}} = {n_freq:,}$",
@@ -234,12 +241,12 @@ def _plot_waveform_panels(series, n_freq_labels, event_name_labels, present_wfs_
     present_wfs = [wf for wf in WF_ORDER if wf in present_wfs_set]
     color_handles = [
         Line2D([0], [0], color=wf_colors[wf], linestyle="none",
-               marker="o", markersize=6, label=WF_LABELS[wf])
+               marker="o", markersize=_LEGEND_MARKERSIZE, label=WF_LABELS[wf])
         for wf in present_wfs
     ]
 
     # Throughput
-    fig, ax = plt.subplots(figsize=(6, 5))
+    fig, ax = plt.subplots(figsize=FIGSIZE)
     _plot_condition_bands(
         ax, series, "wf_name", "freq_key", present_wfs, wf_colors, "throughput", normalize
     )
@@ -253,7 +260,7 @@ def _plot_waveform_panels(series, n_freq_labels, event_name_labels, present_wfs_
     _save_fig(plt, plots_dir / f"batch_scaling_waveform_throughput{suffix}.pdf")
 
     # Cost
-    fig, ax = plt.subplots(figsize=(6, 5))
+    fig, ax = plt.subplots(figsize=FIGSIZE)
     _plot_condition_bands(
         ax, series, "wf_name", "freq_key", present_wfs, wf_colors, "tpe_ms", normalize
     )
@@ -265,7 +272,7 @@ def _plot_waveform_panels(series, n_freq_labels, event_name_labels, present_wfs_
     _save_fig(plt, plots_dir / f"batch_scaling_waveform_cost{suffix}.pdf")
 
     # Wall time
-    fig, ax = plt.subplots(figsize=(6, 5))
+    fig, ax = plt.subplots(figsize=FIGSIZE)
     _plot_condition_bands(
         ax, series, "wf_name", "freq_key", present_wfs, wf_colors, "time_s", normalize
     )
@@ -326,13 +333,13 @@ def _plot_likelihood_panels(series, n_freq_labels, event_name_labels, present_wf
     present_wfs = [wf for wf in LH_WF_ORDER if wf in present_wfs_set]
     color_handles = [
         Line2D([0], [0], color=wf_colors[wf], linestyle="none",
-               marker="o", markersize=6, label=WF_LABELS[wf])
+               marker="o", markersize=_LEGEND_MARKERSIZE, label=WF_LABELS[wf])
         for wf in present_wfs
         if wf in wf_colors
     ]
 
     # Throughput
-    fig, ax = plt.subplots(figsize=(6, 5))
+    fig, ax = plt.subplots(figsize=FIGSIZE)
     _plot_condition_bands(
         ax, series, "display_wf", "event_prefix", present_wfs, wf_colors, "throughput", normalize
     )
@@ -346,7 +353,7 @@ def _plot_likelihood_panels(series, n_freq_labels, event_name_labels, present_wf
     _save_fig(plt, plots_dir / f"batch_scaling_likelihood_throughput{suffix}.pdf")
 
     # Cost
-    fig, ax = plt.subplots(figsize=(6, 5))
+    fig, ax = plt.subplots(figsize=FIGSIZE)
     _plot_condition_bands(
         ax, series, "display_wf", "event_prefix", present_wfs, wf_colors, "tpe_ms", normalize
     )
@@ -358,7 +365,7 @@ def _plot_likelihood_panels(series, n_freq_labels, event_name_labels, present_wf
     _save_fig(plt, plots_dir / f"batch_scaling_likelihood_cost{suffix}.pdf")
 
     # Wall time
-    fig, ax = plt.subplots(figsize=(6, 5))
+    fig, ax = plt.subplots(figsize=FIGSIZE)
     _plot_condition_bands(
         ax, series, "display_wf", "event_prefix", present_wfs, wf_colors, "time_s", normalize
     )
