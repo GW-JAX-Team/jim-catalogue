@@ -54,15 +54,27 @@ _BASE_MARKEREDGEWIDTH = 0.4
 
 
 def apply_prd_style() -> None:
-    """RevTeX/PRD-like plot appearance: LaTeX-rendered Computer Modern serif,
-    matching a revtex4-2 draft's body font (10pt) rather than matplotlib's
-    default sans-serif/DejaVu look. Call once, before creating any figures.
+    """RevTeX/PRD-like plot appearance: LaTeX-rendered Times (mathptmx),
+    matching a revtex4-2/PRD draft's body font (10pt) rather than
+    matplotlib's default sans-serif/DejaVu look. Call once, before creating
+    any figures.
+
+    Without an explicit font package, matplotlib's usetex pipeline falls
+    back to plain LaTeX's default Computer Modern (confirmed by inspecting
+    the embedded /BaseFont names -- CMR12/CMMI12/etc -- in figures rendered
+    before this fix), which does not match revtex4-2's actual PRD house
+    style: APS journals are typeset in Times/Nimbus Roman, not Computer
+    Modern. Loading mathptmx here (same as any PRD article's body text)
+    makes regular and italic text render in Times; math symbols with no
+    Times equivalent (e.g. \\odot) correctly keep falling back to Computer
+    Modern Symbol, same as in a real revtex4-2-compiled PDF.
     """
     import matplotlib.pyplot as plt
     plt.rcParams.update({
         "text.usetex": True,
         "font.family": "serif",
         "mathtext.fontset": "cm",
+        "text.latex.preamble": r"\usepackage{mathptmx}",
         "font.size": _BASE_FONT_SIZE * FIGSIZE_SCALE,
         "axes.labelsize": _BASE_FONT_SIZE * FIGSIZE_SCALE,
         "axes.titlesize": _BASE_FONT_SIZE * FIGSIZE_SCALE,
