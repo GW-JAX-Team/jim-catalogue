@@ -23,9 +23,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     n_particles = 5_000
     n_mcmc_steps_per_dim = 100
     target_ess = 10_000  # Absolute ESS target for convergence
-    initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
-    target_acceptance_rate = 0.234  # Optimal acceptance rate
-    scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
     checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
     print("=" * 70)
@@ -64,8 +61,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
 
     print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
     print(f"Adaptive temperature ladder with target ESS: {target_ess}")
-    print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance (target acceptance: {target_acceptance_rate})")
-    print(f"Initial covariance scale: {initial_cov_scale}, adaptation gain: {scale_adaptation_gain}")
+    print("MCMC Kernel: differential-evolution move over the particle ensemble "
+          "(BlackJAX NS acceptance-walk proposal)")
     print(f"n_freq={n_freq} → batch_size={batch_size or 'full vmap'}")
 
     jim = Jim(
@@ -77,9 +74,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
             n_particles=n_particles,
             n_mcmc_steps_per_dim=n_mcmc_steps_per_dim,
             target_ess=target_ess,
-            initial_cov_scale=initial_cov_scale,
-            target_acceptance_rate=target_acceptance_rate,
-            scale_adaptation_gain=scale_adaptation_gain,
+            inner_kernel="DE",
             checkpoint_dir=output_dir,
             checkpoint_interval=checkpoint_interval,
             batch_size=batch_size,
@@ -98,14 +93,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     logZ_err = diagnostics['log_Z_error']
     n_likelihood_evaluations = diagnostics['n_likelihood_evaluations']
     acceptance_history = diagnostics['acceptance_history']
-    cov_scale_history = diagnostics['cov_scale_history']
     ess_history = diagnostics['ess_history']
     tempering_param_history = diagnostics['tempering_schedule']
-    final_cov_scale = float(cov_scale_history[-1]) if len(cov_scale_history) > 0 else initial_cov_scale
 
     print(f"SMC sampling completed! Performed {steps} annealing steps.")
     print(f"Sampling time: {sampling_time // 60:.1f} minutes {sampling_time % 60:.1f} seconds")
-    print(f"Final adaptive covariance scale: {final_cov_scale:.6f} (initial: {initial_cov_scale})")
     print(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
     print(f"Likelihood evaluations: {n_likelihood_evaluations:,}")
 
@@ -142,10 +134,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'n_particles': n_particles,
         'n_mcmc_steps': n_mcmc_steps,
         'target_ess': target_ess,
-        'initial_cov_scale': initial_cov_scale,
-        'final_cov_scale': final_cov_scale,
-        'target_acceptance_rate': target_acceptance_rate,
-        'scale_adaptation_gain': scale_adaptation_gain,
+        'inner_kernel': 'DE',
         'batch_size': batch_size,  # 0 = full vmap; >0 = lax.map sub-batch size
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
@@ -175,10 +164,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         tempering_param_np = np.array(tempering_param_history)
         ess_np = np.array(ess_history)
         acceptance_np = np.array(acceptance_history)
-        scale_np = np.array(cov_scale_history)
         steps_arr = np.arange(steps)
 
-        fig, axes = plt.subplots(4, 1, figsize=(10, 16))
+        fig, axes = plt.subplots(3, 1, figsize=(10, 12))
 
         axes[0].plot(steps_arr, tempering_param_np, color=palette[1], linewidth=2, marker='o', markersize=4)
         axes[0].set_xlabel('Annealing Step', fontsize=11)
@@ -194,22 +182,11 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         axes[1].grid(alpha=0.3)
 
         axes[2].plot(steps_arr, acceptance_np, color=palette[0], linewidth=2, marker='^', markersize=4)
-        axes[2].axhline(y=target_acceptance_rate, color='gray', linestyle='--', linewidth=1.5, label=f'Target ({target_acceptance_rate})')
         axes[2].set_xlabel('Annealing Step', fontsize=11)
         axes[2].set_ylabel('Mean Acceptance Rate', fontsize=11)
-        axes[2].set_title('RW Acceptance Rate per Annealing Step', fontsize=12)
-        axes[2].legend(fontsize=10)
+        axes[2].set_title('DE Acceptance Rate per Annealing Step', fontsize=12)
         axes[2].grid(alpha=0.3)
         axes[2].set_ylim([0, 1])
-
-        axes[3].plot(steps_arr, scale_np, color=palette[3], linewidth=2, marker='D', markersize=4)
-        axes[3].axhline(y=initial_cov_scale, color='gray', linestyle='--', linewidth=1.5, label=f'Initial ({initial_cov_scale})')
-        axes[3].set_xlabel('Annealing Step', fontsize=11)
-        axes[3].set_ylabel('Covariance Scale', fontsize=11)
-        axes[3].set_title('Adaptive Covariance Scale Factor', fontsize=12)
-        axes[3].set_yscale('log')
-        axes[3].legend(fontsize=10)
-        axes[3].grid(alpha=0.3)
 
         plt.tight_layout()
         plot_file = os.path.join(output_dir, "smc_diagnostics.jpg")
@@ -223,7 +200,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
             'temperature': tempering_param_np.flatten(),
             'ess': ess_np.flatten(),
             'acceptance_rate': acceptance_np.flatten(),
-            'cov_scale': scale_np.flatten(),
         })
         diagnostics_file = os.path.join(output_dir, "smc_diagnostics.csv")
         diagnostics_df.to_csv(diagnostics_file, index=False)
