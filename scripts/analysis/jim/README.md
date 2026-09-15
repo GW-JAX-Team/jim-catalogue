@@ -61,7 +61,7 @@ bash submit.sh blackjax-smc -l 1 -r my_pm_run
 Edit sampler files directly to change parameters:
 - `samplers/blackjax_ns_aw.py`: `n_live`, `n_target`, `max_mcmc`, `termination_dlogz`
 - `samplers/blackjax_nss.py`: `n_live`, `termination_dlogz`
-- `samplers/blackjax_smc.py`: `n_particles`, `n_mcmc_steps_per_dim`, `target_ess`, `initial_cov_scale`
+- `samplers/blackjax_smc.py`: `n_particles`, `n_mcmc_steps_per_dim`, `target_ess`, `initial_cov_scale`, `use_precondition`
 - `samplers/flowmc.py`: `n_chains`, `n_local_steps`, `n_global_steps`, `n_training_loops`, `n_production_loops`
 
 Note: `n_delete_frac` (NS-AW, NSS) and `batch_size` (SMC, flowMC) are auto-computed based on the waveform and frequency resolution to avoid GPU OOM — do not set them manually.

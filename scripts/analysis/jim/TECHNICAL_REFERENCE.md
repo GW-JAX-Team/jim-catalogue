@@ -75,6 +75,7 @@ Creates:
 - `initial_cov_scale`: Initial covariance scaling for random-walk proposals (default: 0.5)
 - `target_acceptance_rate`: Optimal acceptance rate for covariance adaptation (default: 0.234)
 - `scale_adaptation_gain`: Gain for covariance scale adaptation (default: 3.0)
+- `use_precondition`: Optionally whiten the random-walk proposal covariance with a normalizing flow fit to the current particle ensemble (default: `False`)
 - `batch_size`: Particle batch size for likelihood evaluation (auto-computed for XPHM and very-high-n_freq events to avoid GPU OOM; 0 = full vmap)
 
 **Termination:** λ reaches 1.0 (full posterior)
