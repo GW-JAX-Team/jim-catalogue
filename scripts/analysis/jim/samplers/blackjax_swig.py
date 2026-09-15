@@ -81,11 +81,9 @@ def run_blackjax_swig(event_name, config, output_dir, seed=42):
     """
 
     # Sampler configuration (edit these values directly to change settings)
-    n_live = 500  # Number of live points
+    n_live = 1000  # Number of live points
     num_gibbs_sweeps = 2  # Full sweeps over all blocks per nested-sampling step
     num_inner_steps_per_dim = 1  # Slice steps per dimension, per block, per sweep
-    max_steps = 10  # Max stepping-out expansions per slice step
-    max_shrinkage = 100  # Max shrinkage attempts per slice step
     termination_dlogz = 0.1  # Termination condition (same as NS-AW/NSS)
     checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
@@ -142,8 +140,6 @@ def run_blackjax_swig(event_name, config, output_dir, seed=42):
             n_delete_frac=n_delete_frac,
             num_gibbs_sweeps=num_gibbs_sweeps,
             num_inner_steps_per_dim=num_inner_steps_per_dim,
-            max_steps=max_steps,
-            max_shrinkage=max_shrinkage,
             termination_dlogz=termination_dlogz,
             checkpoint_dir=output_dir,
             checkpoint_interval=checkpoint_interval,
@@ -208,8 +204,6 @@ def run_blackjax_swig(event_name, config, output_dir, seed=42):
         'num_gibbs_sweeps': num_gibbs_sweeps,
         'num_inner_steps_per_dim': num_inner_steps_per_dim,
         'num_mcmc_steps': num_mcmc_steps,
-        'max_steps': max_steps,
-        'max_shrinkage': max_shrinkage,
         'termination_dlogz': termination_dlogz,
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,

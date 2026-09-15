@@ -68,23 +68,11 @@ Creates:
 
 ### BlackJAX Nested Slice within Gibbs (blackjax-swig)
 
-Cache-aware nested sampling: each live-point update sweeps over 8 named
-parameter blocks (masses, spin1, spin2, inclination, time, distance, sky
-location, psi & phase) with an inner slice-sampling step, reusing the cached
-waveform for blocks that don't affect it and only rebuilding it for the
-intrinsic, waveform-affecting blocks. The block partition (`_BLOCK_CATEGORIES`
-in `samplers/blackjax_swig.py`) covers both the precessing-spin parametrization
-(`a_1`, `tilt_1`, `a_2`, `tilt_2`, `phi_jl`, `phi_12`, `theta_jn`) and the
-aligned-spin one (`s1_z`, `s2_z`, `iota`); which set is populated depends on
-the waveform's `aligned_spin` flag. Only `transform_mode=0` (sampling directly
-in prior space) is supported.
-
 **Main Parameters:**
-- `n_live`: Number of live points (default: 500)
+- `n_live`: Number of live points (default: 1000)
 - `n_delete_frac`: Fraction deleted per batch (auto-computed for XPHM based on n_freq, capped at 0.125; 0.125 for all other waveforms)
 - `num_gibbs_sweeps`: Full sweeps over all 8 blocks per nested-sampling step (default: 2)
 - `num_inner_steps_per_dim`: Slice steps per dimension, per block, per sweep (default: 1)
-- `max_steps` / `max_shrinkage`: Max stepping-out expansions / shrinkage attempts per slice step (default: 10 / 100)
 - `termination_dlogz`: Termination condition (default: 0.1)
 
 **Termination:** dlogZ < 0.1
@@ -100,7 +88,6 @@ in prior space) is supported.
 - `initial_cov_scale`: Initial covariance scaling for random-walk proposals (default: 0.5)
 - `target_acceptance_rate`: Optimal acceptance rate for covariance adaptation (default: 0.234)
 - `scale_adaptation_gain`: Gain for covariance scale adaptation (default: 3.0)
-- `use_precondition`: Optionally whiten the random-walk proposal covariance with a normalizing flow fit to the current particle ensemble (default: `False`)
 - `batch_size`: Particle batch size for likelihood evaluation (auto-computed for XPHM and very-high-n_freq events to avoid GPU OOM; 0 = full vmap)
 
 **Termination:** λ reaches 1.0 (full posterior)
