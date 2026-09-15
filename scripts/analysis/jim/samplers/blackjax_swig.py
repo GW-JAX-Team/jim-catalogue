@@ -107,20 +107,18 @@ def run_blackjax_swig(event_name, config, output_dir, seed=42):
     num_mcmc_steps = num_gibbs_sweeps * num_inner_steps_per_dim * n_dims
 
     # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit.
-    # Same forward-pass calibration as NS-AW/NSS: N_EFF=6.5 (the OOM budget depends on the
-    # waveform forward pass, not the sampling algorithm). Capped at SwiG's own default
-    # n_delete_frac=0.125 (not NSS's 0.5): each SwiG iteration already does
-    # num_gibbs_sweeps full sweeps over every block, so it needs a smaller live-point
-    # turnover per nested-sampling step than NSS's single-sweep-per-step design.
+    # Same calibration as NS-AW: N_EFF=6.5 for XPHM forward pass (slice sampling is also forward-pass).
+    # Only the memory-heavy XPHM forward pass needs this reduction; lighter waveforms
+    # (XHM, XAS, XP, Pv2) use the full n_delete_frac=0.5.
     n_freq = len(likelihood.frequencies)
     needs_batching = config['waveform_name'] in WAVEFORMS_NEEDING_BATCHING
     if needs_batching:
         _N_EFF = 6.5
         _BFC_SAFE = 0.8 * 2.07e9  # 80% of observed-failure allocation
         n_delete_safe = max(1, int(_BFC_SAFE / (n_freq * 16 * _N_EFF)))
-        n_delete_frac = min(0.125, n_delete_safe / n_live)
+        n_delete_frac = min(0.5, n_delete_safe / n_live)
     else:
-        n_delete_frac = 0.125
+        n_delete_frac = 0.5
     n_delete = int(n_live * n_delete_frac)
 
     print(f"Configuration: {n_live} live points, n_delete_frac={n_delete_frac:.3f} ({n_delete} points/step)")

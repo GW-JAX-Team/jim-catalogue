@@ -70,7 +70,7 @@ Creates:
 
 **Main Parameters:**
 - `n_live`: Number of live points (default: 1000)
-- `n_delete_frac`: Fraction deleted per batch (auto-computed for XPHM based on n_freq, capped at 0.125; 0.125 for all other waveforms)
+- `n_delete_frac`: Fraction deleted per batch (auto-computed for XPHM based on n_freq; 0.5 for all other waveforms)
 - `num_gibbs_sweeps`: Full sweeps over all 8 blocks per nested-sampling step (default: 2)
 - `num_inner_steps_per_dim`: Slice steps per dimension, per block, per sweep (default: 1)
 - `termination_dlogz`: Termination condition (default: 0.1)
