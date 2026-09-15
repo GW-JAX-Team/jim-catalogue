@@ -11,7 +11,7 @@ import pandas as pd
 jax.config.update("jax_enable_x64", True)
 
 from jimgw.core.jim import Jim
-from jimgw.samplers.config import BlackJAXSMCConfig
+from jimgw.samplers.config import BlackJAXSMCConfig, PreconditionConfig
 
 from common_config import WAVEFORMS_NEEDING_BATCHING
 
@@ -26,6 +26,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
     target_acceptance_rate = 0.234  # Optimal acceptance rate
     scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
+    # Optional normalizing-flow preconditioning of the RW proposal covariance.
+    use_precondition = False
     checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
     print("=" * 70)
@@ -66,6 +68,8 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     print(f"Adaptive temperature ladder with target ESS: {target_ess}")
     print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance (target acceptance: {target_acceptance_rate})")
     print(f"Initial covariance scale: {initial_cov_scale}, adaptation gain: {scale_adaptation_gain}")
+    if use_precondition:
+        print("Preconditioning: normalizing-flow-whitened RW proposal covariance")
     print(f"n_freq={n_freq} → batch_size={batch_size or 'full vmap'}")
 
     jim = Jim(
@@ -80,6 +84,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
             initial_cov_scale=initial_cov_scale,
             target_acceptance_rate=target_acceptance_rate,
             scale_adaptation_gain=scale_adaptation_gain,
+            precondition=PreconditionConfig() if use_precondition else None,
             checkpoint_dir=output_dir,
             checkpoint_interval=checkpoint_interval,
             batch_size=batch_size,
@@ -146,6 +151,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         'final_cov_scale': final_cov_scale,
         'target_acceptance_rate': target_acceptance_rate,
         'scale_adaptation_gain': scale_adaptation_gain,
+        'use_precondition': use_precondition,
         'batch_size': batch_size,  # 0 = full vmap; >0 = lax.map sub-batch size
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,

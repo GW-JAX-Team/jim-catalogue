@@ -10,6 +10,7 @@ samplers = {
     "flowmc":          "batch_NTL-20",
     "blackjax-ns-aw":  "batch_Nlive-1k",
     "blackjax-nss":    "batch_Nlive-1k",
+    "blackjax-swig":   "batch_Nlive-500",
     "blackjax-smc":    "batch_Nparti-5k_TESS-10k",
 }
 

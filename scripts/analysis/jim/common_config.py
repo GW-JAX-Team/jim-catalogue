@@ -274,7 +274,7 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
                 BoundToBound(name_mapping=(["cos_zenith"], ["cos_zenith_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
             ])
         
-    elif sampler_type in ["flowmc", "blackjax-smc", "blackjax-nss"]:
+    elif sampler_type in ["flowmc", "blackjax-smc", "blackjax-nss", "blackjax-swig"]:
         if aligned_spin:
             if transform_mode > 0:
                 raise ValueError(f"Transform mode {transform_mode} is not implemented for aligned spin. Use transform_mode=0.")
@@ -459,7 +459,8 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     event_name : str
         Event name (e.g., 'GW150914_095045')
     sampler_type : str
-        Sampler type: "blackjax-ns-aw", "flowmc", or "blackjax-smc"
+        Sampler type: "blackjax-ns-aw", "flowmc", "blackjax-smc", "blackjax-nss",
+        or "blackjax-swig"
     outdir : str, optional
         Base output directory
     waveform : str, optional

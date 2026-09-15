@@ -12,6 +12,7 @@ import sys
 SAMPLERS = {
     'blackjax-ns-aw': 'Nested sampling with acceptance walk',
     'blackjax-nss': 'Nested slice sampling',
+    'blackjax-swig': 'Nested slice within Gibbs (block-Gibbs slice sampling)',
     'flowmc': 'flowMC with normalizing flows',
     'blackjax-smc': 'Sequential Monte Carlo with adaptive tempering',
 }
@@ -26,6 +27,7 @@ def create_parser():
 Available samplers:
   blackjax-ns-aw  - BlackJAX Nested sampling with acceptance walk
   blackjax-nss    - BlackJAX Nested slice sampling
+  blackjax-swig   - BlackJAX Nested slice within Gibbs (block-Gibbs slice sampling)
   flowmc          - flowMC
   blackjax-smc    - BlackJAX Sequential Monte Carlo with adaptive tempering
 
@@ -173,6 +175,14 @@ def main():
         elif args.sampler == 'blackjax-nss':
             from samplers.blackjax_nss import run_blackjax_nss
             run_blackjax_nss(
+                event_name=args.event,
+                config=config,
+                output_dir=output_dir,
+                seed=args.seed
+            )
+        elif args.sampler == 'blackjax-swig':
+            from samplers.blackjax_swig import run_blackjax_swig
+            run_blackjax_swig(
                 event_name=args.event,
                 config=config,
                 output_dir=output_dir,
