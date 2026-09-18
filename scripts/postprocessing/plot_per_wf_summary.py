@@ -1365,13 +1365,24 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     col_labels = all_params + ['min', 'median', 'max']
     n_cols = len(col_labels)
     
-    # Get samplers that have data
-    samplers_with_data = sorted([s for s in all_data.keys() if all_data[s]])
+    # Get samplers that have data, in the same order used everywhere else in
+    # the paper (Table 1, the Samplers section, plot_wall_time.py's
+    # ROW_ORDER): NS AW, NSS, flowMC, SMC. Not alphabetical -- sorted() on
+    # the internal keys puts blackjax-smc before flowmc, which doesn't match.
+    SAMPLER_ORDER = ('blackjax-ns-aw', 'blackjax-nss', 'flowmc', 'blackjax-smc')
+    samplers_with_data = [s for s in SAMPLER_ORDER if all_data.get(s)]
     n_samplers = len(samplers_with_data)
     
     # Create figure (flipped dimensions for horizontal layout)
     fig, ax = plt.subplots(figsize=(max(12, n_cols * 0.8), 8))
-    
+
+    # Pass/fail threshold (an event fails if any parameter's median JSD exceeds
+    # this, i.e. exactly the quantity shown in the MAX column). Drawn first so
+    # the box plots and their outlier points sit on top of it, not the other
+    # way around.
+    ax.axhline(y=JSD_FLAGGING_THRESHOLD, color='red', linestyle='--', linewidth=1.2, alpha=0.7,
+               zorder=1)
+
     # X positions for each parameter (with spacing)
     param_spacing = 1.5  # Space between parameter groups
     x_positions = np.arange(n_cols) * param_spacing
@@ -1397,12 +1408,16 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
             # X offset for this sampler
             x_offset = (j - (n_samplers - 1) / 2) * box_spacing
             
-            # Create box plot
-            bp = ax.boxplot([data_source[sampler]], 
+            # Create box plot. whis=[5, 95]: whiskers reach the 5th/95th
+            # percentile (a 90% range) instead of matplotlib's default
+            # 1.5x-IQR (Tukey) rule; points outside that range are still
+            # shown individually via showfliers.
+            bp = ax.boxplot([data_source[sampler]],
                            positions=[x_pos + x_offset],
                            widths=box_width,
                            patch_artist=True,
                            showfliers=True,
+                           whis=[5, 95],
                            boxprops=dict(facecolor=COLORS[sampler], alpha=0.7, edgecolor='black', linewidth=0.8),
                            whiskerprops=dict(color='black', linewidth=0.8),
                            capprops=dict(color='black', linewidth=0.8),
@@ -1421,13 +1436,13 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     
     ax.set_xticks(x_positions)
     ax.set_xticklabels(x_tick_labels, fontsize=9, rotation=45, ha='right')
-    ax.set_ylabel(rf'Jensen-Shannon Divergence ($D_{{JS}}$) [{JSD_UNIT}]', fontsize=12)
+    ax.set_ylabel(rf'Jensen-Shannon Divergence [{JSD_UNIT}]', fontsize=12)
     ax.set_yscale('log')
     ax.grid(True, alpha=0.3, axis='y', linestyle='--', which='both')
-    
+
     # Add legend for samplers
     legend_elements = [
-        plt.Rectangle((0, 0), 1, 1, fc=COLORS[s], alpha=0.7, edgecolor='black', 
+        plt.Rectangle((0, 0), 1, 1, fc=COLORS[s], alpha=0.7, edgecolor='black',
                      label=SAMPLER_NAMES[s])
         for s in samplers_with_data
     ]
@@ -1436,7 +1451,7 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     # Add vertical separator between params and summary
     if n_params > 0:
         separator_x = (x_positions[n_params - 1] + x_positions[n_params]) / 2
-        ax.axvline(x=separator_x, color='gray', linestyle='--', linewidth=1, alpha=0.5)
+        ax.axvline(x=separator_x, color='black', linestyle='-', linewidth=1)
 
     if n_events is not None:
         ax.text(0.99, 0.99, f"N = {n_events} events",
