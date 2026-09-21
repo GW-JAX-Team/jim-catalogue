@@ -1774,7 +1774,7 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
             ax.grid(True, alpha=0.3, linestyle='--', axis='x')
 
         ax_top.set_xlabel(r'$\Delta\ln Z$')
-        ax_mid.set_xlabel(r'$\Delta\ln Z\;/\;\ln Z_\textsc{dynesty}$')
+        ax_mid.set_xlabel(r'$\Delta\ln Z\;/\;|\ln Z_\textsc{Bilby}|$')
         ax_bot.set_xlabel(r'$\Delta\sigma[\ln Z]$')
 
         ax_top.legend(loc='best')
