@@ -44,17 +44,32 @@ collide with the regular per-sampler-pass ones for the same waveform.
 For each ratio metric, upper = Q75 - median (positive) and lower = Q25 -
 median (negative), matching the \metric{median}{upper}{lower} convention
 used by \metric's A^{+upper}_{lower} display.
-Metrics:
+Metrics used in the results tables (\cell... macros too, see TABLE_METRICS):
   runtime_speedup          T_bilby / T_sampler
   n_likelihood_ratio       N_sampler / N_bilby
   per_eval_speedup         (T/N)_bilby / (T/N)_sampler
   ess_ratio                ESS_sampler / ESS_bilby
+Metrics used only in running prose, never in a table (\val... macros only,
+see PROSE_METRICS) -- for samplers that report an evidence estimate, i.e.
+not flowMC, whose rows simply get no evidence \val... macros at all:
+  evidence_delta_logz      lnZ_sampler - lnZ_bilby (plus a Min role: the
+                            single worst event, and a FracNegative role: the
+                            percent of passing events with a negative delta
+                            -- median/IQR alone can't tell a systematic
+                            one-sided bias from a wide-but-balanced spread --
+                            both quoted in the Evidence-validation section)
+  evidence_delta_sigma     sigma_sampler - sigma_bilby, the two methods'
+                            own reported evidence uncertainty (also gets a
+                            FracNegative role, same reason as above)
 Plus:
   n_pass_events            events that passed the JSD check
 
-All ratio metrics are summarized over the events that pass the JSD check for
-the corresponding sampler.  The pass sets are obtained with the shared
-``get_pass_events_per_sampler`` helper used by the per-waveform plot script.
+All metrics above are summarized over the events that pass the JSD check for
+the corresponding sampler -- a failed posterior gives no reason to trust
+that event's evidence estimate either, so this applies to the evidence
+metrics too, not only the ratio ones. The pass sets are obtained with the
+shared ``get_pass_events_per_sampler`` helper used by the per-waveform plot
+script.
 
 Usage:
     python summarize_wf.py
@@ -121,13 +136,28 @@ METRIC_MACRO_KEY = {
     "per_eval_speedup": "PerEvalSpeedup",
     "n_likelihood_ratio": "NLikelihoodRatio",
     "ess_ratio": "EssRatio",
+    "evidence_delta_logz": "EvidenceDeltaLogz",
+    "evidence_delta_sigma": "EvidenceDeltaSigma",
 }
 
 ROLE_MACRO_KEY = {
     "median": "Median",
     "upper": "Upper",
     "lower": "Lower",
+    "min": "Min",
+    "frac_negative": "FracNegative",
 }
+
+# Metrics that only ever appear in running prose (via \quantity{}{}{} /
+# \rnd), never in a results table -- so, unlike TABLE_METRICS, these get
+# \val... macros but no \cell.../best-flag/table-column-width handling.
+# Each is summarised, like every other per-sampler metric here, over that
+# sampler's own passing events for the waveform in question (a failed
+# posterior gives no reason to trust that event's evidence estimate either).
+PROSE_METRICS: tuple[str, ...] = (
+    "evidence_delta_logz",
+    "evidence_delta_sigma",
+)
 
 TABLE_MACRO_KEY = {
     "results-main": "Main",
@@ -252,6 +282,8 @@ def _rows_from_pass_events(
     bilby_times = bilby_data.runtime_minutes
     bilby_evals = bilby_data.n_likelihood_evals
     bilby_ess = bilby_data.ess
+    bilby_logz = bilby_data.log_evidence
+    bilby_logz_err = bilby_data.log_evidence_err
 
     rows = []
     for sampler, data in sampler_data.items():
@@ -278,12 +310,39 @@ def _rows_from_pass_events(
             per_eval_speedups.append((bt / be) / (st / se))
             ess_ratios.append(sess / bess)
 
+        # Evidence comparison (only for samplers that report log Z, e.g. not
+        # flowMC -- data.log_evidence is then empty and both lists stay
+        # empty, giving the NaN triplet _stats([]) returns, which
+        # _is_finite_triplet then skips when emitting \val macros).
+        # Restricted to this same sampler's own pass_events, for the same
+        # reason as every other metric here: a failed posterior gives no
+        # reason to trust that event's evidence estimate either.
+        delta_logz: list = []
+        delta_sigma: list = []
+        for event in pass_events:
+            if event not in data.log_evidence or event not in bilby_logz:
+                continue
+            delta_logz.append(data.log_evidence[event] - bilby_logz[event])
+            berr = bilby_logz_err.get(event)
+            serr = data.log_evidence_err.get(event)
+            if berr is not None and serr is not None:
+                delta_sigma.append(serr - berr)
+
         n_pass = len(pass_events)
 
         rt_med, rt_up, rt_lo = _stats(rt_speedups)
         nl_med, nl_up, nl_lo = _stats(nl_ratios)
         pe_med, pe_up, pe_lo = _stats(per_eval_speedups)
         ess_med, ess_up, ess_lo = _stats(ess_ratios)
+        dlz_med, dlz_up, dlz_lo = _stats(delta_logz)
+        dlz_min = float(np.min(delta_logz)) if delta_logz else float('nan')
+        dsig_med, dsig_up, dsig_lo = _stats(delta_sigma)
+        # Fraction of events under-estimating (< 0), as a percentage -- the
+        # median/IQR alone doesn't distinguish a systematic one-sided bias
+        # (e.g. SMC: negative almost every time) from a wide-but-balanced
+        # spread (e.g. NS AW: negative about half the time).
+        dlz_frac_neg = 100.0 * float(np.mean(np.asarray(delta_logz) < 0)) if delta_logz else float('nan')
+        dsig_frac_neg = 100.0 * float(np.mean(np.asarray(delta_sigma) < 0)) if delta_sigma else float('nan')
 
         row = {
             'sampler': sampler,
@@ -299,6 +358,15 @@ def _rows_from_pass_events(
             'ess_ratio_median': ess_med,
             'ess_ratio_upper': ess_up,
             'ess_ratio_lower': ess_lo,
+            'evidence_delta_logz_median': dlz_med,
+            'evidence_delta_logz_upper': dlz_up,
+            'evidence_delta_logz_lower': dlz_lo,
+            'evidence_delta_logz_min': dlz_min,
+            'evidence_delta_logz_frac_negative': dlz_frac_neg,
+            'evidence_delta_sigma_median': dsig_med,
+            'evidence_delta_sigma_upper': dsig_up,
+            'evidence_delta_sigma_lower': dsig_lo,
+            'evidence_delta_sigma_frac_negative': dsig_frac_neg,
             'n_pass_events': n_pass,
         }
         rows.append(row)
@@ -308,7 +376,11 @@ def _rows_from_pass_events(
             f'speedup={rt_med:.3f}+{rt_up:.3f}{rt_lo:.3f}, '
             f'nl={nl_med:.3f}+{nl_up:.3f}{nl_lo:.3f}, '
             f'per-eval speedup={pe_med:.3f}+{pe_up:.3f}{pe_lo:.3f}, '
-            f'ess={ess_med:.3f}+{ess_up:.3f}{ess_lo:.3f}'
+            f'ess={ess_med:.3f}+{ess_up:.3f}{ess_lo:.3f}, '
+            f'd(lnZ)={dlz_med:.3f}+{dlz_up:.3f}{dlz_lo:.3f} (min={dlz_min:.3f}, '
+            f'{dlz_frac_neg:.0f}% negative), '
+            f'd(sigma)={dsig_med:.3f}+{dsig_up:.3f}{dsig_lo:.3f} '
+            f'({dsig_frac_neg:.0f}% negative)'
         )
 
     return rows
@@ -537,6 +609,46 @@ def _value_macro_lines(rows_by_waveform: dict[str, list[dict]]) -> list[str]:
                         _newcommand(
                             _val_macro(waveform, sampler, metric, role),
                             _format_float(value),
+                        )
+                    )
+
+            for metric in PROSE_METRICS:
+                values = _metric_triplet(row, metric)
+                if not _is_finite_triplet(values):
+                    continue
+                for role, value in zip(('median', 'upper', 'lower'), values):
+                    lines.append(
+                        _newcommand(
+                            _val_macro(waveform, sampler, metric, role),
+                            _format_float(value),
+                        )
+                    )
+
+            # evidence_delta_logz also gets a \...Min macro (the worst single
+            # event, quoted directly in the Evidence-validation prose) -- not
+            # a role any other metric here needs, so it isn't part of the
+            # median/upper/lower triplet loop above.
+            min_val = row.get('evidence_delta_logz_min')
+            if min_val is not None and np.isfinite(min_val):
+                lines.append(
+                    _newcommand(
+                        _val_macro(waveform, sampler, 'evidence_delta_logz', 'min'),
+                        _format_float(min_val),
+                    )
+                )
+
+            # Both evidence metrics also get a \...FracNegative macro (percent
+            # of this sampler's passing events with a negative delta): the
+            # median/IQR alone can't distinguish a systematic one-sided bias
+            # from a wide-but-balanced spread, so this is quoted alongside
+            # them in the Evidence-validation prose.
+            for metric in PROSE_METRICS:
+                frac_val = row.get(f'{metric}_frac_negative')
+                if frac_val is not None and np.isfinite(frac_val):
+                    lines.append(
+                        _newcommand(
+                            _val_macro(waveform, sampler, metric, 'frac_negative'),
+                            _format_float(frac_val),
                         )
                     )
     return lines

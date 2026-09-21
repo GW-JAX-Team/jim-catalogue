@@ -1669,13 +1669,19 @@ def plot_evidence_comparison(sampler_data: dict, bilby_data: SamplerData,
 
 def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
                              common_events: list, output_dir: Path,
-                             n_events: int = None):
+                             n_events: int = None,
+                             pass_per_sampler: dict = None):
     """Histogram comparison of log-evidence estimates vs Bilby (dynesty).
 
     For each group (NS and SMC), produces a 3-panel figure:
       Top:    logZ_sampler - logZ_Bilby          (absolute diff in point estimate)
       Middle: (logZ_sampler - logZ_Bilby) / |logZ_Bilby|  (relative diff)
       Bottom: σ_sampler - σ_Bilby               (absolute diff in uncertainty)
+
+    A failed posterior (per that sampler's own JSD pass/fail) has no reason to
+    give a trustworthy evidence estimate either, so when pass_per_sampler is
+    given, each sampler's histograms are restricted to its own passing events
+    -- independently per sampler, not the events common to every sampler.
 
     Output: evidence_hist_ns.pdf, evidence_hist_smc.pdf
     """
@@ -1708,7 +1714,11 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
             rel_delta_logz = []
             delta_err     = []
 
-            for event in common_events:
+            sampler_events = (
+                [e for e in common_events if e in pass_per_sampler[sampler]]
+                if (pass_per_sampler and sampler in pass_per_sampler) else common_events
+            )
+            for event in sampler_events:
                 if event not in d.log_evidence or event not in bilby_ev:
                     continue
                 bv = bilby_ev[event]
@@ -1753,21 +1763,26 @@ def plot_evidence_histograms(sampler_data: dict, bilby_data: SamplerData,
             _hist(ax_mid, vals['rel_delta_logz'], label)
             _hist(ax_bot, vals['delta_err'],      label)
 
+        # No explicit fontsize= here: this figure ends up shrunk to roughly a
+        # single-column width inside a subfigure (much more than the
+        # full-width figures elsewhere in this file), so it relies on the
+        # rcParams apply_prd_style() sets (scaled by FIGSIZE_SCALE) rather
+        # than a small fixed size that reads as tiny once shrunk that far.
         for ax in (ax_top, ax_mid, ax_bot):
             ax.axvline(0, color='k', lw=1.0, linestyle='--', alpha=0.6)
-            ax.set_ylabel('Counts', fontsize=10)
+            ax.set_ylabel('Counts')
             ax.grid(True, alpha=0.3, linestyle='--', axis='x')
 
-        ax_top.set_xlabel(r'$\Delta\ln Z$', fontsize=11)
-        ax_mid.set_xlabel(r'$\Delta\ln Z\;/\;\ln Z_\textsc{dynesty}$', fontsize=11)
-        ax_bot.set_xlabel(r'$\Delta\sigma[\ln Z]$', fontsize=11)
+        ax_top.set_xlabel(r'$\Delta\ln Z$')
+        ax_mid.set_xlabel(r'$\Delta\ln Z\;/\;\ln Z_\textsc{dynesty}$')
+        ax_bot.set_xlabel(r'$\Delta\sigma[\ln Z]$')
 
-        ax_top.legend(loc='best', fontsize=9)
+        ax_top.legend(loc='best')
 
         if n_events is not None:
             ax_top.text(0.99, 0.99, f"N = {n_events} events",
                         transform=ax_top.transAxes, ha='right', va='top',
-                        fontsize=9, style='italic', color='gray')
+                        style='italic', color='gray')
 
         fig.tight_layout()
         out = output_dir / f"evidence_hist_{suffix}.pdf"
@@ -2112,8 +2127,12 @@ def generate_waveform_plots(prep: dict, ratio_limits: dict, speedup_xlim=None):
         plot_evidence_comparison(sampler_data, bilby_data, cross_events, subset_dir,
                                  n_events=n_ev_comparative,
                                  failed_per_sampler=fps)
+        # A failed posterior gives no reason to trust that event's evidence
+        # estimate either, so this always filters per sampler to its own
+        # passing events, regardless of the all/ vs pass/ subset loop above.
         plot_evidence_histograms(sampler_data, bilby_data, cross_events, subset_dir,
-                                 n_events=n_ev_comparative)
+                                 n_events=n_ev_comparative,
+                                 pass_per_sampler=pass_per_sampler)
 
         print("-" * 50)
         print(f"  All '{subset_name}' plots saved to: {subset_dir}")
