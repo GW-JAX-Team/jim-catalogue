@@ -54,27 +54,28 @@ _BASE_MARKEREDGEWIDTH = 0.4
 
 
 def apply_prd_style() -> None:
-    """RevTeX/PRD-like plot appearance: LaTeX-rendered Times (mathptmx),
+    """RevTeX/PRD-like plot appearance: LaTeX-rendered Computer Modern,
     matching a revtex4-2/PRD draft's body font (10pt) rather than
     matplotlib's default sans-serif/DejaVu look. Call once, before creating
     any figures.
 
-    Without an explicit font package, matplotlib's usetex pipeline falls
-    back to plain LaTeX's default Computer Modern (confirmed by inspecting
-    the embedded /BaseFont names -- CMR12/CMMI12/etc -- in figures rendered
-    before this fix), which does not match revtex4-2's actual PRD house
-    style: APS journals are typeset in Times/Nimbus Roman, not Computer
-    Modern. Loading mathptmx here (same as any PRD article's body text)
-    makes regular and italic text render in Times; math symbols with no
-    Times equivalent (e.g. \\odot) correctly keep falling back to Computer
-    Modern Symbol, same as in a real revtex4-2-compiled PDF.
+    main.tex loads no font-substitution package (no mathptmx/newtxtext/etc),
+    so the compiled draft is plain Computer Modern throughout, text and
+    math alike (verified by inspecting the embedded /BaseFont names in a
+    local compile: CMR/CMBX/CMTI/CMSY/CMMI/CMEX/CMCSC/CMTT, no Times).
+    Earlier versions of this function loaded mathptmx to mimic APS's
+    Times/Nimbus Roman *published* house style, but that doesn't match this
+    draft's own compiled appearance, so the plots ended up on a different
+    font (in particular a Zapf-Chancery-style \\mathcal) than the paper's
+    own equations. Leaving text.usetex on with no extra font package makes
+    matplotlib's LaTeX pipeline fall back to the same plain Computer Modern
+    the draft itself uses.
     """
     import matplotlib.pyplot as plt
     plt.rcParams.update({
         "text.usetex": True,
         "font.family": "serif",
         "mathtext.fontset": "cm",
-        "text.latex.preamble": r"\usepackage{mathptmx}",
         "font.size": _BASE_FONT_SIZE * FIGSIZE_SCALE,
         "axes.labelsize": _BASE_FONT_SIZE * FIGSIZE_SCALE,
         "axes.titlesize": _BASE_FONT_SIZE * FIGSIZE_SCALE,
