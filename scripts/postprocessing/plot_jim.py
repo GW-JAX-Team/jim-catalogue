@@ -56,7 +56,7 @@ JSD_SEED = 1234  # matches gw-smc's own compute_js.py CLI default
 # (fully unbounded) -- the only sensible treatment for an unbounded real value.
 LOGL_PRIOR = SimpleNamespace(minimum=None, maximum=None, boundary=None)
 
-ALIGNED_SPIN_WAVEFORMS = {'IMRPhenomXHM'}
+ALIGNED_SPIN_WAVEFORMS = {'IMRPhenomXHM', 'IMRPhenomXAS'}
 
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
 # Jim names
@@ -109,9 +109,10 @@ COLORS = {
     'blackjax-ns-aw': palette[6],  # Pink
     'blackjax-smc': palette[1],   # Orange
     'blackjax-nss': palette[3],   # Red
+    'blackjax-swig': palette[2],  # Green
     'bilby': palette[0]        # Blue
 }
-NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'NS AW', 'blackjax-smc': 'SMC', 'blackjax-nss': 'NSS'}
+NAMES = {'flowmc': 'flowMC', 'blackjax-ns-aw': 'NS AW', 'blackjax-smc': 'SMC', 'blackjax-nss': 'NSS', 'blackjax-swig': 'SwiG'}
 
 
 def load_jim(path):
@@ -435,7 +436,7 @@ def _plot_impl(event, sampler, run_id, waveform, base, aligned_spin,
 
 def main():
     parser = argparse.ArgumentParser(description="Plot Jim samplers vs Bilby")
-    parser.add_argument('sampler', choices=['flowmc', 'blackjax-ns-aw', 'blackjax-smc', 'blackjax-nss'])
+    parser.add_argument('sampler', choices=['flowmc', 'blackjax-ns-aw', 'blackjax-smc', 'blackjax-nss', 'blackjax-swig'])
     parser.add_argument('-e', '--event', help='Specific event (default: all)')
     parser.add_argument('-r', '--run-id', help='Run ID (default: most recent)')
     parser.add_argument('-w', '--waveform', default='IMRPhenomXPHM')

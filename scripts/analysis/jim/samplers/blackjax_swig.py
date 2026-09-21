@@ -10,6 +10,7 @@ import pandas as pd
 
 jax.config.update("jax_enable_x64", True)
 
+from blackjax.ns.base import NSInfo
 from blackjax.ns.utils import ess as ns_ess
 
 from jimgw.core.jim import Jim
@@ -159,7 +160,8 @@ def run_blackjax_swig(event_name, config, output_dir, seed=42):
     total_num_shrink = diagnostics['n_likelihood_evaluations_shrinking']
 
     # ESS: Kish ESS from BlackJAX (beta=2) and entropy ESS from anesthetic (beta=1)
-    kish_ess = float(ns_ess(jax.random.key(seed+1), jim.sampler._final_state))
+    final_state_for_ess = NSInfo(particles=jim.sampler._final_state.particles, update_info=None)
+    kish_ess = float(ns_ess(jax.random.key(seed+1), final_state_for_ess))
     entropy_ess = float(jim.sampler._nested_samples.neff())
 
     n_dead_points = n_iterations * n_delete

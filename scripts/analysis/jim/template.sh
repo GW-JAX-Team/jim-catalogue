@@ -35,6 +35,11 @@ nvidia-smi
 export XLA_PYTHON_CLIENT_ALLOCATOR=cuda_async
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
 
+# Redirecting stdout to a file (rather than a TTY) makes Python fully
+# block-buffer instead of line-buffer, so print() output only shows up once
+# the buffer fills or the process exits. Force unbuffered so logs stream live.
+export PYTHONUNBUFFERED=1
+
 # Run the sampler
 python run_sampler.py {{{SAMPLER}}} \
 --event "$EVENT" \
