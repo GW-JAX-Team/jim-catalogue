@@ -159,6 +159,26 @@ PROSE_METRICS: tuple[str, ...] = (
     "evidence_delta_sigma",
 )
 
+# Two single-event "highlights" quoted directly in the Results prose (the
+# slowest Bilby--dynesty run among a sampler's passing events, and that
+# sampler's single largest-speedup event), each needing both an event-name
+# macro and raw hour/ratio \val... macros -- unlike every other metric above,
+# these aren't a median/upper/lower triplet over the full pass set, just one
+# specific event's numbers, so they get their own macro-key tables and
+# emission logic rather than going through _val_macro/TABLE_METRICS.
+EVENT_METRIC_MACRO_KEY = {
+    "slowest_event_bilby_hours": "SlowestBilbyHours",
+    "slowest_event_sampler_hours": "SlowestSamplerHours",
+    "max_speedup_event_bilby_hours": "MaxSpeedupBilbyHours",
+    "max_speedup_event_sampler_hours": "MaxSpeedupSamplerHours",
+    "max_speedup_event_ratio": "MaxSpeedupRatio",
+}
+
+EVENT_NAME_MACRO_KEY = {
+    "slowest_event_name": "SlowestName",
+    "max_speedup_event_name": "MaxSpeedupName",
+}
+
 TABLE_MACRO_KEY = {
     "results-main": "Main",
     "results-full": "Full",
@@ -330,6 +350,30 @@ def _rows_from_pass_events(
 
         n_pass = len(pass_events)
 
+        # Two single-event highlights quoted in the Results prose: the
+        # slowest Bilby--dynesty run among this sampler's passing events,
+        # and the event with this sampler's largest single-event speedup.
+        # rt_speedups is already in pass_events order (built in the loop
+        # above), so zip gives each event its matching speedup for free.
+        if pass_events:
+            slowest_event_name = max(pass_events, key=lambda e: bilby_times[e])
+            slowest_event_bilby_hours = bilby_times[slowest_event_name] / 60.0
+            slowest_event_sampler_hours = data.runtime_minutes[slowest_event_name] / 60.0
+
+            max_speedup_event_name, max_speedup_event_ratio = max(
+                zip(pass_events, rt_speedups), key=lambda pair: pair[1]
+            )
+            max_speedup_event_bilby_hours = bilby_times[max_speedup_event_name] / 60.0
+            max_speedup_event_sampler_hours = data.runtime_minutes[max_speedup_event_name] / 60.0
+        else:
+            slowest_event_name = None
+            slowest_event_bilby_hours = float('nan')
+            slowest_event_sampler_hours = float('nan')
+            max_speedup_event_name = None
+            max_speedup_event_bilby_hours = float('nan')
+            max_speedup_event_sampler_hours = float('nan')
+            max_speedup_event_ratio = float('nan')
+
         rt_med, rt_up, rt_lo = _stats(rt_speedups)
         nl_med, nl_up, nl_lo = _stats(nl_ratios)
         pe_med, pe_up, pe_lo = _stats(per_eval_speedups)
@@ -368,6 +412,13 @@ def _rows_from_pass_events(
             'evidence_delta_sigma_lower': dsig_lo,
             'evidence_delta_sigma_frac_negative': dsig_frac_neg,
             'n_pass_events': n_pass,
+            'slowest_event_name': slowest_event_name,
+            'slowest_event_bilby_hours': slowest_event_bilby_hours,
+            'slowest_event_sampler_hours': slowest_event_sampler_hours,
+            'max_speedup_event_name': max_speedup_event_name,
+            'max_speedup_event_bilby_hours': max_speedup_event_bilby_hours,
+            'max_speedup_event_sampler_hours': max_speedup_event_sampler_hours,
+            'max_speedup_event_ratio': max_speedup_event_ratio,
         }
         rows.append(row)
 
@@ -499,6 +550,28 @@ def _val_macro(waveform: str, sampler: str, metric: str, role: str) -> str:
 
 def _npass_macro(waveform: str, sampler: str) -> str:
     return r'\npass' + WF_MACRO_KEY[waveform] + SAMPLER_MACRO_KEY[sampler]
+
+
+def _event_val_macro(waveform: str, sampler: str, field: str) -> str:
+    return (
+        r'\val'
+        + WF_MACRO_KEY[waveform]
+        + SAMPLER_MACRO_KEY[sampler]
+        + EVENT_METRIC_MACRO_KEY[field]
+    )
+
+
+def _event_name_macro(waveform: str, sampler: str, field: str) -> str:
+    return (
+        r'\event'
+        + WF_MACRO_KEY[waveform]
+        + SAMPLER_MACRO_KEY[sampler]
+        + EVENT_NAME_MACRO_KEY[field]
+    )
+
+
+def _escape_tex_event_name(name: str) -> str:
+    return name.replace('_', r'\_')
 
 
 def _cell_macro(table_name: str, waveform: str, sampler: str, metric: str) -> str:
@@ -649,6 +722,45 @@ def _value_macro_lines(rows_by_waveform: dict[str, list[dict]]) -> list[str]:
                         _newcommand(
                             _val_macro(waveform, sampler, metric, 'frac_negative'),
                             _format_float(frac_val),
+                        )
+                    )
+
+            # Two single-event highlights (see EVENT_METRIC_MACRO_KEY comment
+            # above): an \event...Name macro (LaTeX-escaped, for direct use
+            # in prose) plus \val... macros for that event's raw numbers.
+            for name_field, hour_fields, ratio_field in (
+                (
+                    'slowest_event_name',
+                    ('slowest_event_bilby_hours', 'slowest_event_sampler_hours'),
+                    None,
+                ),
+                (
+                    'max_speedup_event_name',
+                    ('max_speedup_event_bilby_hours', 'max_speedup_event_sampler_hours'),
+                    'max_speedup_event_ratio',
+                ),
+            ):
+                event_name = row.get(name_field)
+                if event_name is None:
+                    continue
+                lines.append(
+                    _newcommand(
+                        _event_name_macro(waveform, sampler, name_field),
+                        _escape_tex_event_name(event_name),
+                    )
+                )
+                for hour_field in hour_fields:
+                    lines.append(
+                        _newcommand(
+                            _event_val_macro(waveform, sampler, hour_field),
+                            _format_float(row[hour_field]),
+                        )
+                    )
+                if ratio_field is not None:
+                    lines.append(
+                        _newcommand(
+                            _event_val_macro(waveform, sampler, ratio_field),
+                            _format_float(row[ratio_field]),
                         )
                     )
     return lines
