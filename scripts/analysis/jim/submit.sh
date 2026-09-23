@@ -39,8 +39,8 @@ SAMPLER="$1"
 shift  # Remove first argument so getopts can process the rest
 
 # Validate sampler
-if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|blackjax-nss|flowmc|blackjax-smc)$ ]]; then
-    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc."
+if ! [[ "$SAMPLER" =~ ^(blackjax-ns-aw|blackjax-nss|flowmc|blackjax-smc|sharpy)$ ]]; then
+    echo "Invalid sampler: $SAMPLER. Use blackjax-ns-aw, blackjax-nss, flowmc, blackjax-smc, or sharpy."
     usage
 fi
 

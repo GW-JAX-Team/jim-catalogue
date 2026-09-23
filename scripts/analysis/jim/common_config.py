@@ -321,9 +321,14 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
                     BoundToUnbound(name_mapping=(["q"], ["q_unbound"]), original_lower_bound=q_min, original_upper_bound=q_max),
                 )
 
+    elif sampler_type == "sharpy":
+        # Sharpy samples directly in prior space with no coordinate transforms
+        # Periodic parameters are handled via boundary_conditions array, not transforms
+        pass
+
     else:
         raise ValueError(f"Unknown sampler_type: {sampler_type}")
-    
+
     return sample_transforms
 
 
@@ -421,6 +426,36 @@ _PERIODIC_DICT: dict = {
     'phi_jl_unit_cube': 1.0,
     'phi_12_unit_cube': 1.0,
 }
+
+
+def create_sharpy_functions(prior, likelihood, sample_transforms, likelihood_transforms):
+    """Create sharpy-compatible array-based wrapper functions."""
+    param_names = prior.parameter_names
+
+    def sharpy_prior_fn(params_array):
+        params_dict = {name: params_array[i] for i, name in enumerate(param_names)}
+        transform_jacobian = 0.0
+        for transform in reversed(sample_transforms):
+            params_dict, jacobian = transform.inverse(params_dict)
+            transform_jacobian += jacobian
+        return prior.log_prob(params_dict) + transform_jacobian
+
+    def sharpy_likelihood_fn(params_array):
+        params_dict = {name: params_array[i] for i, name in enumerate(param_names)}
+        for transform in reversed(sample_transforms):
+            params_dict = transform.backward(params_dict)
+        for transform in likelihood_transforms:
+            params_dict = transform.forward(params_dict)
+        return likelihood.evaluate(params_dict, {})
+
+    return sharpy_prior_fn, sharpy_likelihood_fn
+
+
+def create_sharpy_boundary_conditions(prior, periodic_info):
+    """Create boundary_conditions array for sharpy from periodic_info dict."""
+    param_names = prior.parameter_names
+    periodic_set = set(periodic_info.keys()) if periodic_info else set()
+    return jnp.array([1 if name in periodic_set else 0 for name in param_names])
 
 
 def create_periodic_info(prior, sample_transforms, sampler_type):
@@ -523,7 +558,7 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     likelihood = setup_likelihood(data_dump, ifos, waveform, likelihood_type=likelihood_type)
     periodic = create_periodic_info(prior, sample_transform_list, sampler_type)
 
-    return {
+    config = {
         'event_name': event_name,
         'data_dump': data_dump,
         'waveform': waveform,
@@ -536,3 +571,15 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
         'likelihood_transforms': likelihood_transforms,
         'periodic': periodic,
     }
+
+    if sampler_type == "sharpy":
+        sharpy_prior_fn, sharpy_likelihood_fn = create_sharpy_functions(
+            prior, likelihood, sample_transform_list, likelihood_transforms
+        )
+        config['sharpy_prior_fn'] = sharpy_prior_fn
+        config['sharpy_likelihood_fn'] = sharpy_likelihood_fn
+        # Use SMC-style periodic info (dict of {param: (lower, upper)}) for boundary conditions
+        smc_periodic = create_periodic_info(prior, sample_transform_list, "blackjax-smc")
+        config['boundary_conditions'] = create_sharpy_boundary_conditions(prior, smc_periodic)
+
+    return config
