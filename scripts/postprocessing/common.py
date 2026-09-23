@@ -179,8 +179,8 @@ PARAM_LABELS = {
     'luminosity_distance': r'$d_L$',
     'ra_or_azimuth':      r'$\alpha / \epsilon$',
     'dec_or_zenith':      r'$\delta / \kappa$',
-    'time':               r'$t_c/t_{det}$',
-    'phase':              r'$\phi_c$',
+    'time':               r'$t_c/t_\mathrm{IFO}$',
+    'phase':              r'$\phi$',
     'psi':                r'$\psi$',
     'logL':               r'$\log\mathcal{L}$',
 }
