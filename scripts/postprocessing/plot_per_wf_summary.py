@@ -25,6 +25,7 @@ from common import (
     SAMPLER_RUN_IDS,
     BASE_DIR,
     DPI,
+    FIGSIZE_SCALE,
     JSD_FLAGGING_THRESHOLD,
     COLORS,
     SAMPLER_NAMES,
@@ -1372,7 +1373,29 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     SAMPLER_ORDER = ('blackjax-ns-aw', 'blackjax-nss', 'flowmc', 'blackjax-smc')
     samplers_with_data = [s for s in SAMPLER_ORDER if all_data.get(s)]
     n_samplers = len(samplers_with_data)
-    
+
+    # This is a figure* (full double-column-width) plot, included at
+    # width=0.95\textwidth in the paper -- unlike the paper's single-column
+    # figures, which are drawn at COLUMN_WIDTH_IN * FIGSIZE_SCALE and
+    # included at width=\linewidth. Its text sizes below are tuned for
+    # FIGSIZE_SCALE==1 and multiplied by FIGSIZE_SCALE, the same convention
+    # apply_prd_style() uses for fonts (see common.py) -- without this,
+    # explicit fontsize= values here silently bypass the rcParams
+    # apply_prd_style() sets and come out much smaller than every other
+    # figure in the paper once LaTeX shrinks this one down. Line/marker
+    # sizes are deliberately left unscaled -- at FIGSIZE_SCALE they read as
+    # too heavy for this densely-packed a plot.
+    _TICK_LABEL_FONTSIZE = 9 * FIGSIZE_SCALE
+    _YLABEL_FONTSIZE = 10 * FIGSIZE_SCALE
+    _LEGEND_FONTSIZE = 9 * FIGSIZE_SCALE
+    _ANNOTATION_FONTSIZE = 7 * FIGSIZE_SCALE
+    _THRESHOLD_LINEWIDTH = 1.2
+    _BOX_LINEWIDTH = 0.8
+    _MEDIAN_LINEWIDTH = 1.5
+    _FLIER_MARKERSIZE = 3
+    _FLIER_EDGEWIDTH = 0.5
+    _SEPARATOR_LINEWIDTH = 1.0
+
     # Create figure (flipped dimensions for horizontal layout)
     fig, ax = plt.subplots(figsize=(max(12, n_cols * 0.8), 8))
 
@@ -1380,7 +1403,7 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
     # this, i.e. exactly the quantity shown in the MAX column). Drawn first so
     # the box plots and their outlier points sit on top of it, not the other
     # way around.
-    ax.axhline(y=JSD_FLAGGING_THRESHOLD, color='red', linestyle='--', linewidth=1.2, alpha=0.7,
+    ax.axhline(y=JSD_FLAGGING_THRESHOLD, color='red', linestyle='--', linewidth=_THRESHOLD_LINEWIDTH, alpha=0.7,
                zorder=1)
 
     # X positions for each parameter (with spacing)
@@ -1418,13 +1441,13 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
                            patch_artist=True,
                            showfliers=True,
                            whis=[5, 95],
-                           boxprops=dict(facecolor=COLORS[sampler], alpha=0.7, edgecolor='black', linewidth=0.8),
-                           whiskerprops=dict(color='black', linewidth=0.8),
-                           capprops=dict(color='black', linewidth=0.8),
-                           medianprops=dict(color='black', linewidth=1.5),
-                           flierprops=dict(marker='o', markerfacecolor=COLORS[sampler], markersize=3, 
-                                         markeredgecolor='black', markeredgewidth=0.5, alpha=0.5))
-    
+                           boxprops=dict(facecolor=COLORS[sampler], alpha=0.7, edgecolor='black', linewidth=_BOX_LINEWIDTH),
+                           whiskerprops=dict(color='black', linewidth=_BOX_LINEWIDTH),
+                           capprops=dict(color='black', linewidth=_BOX_LINEWIDTH),
+                           medianprops=dict(color='black', linewidth=_MEDIAN_LINEWIDTH),
+                           flierprops=dict(marker='o', markerfacecolor=COLORS[sampler], markersize=_FLIER_MARKERSIZE,
+                                         markeredgecolor='black', markeredgewidth=_FLIER_EDGEWIDTH, alpha=0.5))
+
     # Set x-axis labels
     x_tick_labels = []
     for label in col_labels:
@@ -1433,10 +1456,10 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
         else:
             # Use pretty label if available
             x_tick_labels.append(PARAM_LABELS.get(label, label))
-    
+
     ax.set_xticks(x_positions)
-    ax.set_xticklabels(x_tick_labels, fontsize=9, rotation=45, ha='right')
-    ax.set_ylabel(rf'Jensen-Shannon Divergence [{JSD_UNIT}]', fontsize=12)
+    ax.set_xticklabels(x_tick_labels, fontsize=_TICK_LABEL_FONTSIZE, rotation=45, ha='right')
+    ax.set_ylabel(rf'Jensen-Shannon Divergence [{JSD_UNIT}]', fontsize=_YLABEL_FONTSIZE)
     ax.set_yscale('log')
     ax.grid(True, alpha=0.3, axis='y', linestyle='--', which='both')
 
@@ -1446,17 +1469,22 @@ def plot_js_divergence_violins(sampler_data, bilby_data, common_events, output_d
                      label=SAMPLER_NAMES[s])
         for s in samplers_with_data
     ]
-    ax.legend(handles=legend_elements, loc='lower left', fontsize=9)
-    
+    # Placed above the axes as a horizontal row rather than inside a corner:
+    # this plot's boxes/outliers are dense enough that no interior corner is
+    # reliably free of data, especially now that the legend text is properly
+    # sized (a small legend could hide in a gap; this one no longer can).
+    ax.legend(handles=legend_elements, loc='lower center', bbox_to_anchor=(0.5, 1.0),
+              ncol=len(samplers_with_data), fontsize=_LEGEND_FONTSIZE)
+
     # Add vertical separator between params and summary
     if n_params > 0:
         separator_x = (x_positions[n_params - 1] + x_positions[n_params]) / 2
-        ax.axvline(x=separator_x, color='black', linestyle='-', linewidth=1)
+        ax.axvline(x=separator_x, color='black', linestyle='-', linewidth=_SEPARATOR_LINEWIDTH)
 
     if n_events is not None:
         ax.text(0.99, 0.99, f"N = {n_events} events",
                 transform=ax.transAxes, ha='right', va='top',
-                fontsize=9, style='italic', color='gray')
+                fontsize=_ANNOTATION_FONTSIZE, style='italic', color='gray')
 
     plt.tight_layout()
     output_file = output_dir / "js_divergence_violins.pdf"
