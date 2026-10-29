@@ -17,8 +17,8 @@ echo "Running on node: $(hostname)"
 echo "Job ID: $SLURM_JOB_ID"
 echo "CPUs allocated: $SLURM_CPUS_PER_TASK"
 
-# Initialize environment
-source ~/.venv/jim/bin/activate
+# Initialize environment (the jim-catalogue project venv; submit from scripts/postprocessing)
+source ../../.venv/bin/activate
 
 # Run the plotting script
 # Usage examples:

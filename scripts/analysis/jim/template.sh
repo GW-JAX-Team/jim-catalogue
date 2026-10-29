@@ -21,8 +21,8 @@ fi
 
 mkdir -p "$EVENT_DIR"
 
-# Initialize environment
-source ~/.venv/jim/bin/activate
+# Initialize environment (the jim-catalogue project venv)
+source {{{REPO_ROOT}}}/.venv/bin/activate
 
 # Print GPU info
 nvidia-smi
