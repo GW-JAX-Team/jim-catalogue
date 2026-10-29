@@ -1,11 +1,12 @@
 #!/bin/bash
 
 # Submit jobs for jim-catalogue sampler
-# Builds a pending-event list and submits a single SLURM array job.
+# Builds a pending-event list and submits a single SLURM array job, or with -T one
+# array job per time limit (time_limits.py).
 
 # Define usage
 usage() {
-    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type] [-n]"
+    echo "Usage: $0 <sampler> [-r run_id] [-w waveform] [-t test_mode] [-m transform_mode] [-l likelihood_type] [-T reference_dir] [-f factor] [-n]"
     echo "  sampler               Sampler to use: blackjax-ns-aw, blackjax-nss, flowmc, or blackjax-smc (required)"
     echo "  -r run_id             Run identifier (default: test)"
     echo "  -w waveform           Waveform model (default: IMRPhenomXPHM)"
@@ -19,11 +20,15 @@ usage() {
     echo "                        6: Bilby runtime (8 events, rank 141-148)"
     echo "                        7: Bilby runtime (2 events, rank 149-150)"
     echo "                        <event>: Run a single named event (e.g. GW150914_095045)"
-    echo "  -m transform_mode     Transform mode for SMC/NSS/flowMC (default: 0)"
-    echo "                        SMC/NSS/flowMC can use different transform options (0, 5, 11-15)"
+    echo "  -m transform_mode     Transform mode for NSS/flowMC (default: 0)"
+    echo "                        NSS/flowMC can use different transform options (0, 5, 11-15); SMC ignores it"
     echo "  -l likelihood_type    Likelihood type (default: 0)"
     echo "                        0: Base likelihood"
     echo "                        1: Phase marginalized likelihood"
+    echo "  -T reference_dir      Per-event time limits from this run's <event>/metadata.json"
+    echo "                        (default: template.sh's walltime for every event); flowMC also"
+    echo "                        starts from its <event>/batch_config.json (batch sizes that ran)"
+    echo "  -f factor             Time limit per reference sampling minute, with -T (default: 2.0)"
     echo "  -n                    Dry run: build event list and generate array script, but do not submit"
     exit 1
 }
@@ -50,16 +55,20 @@ WAVEFORM="IMRPhenomXPHM"
 TEST_MODE=0
 LIKELIHOOD_TYPE=0
 TRANSFORM_MODE=0
+REFERENCE_DIR=""
+TIME_FACTOR=2.0
 DRY_RUN=0
 
 # Parse command line arguments
-while getopts "r:w:t:m:l:n" opt; do
+while getopts "r:w:t:m:l:T:f:n" opt; do
     case $opt in
         r) RUN_ID=$OPTARG ;;
         w) WAVEFORM=$OPTARG ;;
         t) TEST_MODE=$OPTARG ;;
         m) TRANSFORM_MODE=$OPTARG ;;
         l) LIKELIHOOD_TYPE=$OPTARG ;;
+        T) REFERENCE_DIR=$(realpath "$OPTARG") ;;
+        f) TIME_FACTOR=$OPTARG ;;
         n) DRY_RUN=1 ;;
         ?) usage ;;
     esac
@@ -178,6 +187,7 @@ LOG_DIR="$OUTDIR/$RUN_ID/slurm_logs"
 mkdir -p "$LOG_DIR"
 
 N_SKIPPED_DONE=0
+N_BATCH_SEEDED=0
 > "$EVENTS_FILE"
 
 for EVENT in $EVENT_LIST; do
@@ -187,6 +197,14 @@ for EVENT in $EVENT_LIST; do
         continue
     fi
     mkdir -p "$EVENT_DIR"
+    # flowMC starts from the batch sizes that ran in the reference run (memory only),
+    # unless this run already wrote its own batch config.
+    REFERENCE_BATCH="$REFERENCE_DIR/$EVENT/batch_config.json"
+    if [ "$SAMPLER" = "flowmc" ] && [ -n "$REFERENCE_DIR" ] && [ -f "$REFERENCE_BATCH" ] \
+        && [ ! -f "$EVENT_DIR/batch_config.json" ]; then
+        cp "$REFERENCE_BATCH" "$EVENT_DIR/batch_config.json"
+        N_BATCH_SEEDED=$((N_BATCH_SEEDED + 1))
+    fi
     echo "$EVENT" >> "$EVENTS_FILE"
 done
 
@@ -201,28 +219,69 @@ if [ "$N_PENDING" -eq 0 ]; then
     exit 0
 fi
 
-# Generate the array job script from the template
-ARRAY_SCRIPT="slurm_scripts/array_${ARRAY_JOB_NAME}.sh"
-cp "$ARRAY_TEMPLATE_FILE" "$ARRAY_SCRIPT"
-sed -i "s|{{{ARRAY_JOB_NAME}}}|$ARRAY_JOB_NAME|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{SAMPLER}}}|$SAMPLER|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{LOG_DIR}}}|$LOG_DIR|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{LIKELIHOOD_TYPE}}}|$LIKELIHOOD_TYPE|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{EVENTS_FILE}}}|$(realpath "$EVENTS_FILE")|g" "$ARRAY_SCRIPT"
-sed -i "s|{{{N_EVENTS}}}|$N_PENDING|g" "$ARRAY_SCRIPT"
-chmod +x "$ARRAY_SCRIPT"
+# Generate an array job script from the template:
+# make_array_script <events file> <script> [time limit, default template.sh's]
+make_array_script() {
+    cp "$ARRAY_TEMPLATE_FILE" "$2"
+    if [ -n "$3" ]; then
+        sed -i "s|^#SBATCH --time=.*|#SBATCH --time=$3|" "$2"
+    fi
+    sed -i "s|{{{ARRAY_JOB_NAME}}}|$ARRAY_JOB_NAME|g" "$2"
+    sed -i "s|{{{SAMPLER}}}|$SAMPLER|g" "$2"
+    sed -i "s|{{{RUN_ID}}}|$RUN_ID|g" "$2"
+    sed -i "s|{{{WAVEFORM}}}|$WAVEFORM|g" "$2"
+    sed -i "s|{{{OUTDIR}}}|$OUTDIR|g" "$2"
+    sed -i "s|{{{REPO_ROOT}}}|$REPO_ROOT|g" "$2"
+    sed -i "s|{{{LOG_DIR}}}|$LOG_DIR|g" "$2"
+    sed -i "s|{{{TRANSFORM_MODE}}}|$TRANSFORM_MODE|g" "$2"
+    sed -i "s|{{{LIKELIHOOD_TYPE}}}|$LIKELIHOOD_TYPE|g" "$2"
+    sed -i "s|{{{EVENTS_FILE}}}|$(realpath "$1")|g" "$2"
+    sed -i "s|{{{N_EVENTS}}}|$(wc -l < "$1")|g" "$2"
+    chmod +x "$2"
+}
+
+# A running job holds its whole time limit against the budget. With -T, events are
+# grouped by their time limit (time_limits.py) and each group is one array job,
+# longest limit first so the longest events start earliest; otherwise one array
+# job takes every pending event with template.sh's walltime.
+GROUP_FILES=()
+GROUP_LIMITS=()
+if [ -n "$REFERENCE_DIR" ]; then
+    LIMITS_FILE="${EVENTS_FILE%.txt}_limits.txt"
+    "$REPO_ROOT/.venv/bin/python" time_limits.py "$EVENTS_FILE" "$REFERENCE_DIR" "$LOG_DIR" \
+        --factor "$TIME_FACTOR" > "$LIMITS_FILE" || exit 1
+    for LIMIT in $(awk '{print $2}' "$LIMITS_FILE" | sort -ru); do
+        GROUP_FILE="${EVENTS_FILE%.txt}_${LIMIT//:/}.txt"
+        awk -v limit="$LIMIT" '$2 == limit {print $1}' "$LIMITS_FILE" > "$GROUP_FILE"
+        GROUP_FILES+=("$GROUP_FILE")
+        GROUP_LIMITS+=("$LIMIT")
+    done
+else
+    GROUP_FILES=("$EVENTS_FILE")
+    GROUP_LIMITS=("")
+fi
 
 echo "==============================="
 echo "Submission summary"
 echo "==============================="
 echo "Already done:  $N_SKIPPED_DONE"
 echo "Pending:       $N_PENDING tasks"
+if [ -n "$REFERENCE_DIR" ] && [ "$SAMPLER" = "flowmc" ]; then
+    echo "Batch configs: $N_BATCH_SEEDED copied from the reference run"
+fi
 echo "Events file:   $EVENTS_FILE"
-echo "Array script:  $ARRAY_SCRIPT"
+ARRAY_SCRIPTS=()
+for i in "${!GROUP_FILES[@]}"; do
+    LIMIT="${GROUP_LIMITS[$i]}"
+    ARRAY_SCRIPT="slurm_scripts/array_${ARRAY_JOB_NAME}${LIMIT:+_${LIMIT//:/}}.sh"
+    make_array_script "${GROUP_FILES[$i]}" "$ARRAY_SCRIPT" "$LIMIT"
+    ARRAY_SCRIPTS+=("$ARRAY_SCRIPT")
+    echo "Array script:  $ARRAY_SCRIPT ($(wc -l < "${GROUP_FILES[$i]}") tasks${LIMIT:+, time limit $LIMIT})"
+done
+if [ -n "$REFERENCE_DIR" ]; then
+    echo "Reference:     $REFERENCE_DIR (factor $TIME_FACTOR)"
+    echo "Sum of limits: $(awk '{split($2, t, ":"); s += t[1] + t[2] / 60} END {printf "%.1f", s}' "$LIMITS_FILE") GPU-hours"
+fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY RUN — not submitting. Run without -n to submit."
@@ -230,9 +289,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-# Submit the array job
-SBATCH_OUTPUT=$(sbatch "$ARRAY_SCRIPT")
-echo "$SBATCH_OUTPUT"
-JOB_ID=$(echo "$SBATCH_OUTPUT" | awk '{print $NF}')
-echo "Submitted:     array job $JOB_ID"
+# Submit the array job(s)
+for ARRAY_SCRIPT in "${ARRAY_SCRIPTS[@]}"; do
+    SBATCH_OUTPUT=$(sbatch "$ARRAY_SCRIPT")
+    echo "$SBATCH_OUTPUT"
+    JOB_ID=$(echo "$SBATCH_OUTPUT" | awk '{print $NF}')
+    echo "Submitted:     array job $JOB_ID ($ARRAY_SCRIPT)"
+done
 echo "==============================="

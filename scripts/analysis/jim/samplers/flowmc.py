@@ -176,6 +176,15 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         print(f"Resuming from checkpoint — restoring saved batch config: "
               f"chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size}")
         max_retries = 0  # Do not retry on resume; config must match the checkpoint.
+    elif os.path.exists(_batch_config_path):
+        # Batch sizes that ran in a reference run of this event (copied in by submit.sh -T):
+        # start there so its OOM retries are not repeated; the retry loop still halves on OOM.
+        with open(_batch_config_path) as _f:
+            _reference = json.load(_f)
+        chain_batch_size = _reference["chain_batch_size"]
+        n_NFproposal_batch_size = _reference["n_NFproposal_batch_size"]
+        print(f"Starting from the reference batch config: "
+              f"chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size}")
 
     jim = None
     for retry_count in range(max_retries + 1):
