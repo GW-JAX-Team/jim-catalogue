@@ -172,6 +172,20 @@ def _add_sampler_batch_lines(ax) -> None:
         )
 
 
+def _add_ideal_scaling_line(ax) -> None:
+    # Ideal batching: normalised throughput grows in direct proportion to
+    # N_batch (T_batch == T_single).
+    x = np.array([1, 2**13])
+    ax.plot(
+        x, x,
+        color="0.25",
+        linestyle="--",
+        linewidth=_BATCH_VLINE_WIDTH,
+        alpha=0.65,
+        zorder=0.5,
+    )
+
+
 def _condition_handles(Line2D, n_freq_labels: dict, event_name_labels: dict, markers: dict) -> list:
     handles = []
     for condition in CONDITION_ORDER:
@@ -252,6 +266,7 @@ def _plot_waveform_panels(series, n_freq_labels, event_name_labels, present_wfs_
     )
     _base_ax(ax)
     if normalize:
+        _add_ideal_scaling_line(ax)
         ax.set_ylim(bottom=1)
     _add_sampler_batch_lines(ax)
     ylabel = r"Normalised throughput" if normalize else r"Throughput [$\mathrm{wf\,s^{-1}}$]"
@@ -345,6 +360,7 @@ def _plot_likelihood_panels(series, n_freq_labels, event_name_labels, present_wf
     )
     _base_ax(ax)
     if normalize:
+        _add_ideal_scaling_line(ax)
         ax.set_ylim(bottom=1)
     _add_sampler_batch_lines(ax)
     ylabel = r"Normalised throughput" if normalize else r"Throughput [$\mathrm{eval\,s^{-1}}$]"
