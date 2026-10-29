@@ -56,7 +56,9 @@ JSD_SEED = 1234  # matches gw-smc's own compute_js.py CLI default
 # (fully unbounded) -- the only sensible treatment for an unbounded real value.
 LOGL_PRIOR = SimpleNamespace(minimum=None, maximum=None, boundary=None)
 
-ALIGNED_SPIN_WAVEFORMS = {'IMRPhenomXHM'}
+# Must match the waveforms that scripts/analysis/jim/common_config.py setup_waveform() samples with
+# aligned spins (s1_z, s2_z, iota); otherwise their spins and inclination drop out of the JSDs.
+ALIGNED_SPIN_WAVEFORMS = {'IMRPhenomXHM', 'IMRPhenomXAS'}
 
 # Base physical parameters (12 params) - excludes time and sky which are reference-dependent
 # Jim names
