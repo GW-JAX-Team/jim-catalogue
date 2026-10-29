@@ -7,6 +7,7 @@ import json
 import shutil
 import jax
 import pandas as pd
+import jimgw
 
 jax.config.update("jax_enable_x64", True)
 
@@ -25,7 +26,6 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     n_live = 1000
     n_target = 60  # Target accepted steps per chain
     max_mcmc = 5000  # Maximum MCMC steps per chain
-    max_proposals = 1000  # Max attempts to generate valid unit cube sample
     termination_dlogz = 0.1  # Termination condition
     checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
@@ -70,7 +70,6 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
             n_delete_frac=n_delete_frac,
             n_target=n_target,
             max_mcmc=max_mcmc,
-            max_proposals=max_proposals,
             termination_dlogz=termination_dlogz,
             checkpoint_dir=output_dir,
             checkpoint_interval=checkpoint_interval,
@@ -130,8 +129,8 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         'n_delete_frac': n_delete_frac,
         'n_target': n_target,
         'max_mcmc': max_mcmc,
-        'max_proposals': max_proposals,
         'termination_dlogz': termination_dlogz,
+        'jimgw_version': jimgw.__version__,
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
@@ -140,6 +139,9 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         'kish_ess': kish_ess,
         'entropy_ess': entropy_ess,
         'n_likelihood_evaluations': n_likelihood_evaluations,
+        # Out-of-cube walk steps are spent without counting as likelihood evaluations
+        'n_walk_steps': int(diagnostics['n_walks_history'].sum()),
+        'n_accepted_steps': int(diagnostics['n_accept_history'].sum()),
     }
 
     metadata_file = os.path.join(output_dir, "metadata.json")

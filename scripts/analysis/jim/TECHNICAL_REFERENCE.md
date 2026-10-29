@@ -48,7 +48,6 @@ Creates:
 - `n_delete_frac`: Fraction deleted per batch (auto-computed for XPHM based on n_freq; 0.5 for all other waveforms)
 - `n_target`: Target accepted steps per chain (default: 60)
 - `max_mcmc`: Max MCMC steps per chain (default: 5000)
-- `max_proposals`: Max attempts to generate a valid unit-cube sample (default: 1000)
 - `termination_dlogz`: Termination condition (default: 0.1)
 
 **Termination:** dlogZ < 0.1

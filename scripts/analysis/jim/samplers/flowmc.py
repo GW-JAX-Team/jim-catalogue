@@ -10,6 +10,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
+import flowMC
+import jimgw
 import matplotlib.pyplot as plt
 import arviz as az
 import corner
@@ -194,7 +196,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
                 n_training_loops=n_training_loops,
                 n_production_loops=n_production_loops,
                 n_epochs=n_epochs,
-                mala={"step_size": mala_step_size},
+                local_kernel={"kernel": "MALA", "step_size": mala_step_size},
                 chain_batch_size=chain_batch_size,
                 rq_spline_hidden_units=rq_spline_hidden_units,
                 rq_spline_n_bins=rq_spline_n_bins,
@@ -321,6 +323,8 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         'global_thinning': global_thinning,
         'n_NFproposal_batch_size': n_NFproposal_batch_size,
         'history_window': history_window,
+        'jimgw_version': jimgw.__version__,
+        'flowmc_version': flowMC.__version__,
         'periodic_params': list(periodic.keys()) if periodic else [],
         'periodic_periods': {p: upper for p, (_, upper) in periodic.items()} if periodic else {},
         # Sampling results

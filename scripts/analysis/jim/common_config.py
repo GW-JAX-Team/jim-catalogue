@@ -102,10 +102,11 @@ def setup_detectors(data_dump):
         print(f"Using strain data from bilby data dump for {ifo_name}")
         
         jim_data = Data.from_fd(
-            fd_strain=ifo_bilby.frequency_domain_strain,
+            ifo_bilby.frequency_domain_strain,
             frequencies=ifo_bilby.frequency_array,
             start_time=ifo_bilby.start_time,
             name=ifo_name + "_fd_data",
+            trigger_time=float(data_dump.trigger_time),
         )
         ifo_jim.set_data(jim_data)
     
@@ -330,7 +331,6 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
 def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0, aligned_spin=False):
     """Create transforms from sampling to likelihood space."""
 
-    trigger_time = data_dump.trigger_time
     ifos_dict = {ifo.name: ifo for ifo in ifos}
 
     likelihood_transforms: list[NtoNTransform] = []
@@ -355,7 +355,7 @@ def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0, align
             ifos = [ifos_dict[reference_frame[:2]], ifos_dict[reference_frame[2:4]]]
         likelihood_transforms.append(
             reverse_bijective_transform(
-                SkyFrameToDetectorFrameSkyPositionTransform(trigger_time=trigger_time, ifos=ifos)
+                SkyFrameToDetectorFrameSkyPositionTransform(ifos=ifos)
             )
         )
 
@@ -364,7 +364,7 @@ def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0, align
     if time_reference != 'geocent':
         likelihood_transforms.append(
             reverse_bijective_transform(
-                GeocentricArrivalTimeToDetectorArrivalTimeTransform(trigger_time=trigger_time, ifo=ifos_dict[time_reference])
+                GeocentricArrivalTimeToDetectorArrivalTimeTransform(ifo=ifos_dict[time_reference])
             )
         )
 
@@ -381,7 +381,6 @@ def setup_likelihood(data_dump, ifos, waveform, likelihood_type=0):
         0 = Base likelihood
         1 = Phase marginalized likelihood
     """
-    trigger_time = data_dump.trigger_time
     f_min = {ifo.name: ifo.minimum_frequency for ifo in data_dump.interferometers}
     f_max = {ifo.name: ifo.maximum_frequency for ifo in data_dump.interferometers}
     
@@ -390,7 +389,6 @@ def setup_likelihood(data_dump, ifos, waveform, likelihood_type=0):
     return TransientLikelihoodFD(
         ifos,
         waveform=waveform,
-        trigger_time=trigger_time,
         f_min=f_min,
         f_max=f_max,
         phase_marginalization=(likelihood_type == 1),
