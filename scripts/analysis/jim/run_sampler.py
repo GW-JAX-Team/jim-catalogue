@@ -13,7 +13,7 @@ SAMPLERS = {
     'blackjax-ns-aw': 'Nested sampling with acceptance walk',
     'blackjax-nss': 'Nested slice sampling',
     'flowmc': 'flowMC with normalizing flows',
-    'blackjax-smc': 'Sequential Monte Carlo with adaptive tempering',
+    'blackjax-smc': 'Sequential Monte Carlo with t-pCN and normalizing-flow coordinates',
 }
 
 
@@ -27,7 +27,7 @@ Available samplers:
   blackjax-ns-aw  - BlackJAX Nested sampling with acceptance walk
   blackjax-nss    - BlackJAX Nested slice sampling
   flowmc          - flowMC
-  blackjax-smc    - BlackJAX Sequential Monte Carlo with adaptive tempering
+  blackjax-smc    - BlackJAX Sequential Monte Carlo with t-pCN and normalizing-flow coordinates
 
 Example:
   python run_sampler.py blackjax-ns-aw --event GW150914_095045 --run-id test_run_1
@@ -71,12 +71,12 @@ For batch processing, use submit.sh instead.
         help='Waveform model name (default: IMRPhenomXPHM)'
     )
     
-    # flowMC and BlackJAX SMC options
+    # flowMC and BlackJAX NSS options
     parser.add_argument(
         '--transform-mode',
         type=int,
         default=0,
-        help='flowMC/BlackJAX SMC: transform mode (default: 0)'
+        help='flowMC/BlackJAX NSS: transform mode (default: 0; BlackJAX SMC ignores it)'
     )
     
     parser.add_argument(

@@ -67,14 +67,13 @@ Creates:
 
 ### BlackJAX Sequential Monte Carlo (blackjax-smc)
 
-**Main Parameters:**
-- `n_particles`: Number of SMC particles (default: 5000)
-- `n_mcmc_steps_per_dim`: MCMC steps per dimension per tempering stage (default: 100); total steps = 100 × n_dims
-- `target_ess`: Absolute ESS target for adaptive temperature ladder convergence (default: 10000)
-- `initial_cov_scale`: Initial covariance scaling for random-walk proposals (default: 0.5)
-- `target_acceptance_rate`: Optimal acceptance rate for covariance adaptation (default: 0.234)
-- `scale_adaptation_gain`: Gain for covariance scale adaptation (default: 3.0)
+**Main Parameters** (Jim 0.6.0 `BlackJAXSMCConfig` defaults unless noted):
+- `n_particles`: Number of SMC particles (5000, set by the catalogue)
+- `target_ess_fraction`: persistent ESS target as a fraction of `n_particles` (default: 3.0, i.e. 15000)
+- `mcmc_kernel`: t-pCN; a temperature step ends after `n_patience_per_dim` × n_dims steps without improvement of the mean log posterior (default: 20, scaled up while the step size is small) or after `n_max_per_dim` × n_dims steps (default: 100); target acceptance 0.15
+- `flow`: a masked-coupling rational-quadratic spline flow (6 layers, [64, 64] hidden, 8 bins) trained afresh for 200 epochs at each temperature; the kernel moves the particles in its latent space
 - `batch_size`: Particle batch size for likelihood evaluation (auto-computed for XPHM and very-high-n_freq events to avoid GPU OOM; 0 = full vmap)
+- Checkpoints go to `/scratch-shared/$USER/jim-catalogue-checkpoints/`, mirroring `outdir/`, and are removed when an event finishes
 
 **Termination:** λ reaches 1.0 (full posterior)
 
@@ -142,10 +141,9 @@ The prior space parameters depend on the reference frames:
 
 ### Sampling Space (BlackJAX SMC)
 
-**Prior Space (15 params):**
-- Same as prior parameters (no unit cube transformation)
-- Internal representation: flat arrays for BlackJAX compatibility
-- Periodic wrapping in unit cube for: phi_jl, phi_12, phase_c, psi, ra/azimuth
+**Unbounded Space (15 params):**
+- `get_default_sample_transforms(..., space="unbounded")`: each non-periodic parameter goes through its unit-cube map, then a logit, onto the real line
+- Periodic angles (phi_jl, phi_12, phase_c, psi, ra/azimuth) stay in their range; the sampler re-centres each at the widest gap between the particles
 
 ### Sampling Space (flowMC)
 

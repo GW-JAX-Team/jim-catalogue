@@ -61,7 +61,7 @@ bash submit.sh blackjax-smc -l 1 -r my_pm_run
 Edit sampler files directly to change parameters:
 - `samplers/blackjax_ns_aw.py`: `n_live`, `n_target`, `max_mcmc`, `termination_dlogz`
 - `samplers/blackjax_nss.py`: `n_live`, `termination_dlogz`
-- `samplers/blackjax_smc.py`: `n_particles`, `n_mcmc_steps_per_dim`, `target_ess`, `initial_cov_scale`
+- `samplers/blackjax_smc.py`: `n_particles` (every other setting is Jim 0.6.0's `BlackJAXSMCConfig` default; the full configuration is written to each event's `metadata.json`)
 - `samplers/flowmc.py`: `n_chains`, `n_local_steps`, `n_global_steps`, `n_training_loops`, `n_production_loops`
 
 Note: `n_delete_frac` (NS-AW, NSS) and `batch_size` (SMC, flowMC) are auto-computed based on the waveform and frequency resolution to avoid GPU OOM — do not set them manually.
@@ -86,7 +86,7 @@ outdir/<waveform>/<sampler>/<run_id>/<event>/
 
 - **blackjax-ns-aw**: Nested sampling with acceptance walk kernel
 - **blackjax-nss**: Nested sampling with slice sampling kernel
-- **blackjax-smc**: Sequential Monte Carlo with adaptive tempering and adaptive temperature ladder
+- **blackjax-smc**: adaptive persistent sampling SMC; a t-pCN kernel moves the particles in the latent space of a normalizing flow trained at each temperature
 - **flowmc**: flowMC with normalizing flows
 
 ## Utilities

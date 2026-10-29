@@ -166,7 +166,7 @@ echo "Waveform: $WAVEFORM"
 echo "Output dir: $OUTDIR"
 echo "Test mode: $TEST_MODE"
 echo "Likelihood type: $LIKELIHOOD_TYPE (0=base, 1=phase marginalized)"
-if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-smc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
+if [ "$SAMPLER" = "flowmc" ] || [ "$SAMPLER" = "blackjax-nss" ]; then
     echo "Transform mode: $TRANSFORM_MODE"
 fi
 echo "==============================="

@@ -14,6 +14,7 @@ from jimgw.core.single_event.detector import get_detector_preset
 from jimgw.core.single_event.likelihood import TransientLikelihoodFD
 from jimgw.core.single_event.waveform import RippleIMRPhenomPv2, RippleIMRPhenomXAS, RippleIMRPhenomXHM, RippleIMRPhenomXP, RippleIMRPhenomXPHM
 from jimgw.core.single_event.data import Data, PowerSpectrum
+from jimgw.core.single_event.helpers import get_default_periodic, get_default_sample_transforms
 from jimgw.core.prior import (
     CombinePrior,
     UniformPrior,
@@ -275,12 +276,12 @@ def setup_sample_transforms(data_dump, sampler_type, ifos, transform_mode=0, lik
                 BoundToBound(name_mapping=(["cos_zenith"], ["cos_zenith_unit_cube"]), original_lower_bound=-1.0, original_upper_bound=1.0, target_lower_bound=UNIT_CUBE_MIN, target_upper_bound=UNIT_CUBE_MAX),
             ])
         
-    elif sampler_type in ["flowmc", "blackjax-smc", "blackjax-nss"]:
+    elif sampler_type in ["flowmc", "blackjax-nss"]:
         if aligned_spin:
             if transform_mode > 0:
                 raise ValueError(f"Transform mode {transform_mode} is not implemented for aligned spin. Use transform_mode=0.")
         else:
-            # For flowMC, BlackJAX SMC, and BlackJAX NSS, we sample in different space with different transform options when a non-aligned spin waveform is used.
+            # For flowMC and BlackJAX NSS, we sample in different space with different transform options when a non-aligned spin waveform is used.
             if transform_mode >= 5:
                 sample_transforms.extend([
                     BoundToUnbound(name_mapping=(["phi_jl"], ["phi_jl_unbound"]), original_lower_bound=0.0, original_upper_bound=2 * jnp.pi),
@@ -424,7 +425,7 @@ _PERIODIC_DICT: dict = {
 def create_periodic_info(prior, sample_transforms, sampler_type):
     """Compute periodic parameters in the format expected by ``Jim(periodic=...)``.
 
-    * flowMC / NSS / SMC → ``{param: (0.0, period), ...}`` or ``None``
+    * flowMC / NSS → ``{param: (0.0, period), ...}`` or ``None``
     * NS-AW              → ``[param, ...]`` or ``None``
     """
     sampling_param_names = list(prior.parameter_names)
@@ -515,11 +516,20 @@ def setup_complete_configuration(event_name, sampler_type="blackjax-ns-aw",
     waveform_name = waveform  # preserve the string before it is replaced by the object
     waveform, aligned_spin = setup_waveform(waveform, f_ref)
     ifos = setup_detectors(data_dump)
-    sample_transform_list = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, transform_mode=transform_mode, likelihood_type=likelihood_type, aligned_spin=aligned_spin)
     likelihood_transforms = setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=likelihood_type, aligned_spin=aligned_spin)
     prior = setup_prior(data_dump, sampler_type=sampler_type, transform_mode=transform_mode, likelihood_type=likelihood_type, aligned_spin=aligned_spin)
     likelihood = setup_likelihood(data_dump, ifos, waveform, likelihood_type=likelihood_type)
-    periodic = create_periodic_info(prior, sample_transform_list, sampler_type)
+    if sampler_type == "blackjax-smc":
+        # Jim's unbounded space: every parameter on the real line except the periodic
+        # angles, which the sampler re-centres itself. The prior is already in bilby's
+        # time and sky frames, so neither is moved to another frame.
+        sample_transform_list = get_default_sample_transforms(
+            prior, ifos, detector_frame_time=False, detector_frame_sky=False, space="unbounded"
+        )
+        periodic = get_default_periodic(prior, sample_transform_list)
+    else:
+        sample_transform_list = setup_sample_transforms(data_dump, sampler_type=sampler_type, ifos=ifos, transform_mode=transform_mode, likelihood_type=likelihood_type, aligned_spin=aligned_spin)
+        periodic = create_periodic_info(prior, sample_transform_list, sampler_type)
 
     return {
         'event_name': event_name,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-BlackJAX Adaptive Persistent Sampling SMC with adaptive temperature ladder.
+BlackJAX adaptive persistent sampling SMC (Jim 0.6.0 defaults: t-pCN kernel in the
+latent space of a normalizing flow trained afresh at each temperature).
 """
 import os
 import json
@@ -13,20 +14,27 @@ jax.config.update("jax_enable_x64", True)
 from jimgw.core.jim import Jim
 from jimgw.samplers.config import BlackJAXSMCConfig
 
-from common_config import WAVEFORMS_NEEDING_BATCHING
+from common_config import DEFAULT_OUTPUT_DIR, WAVEFORMS_NEEDING_BATCHING
+
+# Checkpoints of running events go to scratch: each holds the padded persistent particle
+# arrays (~0.6 GB for 15 parameters), too much to keep for many concurrent runs in $HOME.
+_SCRATCH_SHARED = "/scratch-shared"
+
+
+def checkpoint_dir_for(output_dir):
+    """Scratch directory mirroring ``output_dir``; ``output_dir`` itself if there is no scratch."""
+    if not os.path.isdir(_SCRATCH_SHARED):
+        return output_dir
+    relative = os.path.relpath(output_dir, DEFAULT_OUTPUT_DIR)
+    return os.path.join(_SCRATCH_SHARED, os.environ["USER"], "jim-catalogue-checkpoints", relative)
 
 
 def run_blackjax_smc(event_name, config, output_dir, seed=42):
-    """Run BlackJAX Adaptive Persistent Sampling SMC with adaptive temperature ladder for a single event."""
+    """Run BlackJAX adaptive persistent sampling SMC for a single event."""
 
-    # Sampler configuration (edit these values directly to change settings)
+    # Sampler configuration: everything not set here is Jim's default (see metadata.json).
     n_particles = 5_000
-    n_mcmc_steps_per_dim = 100
-    target_ess = 10_000  # Absolute ESS target for convergence
-    initial_cov_scale = 0.5  # Initial covariance scaling for RW proposals
-    target_acceptance_rate = 0.234  # Optimal acceptance rate
-    scale_adaptation_gain = 3.0  # Gain for covariance scale adaptation (>1 for more aggressive)
-    checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
+    checkpoint_interval = 1800.0  # Seconds between checkpoint writes
 
     print("=" * 70)
     print(f"RUNNING: BlackJAX Adaptive Persistent Sampling SMC - {event_name}")
@@ -38,9 +46,6 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     sample_transforms = config['sample_transforms']
     likelihood_transforms = config['likelihood_transforms']
     periodic = config['periodic']
-
-    n_dims = len(prior.parameter_names)
-    n_mcmc_steps = n_mcmc_steps_per_dim * n_dims
 
     # Set batch_size to avoid BFC contiguous-block OOM.
     # The memory-heavy XPHM forward pass always needs batching. Lighter waveforms
@@ -62,28 +67,24 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     else:
         batch_size = 0  # full vmap
 
-    print(f"Configuration: {n_particles} particles, {n_mcmc_steps} MCMC steps per tempering stage")
-    print(f"Adaptive temperature ladder with target ESS: {target_ess}")
-    print(f"MCMC Kernel: Gaussian Random Walk with adaptive covariance (target acceptance: {target_acceptance_rate})")
-    print(f"Initial covariance scale: {initial_cov_scale}, adaptation gain: {scale_adaptation_gain}")
+    checkpoint_dir = checkpoint_dir_for(output_dir)
+    sampler_config = BlackJAXSMCConfig(
+        n_particles=n_particles,
+        batch_size=batch_size,
+        checkpoint_dir=checkpoint_dir,
+        checkpoint_interval=checkpoint_interval,
+    )
+    sampler_settings = sampler_config.model_dump(mode="json", exclude={"checkpoint_dir"})
+    print(f"Sampler configuration: {sampler_settings}")
     print(f"n_freq={n_freq} → batch_size={batch_size or 'full vmap'}")
+    print(f"Checkpoints: {checkpoint_dir}")
 
     jim = Jim(
         likelihood,
         prior,
         sample_transforms=sample_transforms,
         likelihood_transforms=likelihood_transforms,
-        sampler_config=BlackJAXSMCConfig(
-            n_particles=n_particles,
-            n_mcmc_steps_per_dim=n_mcmc_steps_per_dim,
-            target_ess=target_ess,
-            initial_cov_scale=initial_cov_scale,
-            target_acceptance_rate=target_acceptance_rate,
-            scale_adaptation_gain=scale_adaptation_gain,
-            checkpoint_dir=output_dir,
-            checkpoint_interval=checkpoint_interval,
-            batch_size=batch_size,
-        ),
+        sampler_config=sampler_config,
         periodic=periodic,
         seed=seed,
     )
@@ -98,14 +99,15 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     logZ_err = diagnostics['log_Z_error']
     n_likelihood_evaluations = diagnostics['n_likelihood_evaluations']
     acceptance_history = diagnostics['acceptance_history']
-    cov_scale_history = diagnostics['cov_scale_history']
+    rho_history = diagnostics['scale_history']
+    n_steps_history = diagnostics['n_steps_history']
+    training_loss_history = diagnostics['training_loss_history']
     ess_history = diagnostics['ess_history']
     tempering_param_history = diagnostics['tempering_schedule']
-    final_cov_scale = float(cov_scale_history[-1]) if len(cov_scale_history) > 0 else initial_cov_scale
 
     print(f"SMC sampling completed! Performed {steps} annealing steps.")
     print(f"Sampling time: {sampling_time // 60:.1f} minutes {sampling_time % 60:.1f} seconds")
-    print(f"Final adaptive covariance scale: {final_cov_scale:.6f} (initial: {initial_cov_scale})")
+    print(f"MCMC steps per annealing step: {list(map(int, n_steps_history))}")
     print(f"\nEvidence: log(Z) = {logZ:.2f} ± {logZ_err:.2f}")
     print(f"Likelihood evaluations: {n_likelihood_evaluations:,}")
 
@@ -138,19 +140,16 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         # Periodic parameter handling
         'periodic_params': list(periodic.keys()) if periodic else [],
         'periodic_periods': {p: upper for p, (_, upper) in periodic.items()} if periodic else {},
-        # Sampler configuration
+        # Sampler configuration (Jim's BlackJAXSMCConfig, defaults included)
+        'sampler_config': sampler_settings,
         'n_particles': n_particles,
-        'n_mcmc_steps': n_mcmc_steps,
-        'target_ess': target_ess,
-        'initial_cov_scale': initial_cov_scale,
-        'final_cov_scale': final_cov_scale,
-        'target_acceptance_rate': target_acceptance_rate,
-        'scale_adaptation_gain': scale_adaptation_gain,
+        'target_ess_fraction': sampler_config.target_ess_fraction,
         'batch_size': batch_size,  # 0 = full vmap; >0 = lax.map sub-batch size
         # Sampling results
         'sampling_time_minutes': sampling_time / 60,
         'n_samples': len(df),
         'n_annealing_steps': steps,
+        'n_mcmc_steps_total': int(sum(n_steps_history)),
         'logZ': logZ,
         'logZ_err': logZ_err,
         'effective_sample_size': effective_sample_size,
@@ -175,10 +174,13 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         tempering_param_np = np.array(tempering_param_history)
         ess_np = np.array(ess_history)
         acceptance_np = np.array(acceptance_history)
-        scale_np = np.array(cov_scale_history)
+        rho_np = np.array(rho_history)
+        n_steps_np = np.array(n_steps_history)
+        final_loss_np = np.array(training_loss_history)[:, -1]
         steps_arr = np.arange(steps)
+        target_acceptance_rate = sampler_config.mcmc_kernel.target_acceptance_rate
 
-        fig, axes = plt.subplots(4, 1, figsize=(10, 16))
+        fig, axes = plt.subplots(5, 1, figsize=(10, 20))
 
         axes[0].plot(steps_arr, tempering_param_np, color=palette[1], linewidth=2, marker='o', markersize=4)
         axes[0].set_xlabel('Annealing Step', fontsize=11)
@@ -197,19 +199,23 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
         axes[2].axhline(y=target_acceptance_rate, color='gray', linestyle='--', linewidth=1.5, label=f'Target ({target_acceptance_rate})')
         axes[2].set_xlabel('Annealing Step', fontsize=11)
         axes[2].set_ylabel('Mean Acceptance Rate', fontsize=11)
-        axes[2].set_title('RW Acceptance Rate per Annealing Step', fontsize=12)
+        axes[2].set_title('t-pCN Acceptance Rate per Annealing Step', fontsize=12)
         axes[2].legend(fontsize=10)
         axes[2].grid(alpha=0.3)
         axes[2].set_ylim([0, 1])
 
-        axes[3].plot(steps_arr, scale_np, color=palette[3], linewidth=2, marker='D', markersize=4)
-        axes[3].axhline(y=initial_cov_scale, color='gray', linestyle='--', linewidth=1.5, label=f'Initial ({initial_cov_scale})')
+        axes[3].plot(steps_arr, rho_np, color=palette[3], linewidth=2, marker='D', markersize=4)
         axes[3].set_xlabel('Annealing Step', fontsize=11)
-        axes[3].set_ylabel('Covariance Scale', fontsize=11)
-        axes[3].set_title('Adaptive Covariance Scale Factor', fontsize=12)
+        axes[3].set_ylabel('Step Size rho', fontsize=11)
+        axes[3].set_title('t-pCN Step Size at the End of Each Annealing Step', fontsize=12)
         axes[3].set_yscale('log')
-        axes[3].legend(fontsize=10)
         axes[3].grid(alpha=0.3)
+
+        axes[4].plot(steps_arr, n_steps_np, color=palette[4], linewidth=2, marker='v', markersize=4)
+        axes[4].set_xlabel('Annealing Step', fontsize=11)
+        axes[4].set_ylabel('MCMC Steps', fontsize=11)
+        axes[4].set_title('MCMC Steps per Annealing Step', fontsize=12)
+        axes[4].grid(alpha=0.3)
 
         plt.tight_layout()
         plot_file = os.path.join(output_dir, "smc_diagnostics.jpg")
@@ -223,7 +229,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
             'temperature': tempering_param_np.flatten(),
             'ess': ess_np.flatten(),
             'acceptance_rate': acceptance_np.flatten(),
-            'cov_scale': scale_np.flatten(),
+            'rho': rho_np.flatten(),
+            'n_mcmc_steps': n_steps_np.flatten(),
+            'final_flow_loss': final_loss_np.flatten(),
         })
         diagnostics_file = os.path.join(output_dir, "smc_diagnostics.csv")
         diagnostics_df.to_csv(diagnostics_file, index=False)
@@ -232,6 +240,9 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     except Exception as e:
         print(f"Warning: Could not generate diagnostic plots: {e}")
 
+    # Jim removes the checkpoint and its JAX cache on completion; drop the empty directory.
+    if checkpoint_dir != output_dir:
+        shutil.rmtree(checkpoint_dir, ignore_errors=True)
     shutil.rmtree(os.path.join(output_dir, "jax_cache"), ignore_errors=True)
 
     return
