@@ -5,34 +5,26 @@ description = "Analysis scripts for benchmarking JAX-based samplers on GW catalo
 requires-python = ">=3.12"
 
 dependencies = [
-    "jimgw==0.4.0",
-    "ripplegw==0.2.0",
-    "flowmc==0.6.0",
-    "blackjax",
+    "jimgw==0.6.0",
+    "ripplegw==0.5.0",
+    "flowmc==0.6.5",
+    "blackjax==1.6.2",
     "jax[cuda12]==0.10.2",
-    "numpy>=2.3",
+    "numpy==2.3.5",
     "scipy==1.18.0",
     "matplotlib==3.10.9",
     "pandas==3.0.3",
-    "bilby[gw]==2.8.0",
-    "bilby-pipe",
-    "lalsuite==7.26.10",
+    "bilby[gw]==2.7.1",
+    "bilby-pipe==1.8.0",
+    "dynesty==3.0.0",
+    "lalsuite==7.26.1",
     "h5py==3.16.0",
     "astropy==8.0.0",
     "seaborn==0.13.2",
     "anesthetic==2.14.9",
     "pesummary>=1.6.4",
     "curved-text>=0.5.0",
-]
-
-[tool.uv.sources]
-blackjax = { git = "https://github.com/GW-JAX-Team/blackjax.git", rev = "d045517b1fc7b7879c2adb28effc1f2ddda2d1c9" }
-
-[tool.uv]
-# The GW-JAX-Team blackjax fork self-reports as 0.1.dev, below jimgw's blackjax>=1.4
-# requirement. Override so uv accepts the pinned git revision unconditionally.
-override-dependencies = [
-    "blackjax @ git+https://github.com/GW-JAX-Team/blackjax.git@d045517b1fc7b7879c2adb28effc1f2ddda2d1c9",
+    "arviz==1.1.0",
 ]
 
 [build-system]
