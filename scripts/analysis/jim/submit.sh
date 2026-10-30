@@ -274,7 +274,8 @@ echo "Events file:   $EVENTS_FILE"
 ARRAY_SCRIPTS=()
 for i in "${!GROUP_FILES[@]}"; do
     LIMIT="${GROUP_LIMITS[$i]}"
-    ARRAY_SCRIPT="slurm_scripts/array_${ARRAY_JOB_NAME}${LIMIT:+_${LIMIT//:/}}.sh"
+    GROUP_NAME=$(basename "${GROUP_FILES[$i]%.txt}")
+    ARRAY_SCRIPT="slurm_scripts/array_${GROUP_NAME#events_}.sh"
     make_array_script "${GROUP_FILES[$i]}" "$ARRAY_SCRIPT" "$LIMIT"
     ARRAY_SCRIPTS+=("$ARRAY_SCRIPT")
     echo "Array script:  $ARRAY_SCRIPT ($(wc -l < "${GROUP_FILES[$i]}") tasks${LIMIT:+, time limit $LIMIT})"
