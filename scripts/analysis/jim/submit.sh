@@ -182,7 +182,8 @@ echo "==============================="
 
 # Build the list of pending events, skipping those already done
 ARRAY_JOB_NAME="${SAMPLER}_${RUN_ID}"
-EVENTS_FILE="slurm_scripts/events_${ARRAY_JOB_NAME}_$(date +%Y%m%d_%H%M%S).txt"
+# Tasks read their event from this file at run time, so it must be unique per submission
+EVENTS_FILE="slurm_scripts/events_${WAVEFORM_DIR}_${ARRAY_JOB_NAME}_$(date +%Y%m%d_%H%M%S)_$$.txt"
 LOG_DIR="$OUTDIR/$RUN_ID/slurm_logs"
 mkdir -p "$LOG_DIR"
 
