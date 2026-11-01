@@ -13,6 +13,12 @@ resolution-markers = [
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+overrides = [
+    { name = "blackjax", specifier = "==1.6.2" },
+    { name = "ripplegw", specifier = "==0.4.1" },
+]
+
 [[package]]
 name = "absl-py"
 version = "2.4.0"
@@ -1123,6 +1129,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pandas" },
     { name = "pesummary" },
+    { name = "pycondor" },
     { name = "ripplegw" },
     { name = "scipy" },
     { name = "seaborn" },
@@ -1141,20 +1148,21 @@ requires-dist = [
     { name = "flowmc", specifier = "==0.6.5" },
     { name = "h5py", specifier = "==3.16.0" },
     { name = "jax", extras = ["cuda12"], specifier = "==0.10.2" },
-    { name = "jimgw", specifier = "==0.6.0" },
+    { name = "jimgw", specifier = "==0.6.1" },
     { name = "lalsuite", specifier = "==7.26.1" },
     { name = "matplotlib", specifier = "==3.10.9" },
     { name = "numpy", specifier = "==2.3.5" },
     { name = "pandas", specifier = "==3.0.3" },
     { name = "pesummary", specifier = ">=1.6.4" },
-    { name = "ripplegw", specifier = "==0.5.0" },
+    { name = "pycondor", specifier = "==0.6.1" },
+    { name = "ripplegw", specifier = "==0.4.1" },
     { name = "scipy", specifier = "==1.18.0" },
     { name = "seaborn", specifier = "==0.13.2" },
 ]
 
 [[package]]
 name = "jimgw"
-version = "0.6.0"
+version = "0.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anesthetic" },
@@ -1176,9 +1184,9 @@ dependencies = [
     { name = "tomli-w" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b7/aa/f6aeba1ce72e193004a8636f36f1f8fc9ac7cf82e5d8b34efe88e31d7ff1/jimgw-0.6.0.tar.gz", hash = "sha256:4505b51f1d8001fac0ba9e1bf65aef25009364de9315aa22b101c52c5addc0ec", size = 1233477, upload-time = "2026-10-26T21:14:37.578Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b6/13/d7fd29ae9691cee2b76134063dc472bf4ee99c123025a208dc842fdca418/jimgw-0.6.1.tar.gz", hash = "sha256:586b8b61ebce9775a61be06f8073d36dda3190c0b9c0792e2b20b08a7a65d4ed", size = 1235949, upload-time = "2026-10-30T08:46:24.925Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d3/b3/25e932f8792d43b489a09f3ea193550d3e8458c6745759b10c6486faeccc/jimgw-0.6.0-py3-none-any.whl", hash = "sha256:91556bc056a4b3a075484c461cc62cfea1d999d1d51e43b04a7cda4bfef1c66d", size = 377036, upload-time = "2026-10-26T21:14:35.992Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/88/b1741be6537f3c7fdb4c137b27fe8d33a7a1d9dc46b1a6ab037925ae7ff5/jimgw-0.6.1-py3-none-any.whl", hash = "sha256:b69d4953f8d4879b77a6be86e3feecbcf576240f863d0895faa275407d7af791", size = 377610, upload-time = "2026-10-30T08:46:23.31Z" },
 ]
 
 [[package]]
@@ -2096,14 +2104,14 @@ wheels = [
 
 [[package]]
 name = "pycondor"
-version = "0.6.0"
+version = "0.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/01/cb/4962362421822b8f1c5fa522148c2958605a075a6ba4e33eea8151219612/PyCondor-0.6.0.tar.gz", hash = "sha256:3424b8f51ac63a18d3c12e1dae5316a5faa0c1dd1606bb6c1f524df5c031fcb5", size = 30252, upload-time = "2022-07-13T10:31:47.042Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3d/77/e4945d60791eb3c3eb3f4e936022eef9d9ffed494f09d91a9cca5ad8cb20/pycondor-0.6.1.tar.gz", hash = "sha256:b5ae2fe28b1ea03801304c95dc944d61ca7f8745529c8346e639da745413c690", size = 29662, upload-time = "2026-03-02T13:09:12.334Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/77/34/bcfcaa2b9ca6b7ab71c251ad9862eefec509cb422352d9cac2198c38f45d/PyCondor-0.6.0-py2.py3-none-any.whl", hash = "sha256:2908bf140380a67abe879117448f5712fc85bc3324ef24ea3f9298473e033465", size = 30615, upload-time = "2022-07-13T10:31:45.141Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/35/d2c1c310ac7d84b9afabbb7b9d963507bb7321052c2a90067c30c200cc20/pycondor-0.6.1-py3-none-any.whl", hash = "sha256:78b742a2f6aebb4019bdc3b3ef9aae7402ae27bc0b0c87d2d926a2d0a68becc5", size = 36231, upload-time = "2026-03-02T13:09:11.141Z" },
 ]
 
 [[package]]
@@ -2479,15 +2487,15 @@ wheels = [
 
 [[package]]
 name = "ripplegw"
-version = "0.5.0"
+version = "0.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jax" },
     { name = "jaxtyping" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f9/58/fa1cd15057ce7007d82ccd1a1ce5ef788637db70b81a95af5673ede83aae/ripplegw-0.5.0.tar.gz", hash = "sha256:79f3e3101ef6752cfc9d21e52103fe3d815df8bd58445688c28173084b94f426", size = 522943, upload-time = "2026-10-26T18:53:27.272Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b2/bd/1be2c3f635203b90c1d6f073fa317b938ad1c4f2fa6167872b37916562fe/ripplegw-0.4.1.tar.gz", hash = "sha256:105b95f0fb374f88bbe991cf160704219a6b440ff6fd15026b6419ee342a94f4", size = 540394, upload-time = "2026-10-14T06:20:02.85Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/54/72/602c722f31b3a90d811558044db0998b3707009f688f82d1b781e7eb25d3/ripplegw-0.5.0-py3-none-any.whl", hash = "sha256:b5e11b04eaac71fe10731681e645f28ff5a60fe512218231230ad011f2313112", size = 251928, upload-time = "2026-10-26T18:53:26.016Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/a4/8dfed66b52b2983b53e1828799660a34b728fd97880ada793e60ac5ea190/ripplegw-0.4.1-py3-none-any.whl", hash = "sha256:0ffcbab9351bb2954a9c277b024d4d0a3ddd36f3b4965b87d8fab0636bfcc084", size = 236569, upload-time = "2026-10-14T06:20:01.461Z" },
 ]
 
 [[package]]

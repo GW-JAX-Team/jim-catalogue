@@ -5,8 +5,8 @@ description = "Analysis scripts for benchmarking JAX-based samplers on GW catalo
 requires-python = ">=3.12"
 
 dependencies = [
-    "jimgw==0.6.0",
-    "ripplegw==0.5.0",
+    "jimgw==0.6.1",
+    "ripplegw==0.4.1",
     "flowmc==0.6.5",
     "blackjax==1.6.2",
     "jax[cuda12]==0.10.2",
@@ -16,6 +16,7 @@ dependencies = [
     "pandas==3.0.3",
     "bilby[gw]==2.7.1",
     "bilby-pipe==1.8.0",
+    "pycondor==0.6.1",
     "dynesty==3.0.0",
     "lalsuite==7.26.1",
     "h5py==3.16.0",
@@ -26,6 +27,10 @@ dependencies = [
     "curved-text>=0.5.0",
     "arviz==1.1.0",
 ]
+
+[tool.uv]
+# jimgw 0.6.1 requires blackjax>=1.7.1 and ripplegw>=0.5.0; the runs used blackjax 1.6.2 and ripplegw 0.4.1.
+override-dependencies = ["blackjax==1.6.2", "ripplegw==0.4.1"]
 
 [build-system]
 requires = ["hatchling"]
