@@ -104,8 +104,8 @@ WAVEFORMS = [
 ]
 
 SAMPLER_RUN_IDS = {
-    'flowmc': 'batch_NTL-20',
-    'blackjax-ns-aw': 'batch_Nlive-1k',
+    'flowmc': 'batch_NTL-20_flowfix',
+    'blackjax-ns-aw': 'batch_Nlive-1k_awfix',
     'blackjax-smc': 'batch_tpCN_Nparti-5k_TESS-15k',
     'blackjax-nss': 'batch_Nlive-1k',
 }
