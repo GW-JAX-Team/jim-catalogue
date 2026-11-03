@@ -34,8 +34,6 @@ from common import (
     load_sampler_data,
     load_bilby_data,
     get_common_events,
-    get_pass_events,
-    get_pass_events_per_sampler,
 )
 
 import matplotlib
@@ -72,24 +70,21 @@ ANNOTATION_FONTSIZE = _BASE_ANNOTATION_FONTSIZE * FIGSIZE_SCALE
 
 
 def find_highlight_event(base_dir: Path) -> str:
-    """The event that passes validation for every sampler and has the
-    slowest Bilby--dynesty (dynesty) run among that shared subset."""
+    """The event with the slowest Bilby--dynesty run among the events
+    common to all samplers."""
     bilby_data = load_bilby_data(WAVEFORM, base_dir)
     sampler_data = {}
     for sampler, run_id in SAMPLER_RUN_IDS.items():
         sampler_data[sampler] = load_sampler_data(sampler, run_id, WAVEFORM, base_dir)
     common_events = get_common_events(sampler_data, bilby_data)
-    all_pass_events = get_pass_events(sampler_data, common_events)
-    return max(all_pass_events, key=lambda e: bilby_data.runtime_minutes[e])
+    return max(common_events, key=lambda e: bilby_data.runtime_minutes[e])
 
 
 def collect_hours(base_dir: Path, highlight_event: str) -> tuple[dict, dict]:
     """Return {'bilby': array, 'flowmc': array, ...} of wall times in hours.
 
-    Bilby's array spans every event common to all samplers (it has no
-    pass/fail designation of its own -- it is the reference). Each sampler's
-    array is restricted to its own validation-passing events, matching the
-    convention used throughout the paper's tables.
+    Every array spans the events common to all samplers and Bilby,
+    independent of posterior validation, matching the paper's tables.
     """
     bilby_data = load_bilby_data(WAVEFORM, base_dir)
     sampler_data = {}
@@ -97,15 +92,13 @@ def collect_hours(base_dir: Path, highlight_event: str) -> tuple[dict, dict]:
         sampler_data[sampler] = load_sampler_data(sampler, run_id, WAVEFORM, base_dir)
 
     common_events = get_common_events(sampler_data, bilby_data)
-    pass_per_sampler = get_pass_events_per_sampler(sampler_data, common_events)
 
     hours = {
         "bilby": np.array([bilby_data.runtime_minutes[e] for e in common_events]) / 60.0
     }
     for sampler, data in sampler_data.items():
-        pass_events = sorted(pass_per_sampler[sampler])
         hours[sampler] = np.array(
-            [data.runtime_minutes[e] for e in pass_events if e in data.runtime_minutes]
+            [data.runtime_minutes[e] for e in common_events if e in data.runtime_minutes]
         ) / 60.0
 
     highlight = {"bilby": bilby_data.runtime_minutes[highlight_event] / 60.0}
@@ -144,11 +137,6 @@ def plot_wall_time(hours: dict, highlight: dict, plots_dir: Path) -> None:
             0.02, 0.88, ROW_LABELS[key], transform=ax.transAxes,
             ha="left", va="top", fontsize=ANNOTATION_FONTSIZE,
         )
-        if key != "bilby":
-            ax.text(
-                0.98, 0.88, rf"$N_\mathrm{{pass}}={len(vals)}$", transform=ax.transAxes,
-                ha="right", va="top", fontsize=ANNOTATION_FONTSIZE,
-            )
 
         ax.set_xscale("log")
         ax.grid(True, which="both", alpha=0.25, linestyle="--")

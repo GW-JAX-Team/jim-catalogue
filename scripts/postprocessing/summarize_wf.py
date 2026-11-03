@@ -64,12 +64,15 @@ not flowMC, whose rows simply get no evidence \val... macros at all:
 Plus:
   n_pass_events            events that passed the JSD check
 
-All metrics above are summarized over the events that pass the JSD check for
-the corresponding sampler -- a failed posterior gives no reason to trust
-that event's evidence estimate either, so this applies to the evidence
-metrics too, not only the ratio ones. The pass sets are obtained with the
+The performance metrics (runtime_speedup, n_likelihood_ratio,
+per_eval_speedup, ess_ratio) and the single-event highlights are summarized
+over every event common to all samplers and Bilby, independent of posterior
+validation. The evidence metrics are summarized over the events that pass the
+JSD check for the corresponding sampler -- a failed posterior gives no reason
+to trust that event's evidence estimate. The pass sets are obtained with the
 shared ``get_pass_events_per_sampler`` helper used by the per-waveform plot
-script.
+script. The 'results-allpass' variant summarizes everything over the
+all-samplers-pass intersection.
 
 Usage:
     python summarize_wf.py
@@ -295,10 +298,16 @@ def _rows_from_pass_events(
     bilby_data,
     pass_events_by_sampler: dict[str, list],
     n_common: int,
+    perf_events_by_sampler: dict[str, list] | None = None,
 ) -> list[dict]:
     """Build one summary row per sampler from an already-chosen pass-event
     list for each sampler (shared logic for both per-sampler-pass and
-    all-samplers-pass summaries)."""
+    all-samplers-pass summaries).
+
+    perf_events_by_sampler: events for the performance metrics and the
+    single-event highlights; defaults to pass_events_by_sampler. The pass
+    count and evidence metrics always use pass_events_by_sampler.
+    """
     bilby_times = bilby_data.runtime_minutes
     bilby_evals = bilby_data.n_likelihood_evals
     bilby_ess = bilby_data.ess
@@ -311,13 +320,15 @@ def _rows_from_pass_events(
             continue
 
         pass_events = pass_events_by_sampler.get(sampler, [])
+        perf_events = (pass_events if perf_events_by_sampler is None
+                       else perf_events_by_sampler.get(sampler, []))
 
         rt_speedups: list = []
         nl_ratios: list = []
         per_eval_speedups: list = []
         ess_ratios: list = []
 
-        for event in pass_events:
+        for event in perf_events:
             bt = bilby_times[event]
             be = bilby_evals[event]
             st = data.runtime_minutes[event]
@@ -351,17 +362,17 @@ def _rows_from_pass_events(
         n_pass = len(pass_events)
 
         # Two single-event highlights quoted in the Results prose: the
-        # slowest Bilby--dynesty run among this sampler's passing events,
+        # slowest Bilby--dynesty run among this sampler's perf_events,
         # and the event with this sampler's largest single-event speedup.
-        # rt_speedups is already in pass_events order (built in the loop
+        # rt_speedups is already in perf_events order (built in the loop
         # above), so zip gives each event its matching speedup for free.
-        if pass_events:
-            slowest_event_name = max(pass_events, key=lambda e: bilby_times[e])
+        if perf_events:
+            slowest_event_name = max(perf_events, key=lambda e: bilby_times[e])
             slowest_event_bilby_hours = bilby_times[slowest_event_name] / 60.0
             slowest_event_sampler_hours = data.runtime_minutes[slowest_event_name] / 60.0
 
             max_speedup_event_name, max_speedup_event_ratio = max(
-                zip(pass_events, rt_speedups), key=lambda pair: pair[1]
+                zip(perf_events, rt_speedups), key=lambda pair: pair[1]
             )
             max_speedup_event_bilby_hours = bilby_times[max_speedup_event_name] / 60.0
             max_speedup_event_sampler_hours = data.runtime_minutes[max_speedup_event_name] / 60.0
@@ -423,7 +434,7 @@ def _rows_from_pass_events(
         rows.append(row)
 
         print(
-            f'  {sampler}: N_common={n_common}, N_pass={n_pass}, '
+            f'  {sampler}: N_common={n_common}, N_perf={len(perf_events)}, N_pass={n_pass}, '
             f'speedup={rt_med:.3f}+{rt_up:.3f}{rt_lo:.3f}, '
             f'nl={nl_med:.3f}+{nl_up:.3f}{nl_lo:.3f}, '
             f'per-eval speedup={pe_med:.3f}+{pe_up:.3f}{pe_lo:.3f}, '
@@ -441,7 +452,8 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
     """Compute per-sampler summary stats for one waveform.
 
     Returns a list of row dicts (one per sampler) or [] if no common events.
-    Each sampler's ratio statistics use only its own validation-passing events.
+    Performance statistics use every common event; the pass count and
+    evidence statistics use each sampler's own validation-passing events.
     """
     print(f'\nProcessing {waveform}...')
 
@@ -461,7 +473,10 @@ def compute_waveform_stats(waveform: str, base_dir: Path) -> list[dict]:
         sampler: sorted(pass_per_sampler.get(sampler, set())) for sampler in sampler_data
     }
 
-    return _rows_from_pass_events(sampler_data, bilby_data, pass_events_by_sampler, len(common_events))
+    perf_events_by_sampler = {sampler: list(common_events) for sampler in sampler_data}
+
+    return _rows_from_pass_events(sampler_data, bilby_data, pass_events_by_sampler, len(common_events),
+                                  perf_events_by_sampler)
 
 
 def compute_waveform_stats_all_pass(waveform: str, base_dir: Path) -> list[dict]:
