@@ -60,6 +60,7 @@ python plot_parallelism.py
 - `parallelism_by_waveform.pdf` — violin of M grouped by waveform
 - `speedup_decomposition_wf_{XAS,Pv2PM,Pv2,XPHM}.pdf` — per-waveform decomposition scatter
 - `speedup_decomposition_smp_{flowmc,ns-aw,smc,nss}.pdf` — per-sampler decomposition scatter
+- `speedup_decomposition_medians.pdf` — per-(waveform, sampler) medians with interquartile ranges over all events (paper figure)
 
 ### `summarize_wf.py` — Per-waveform sampler statistics CSV
 

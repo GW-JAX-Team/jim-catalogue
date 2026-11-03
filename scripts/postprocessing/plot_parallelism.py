@@ -15,6 +15,10 @@ Plots saved to plots/parallelism/:
   speedup_decomposition_smp_{SMP}.pdf  (4 plots, one per sampler)
       Same axes; all waveforms shown with different colours.
 
+  speedup_decomposition_medians.pdf  (paper figure)
+      Same axes; per-(waveform, sampler) medians with interquartile-range
+      bars over all events. Colour = sampler, marker shape = waveform.
+
 Usage:
     python plot_parallelism.py
 """
@@ -119,8 +123,11 @@ def _load_smc_batch_size(base_dir: Path, waveform: str, run_id: str, event: str)
     return n_particles if bs == 0 else bs
 
 
-def collect_data(base_dir: Path, waveforms: list, sampler_run_ids: dict) -> pd.DataFrame:
+def collect_data(base_dir: Path, waveforms: list, sampler_run_ids: dict,
+                 pass_only: bool = True) -> pd.DataFrame:
     """Load all runs and compute M and speedup decomposition per record.
+
+    pass_only: keep only events that pass posterior validation for that sampler.
 
     Columns:
       waveform, wf_label, sampler, event
@@ -148,7 +155,7 @@ def collect_data(base_dir: Path, waveforms: list, sampler_run_ids: dict) -> pd.D
         for sampler, data in sampler_data.items():
             run_id = sampler_run_ids[sampler]
             for event in common_events:
-                if not data.passed.get(event, True):
+                if pass_only and not data.passed.get(event, True):
                     continue
                 if event not in data.runtime_minutes or event not in data.n_likelihood_evals:
                     continue
@@ -258,7 +265,7 @@ def plot_M_violin(df: pd.DataFrame, plots_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 
 # Per-plot tuning knobs for the diagonal speedup-line labels, one set per
-# scatter plot (4 "by waveform" + 4 "by sampler" + "custom"). Axis limits are
+# scatter plot (4 "by waveform" + 4 "by sampler" + "medians"). Axis limits are
 # *not* listed here any more — they're computed directly from each plot's own
 # data (see _tight_log_limits), so every marker is included with a small,
 # fixed margin and nothing is hand-tuned per plot.
@@ -267,9 +274,12 @@ def plot_M_violin(df: pd.DataFrame, plots_dir: Path) -> None:
 #                 (0=start, 1=end) its label is anchored.
 #   label_offset: curved_text's `offset` — perpendicular distance (points)
 #                 from the line to the label.
+#   label_anchor: curved_text's `anchor` — which end of the label sits at
+#                 label_pos ("center" centres it on that point).
 _DEFAULT_DECOMP_PARAMS = dict(
     label_pos=0.90,
     label_offset=5.0,
+    label_anchor="end",
 )
 _DECOMP_PARAMS = {
     # Each entry is its own dict (not a shared reference to
@@ -286,7 +296,9 @@ _DECOMP_PARAMS = {
     "smp_ns-aw":  dict(_DEFAULT_DECOMP_PARAMS),
     "smp_smc":    dict(_DEFAULT_DECOMP_PARAMS),
     "smp_nss":    dict(_DEFAULT_DECOMP_PARAMS),
-    "custom":     {**_DEFAULT_DECOMP_PARAMS, "label_pos": 0.5},
+    # Centred labels: with "end" anchoring, labels on the short corner
+    # segments of this plot sit visibly off-centre.
+    "medians":    {**_DEFAULT_DECOMP_PARAMS, "label_pos": 0.5, "label_anchor": "center"},
 }
 
 # Multiplicative padding applied to the tight [min, max] of each plot's own
@@ -306,28 +318,17 @@ def _tight_log_limits(*value_arrays, pad_factor=_DECOMP_PAD_FACTOR):
     combined = np.concatenate([np.asarray(v) for v in value_arrays])
     return combined.min() / pad_factor, combined.max() * pad_factor
 
-# Hand-picked (waveform, sampler) pairs to overlay on the custom
-# decomposition plot — edit this list to choose the combination. Colour
-# encodes sampler (same COLORS mapping as every other plot); marker shape
-# encodes waveform, assigned from _CUSTOM_WF_MARKERS below in WF_ORDER.
-CUSTOM_COMBOS = [
-    ("IMRPhenomXAS",    "blackjax-ns-aw"),
-    ("IMRPhenomXAS",    "blackjax-smc"),
-    ("IMRPhenomPv2",    "blackjax-ns-aw"),
-    ("IMRPhenomPv2",    "blackjax-smc"),
-    ("IMRPhenomXPHM",   "blackjax-ns-aw"),
-    ("IMRPhenomXPHM",    "blackjax-smc"),
-]
-
-# Unfilled marker shapes for the custom plot's waveforms, in priority
-# order: open circle and open triangle first (most legible), then cross,
-# then open diamond. Assigned positionally by each waveform's place in
-# WF_ORDER among those actually present in CUSTOM_COMBOS — not a fixed
-# per-waveform identity, since this plot only ever shows a few at once.
-_CUSTOM_WF_MARKERS = ["x", "D", "o", "^"]
-# Markers with no interior region to fill (drawn as pure strokes), which
-# need colouring via `color=`/`facecolors=` rather than `edgecolors=`.
-_LINE_ONLY_MARKERS = {"x", "+", "1", "2", "3", "4", "|", "_"}
+# Waveforms and marker shapes for the medians plot (the paper figure). Pv2 (PM)
+# is left out: it shares Pv2's data and adds little to the comparison.
+MEDIANS_WAVEFORMS = ["IMRPhenomXAS", "IMRPhenomPv2", "IMRPhenomXPHM"]
+_MEDIANS_WF_MARKERS = {"IMRPhenomXAS": "x", "IMRPhenomPv2": "s", "IMRPhenomXPHM": "o"}
+# At equal markersize the three shapes do not look equally large; these
+# factors make them appear the same size.
+_MEDIANS_MARKER_SCALE = {"o": 1.0, "s": 0.9, "x": 1.1}
+_MEDIANS_MARKERSIZE = 4 * FIGSIZE_SCALE
+_MEDIANS_ERRORBAR_WIDTH = 0.7 * FIGSIZE_SCALE
+# Sampler order of the paper's tables (as in plot_per_wf_summary.py).
+_MEDIANS_SAMPLER_ORDER = ("blackjax-ns-aw", "blackjax-nss", "flowmc", "blackjax-smc")
 
 
 def _draw_reference_lines(ax):
@@ -361,7 +362,8 @@ def _draw_speedup_lines(ax, xlim, ylim, params):
     without leaving the axes — how long that is varies decade to decade,
     since xlim/ylim don't generally span the same number of decades.
     Labels are anchored via curved-text at `params["label_pos"]` along each
-    line, offset by `params["label_offset"]` points.
+    line (using `params["label_anchor"]`), offset by `params["label_offset"]`
+    points.
     """
     x_lo, x_hi = xlim
     y_lo, y_hi = ylim
@@ -387,7 +389,7 @@ def _draw_speedup_lines(ax, xlim, ylim, params):
         ax.plot(x_seg, y_seg, color="gray", lw=_CONTOUR_LINE_WIDTH, linestyle=":",
                  alpha=0.6, zorder=2.5)
         curved_text(ax, x_seg, y_seg, f"{n:g}" + r"$\times$",
-                    pos=params["label_pos"], anchor="end",
+                    pos=params["label_pos"], anchor=params["label_anchor"],
                     offset=params["label_offset"],
                     color="gray", fontsize=_CONTOUR_LABEL_FONTSIZE, zorder=3)
 
@@ -470,75 +472,66 @@ def plot_speedup_by_sampler(df: pd.DataFrame, plots_dir: Path) -> None:
         print(f"Saved {out}")
 
 
-def plot_speedup_custom(df: pd.DataFrame, plots_dir: Path, combos: list) -> None:
-    """One decomposition scatter overlaying hand-picked (waveform, sampler)
-    pairs — see CUSTOM_COMBOS.
+def plot_speedup_medians(df: pd.DataFrame, plots_dir: Path) -> None:
+    """Decomposition plot of per-(waveform, sampler) medians — the paper figure.
 
-    Colour encodes sampler (COLORS, same mapping as every other plot);
-    marker shape encodes waveform (open circle/triangle/cross/diamond,
-    assigned in WF_ORDER — see _CUSTOM_WF_MARKERS). The legend has two
-    groups: sampler colour swatches, then waveform marker shapes, each in
-    their usual global ordering (SAMPLER_ORDER / WF_ORDER) regardless of
-    the order `combos` happens to list them in.
-
-    combos: list of (waveform, sampler) tuples, e.g.
-        [("IMRPhenomXPHM", "flowmc"), ("IMRPhenomXAS", "blackjax-smc")]
+    df should hold all events (collect_data(..., pass_only=False)). Each marker
+    is the median over events, with bars spanning the interquartile range on
+    both axes. Colour encodes sampler (COLORS); marker shape encodes waveform
+    (_MEDIANS_WF_MARKERS). The legend lists samplers, then waveforms, in their
+    global ordering.
     """
-    df_dec = df.dropna(subset=["eval_ratio", "per_eval_ratio"])
+    df_dec = df.dropna(subset=["eval_ratio", "per_eval_ratio"]).copy()
+    df_dec = df_dec[df_dec["waveform"].isin(MEDIANS_WAVEFORMS)]
+    # x of the decomposition axes is N_JAX / N_dynesty = 1 / eval_ratio.
+    df_dec["x"] = 1.0 / df_dec["eval_ratio"]
+    df_dec["y"] = df_dec["per_eval_ratio"]
+    summ = (df_dec.groupby(["waveform", "sampler"])[["x", "y"]]
+            .quantile([0.25, 0.5, 0.75]).unstack())
 
-    wf_present = [w for w in WF_ORDER if w in {w for w, _ in combos}]
-    wf_marker = dict(zip(wf_present, _CUSTOM_WF_MARKERS))
-    smp_present = [s for s in SAMPLER_ORDER if s in {s for _, s in combos}]
+    smp_present = [s for s in _MEDIANS_SAMPLER_ORDER if s in df_dec["sampler"].values]
+    wf_present = [w for w in MEDIANS_WAVEFORMS if w in df_dec["waveform"].values]
 
     fig, ax = plt.subplots(figsize=_DECOMP_FIGSIZE)
-    plotted_subs = []
-    for waveform, sampler in combos:
-        sub = df_dec[(df_dec["waveform"] == waveform) & (df_dec["sampler"] == sampler)]
-        if sub.empty:
-            print(f"  Warning: no data for {waveform} / {sampler} — skipping")
-            continue
-        plotted_subs.append(sub)
-        marker = wf_marker[waveform]
-        if marker in _LINE_ONLY_MARKERS:
-            # Markers like 'x' have no interior to fill — they're drawn
-            # from facecolor, not edgecolor, so scatter() silently ignores
-            # edgecolors for them (and drops the colour entirely if
-            # facecolors="none" is also set, as for the other markers).
-            ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
-                       marker=marker, color=COLORS[sampler],
-                       linewidths=_OPEN_MARKER_LINEWIDTH, s=_MARKER_AREA, alpha=0.7)
-        else:
-            ax.scatter(1.0 / sub["eval_ratio"], sub["per_eval_ratio"],
-                       marker=marker, facecolors="none",
-                       edgecolors=COLORS[sampler], linewidths=_OPEN_MARKER_LINEWIDTH, s=_MARKER_AREA, alpha=0.7)
-    plotted = pd.concat(plotted_subs)
+    for (waveform, sampler), r in summ.iterrows():
+        colour = COLORS[sampler]
+        x25, x50, x75 = r[("x", 0.25)], r[("x", 0.5)], r[("x", 0.75)]
+        y25, y50, y75 = r[("y", 0.25)], r[("y", 0.5)], r[("y", 0.75)]
+        ax.errorbar(x50, y50, xerr=[[x50 - x25], [x75 - x50]], yerr=[[y50 - y25], [y75 - y50]],
+                    marker="none", ecolor=colour, elinewidth=_MEDIANS_ERRORBAR_WIDTH,
+                    alpha=0.7, capsize=0, linestyle="none", zorder=3)
+        marker = _MEDIANS_WF_MARKERS[waveform]
+        ax.plot(x50, y50, marker=marker,
+                markersize=_MEDIANS_MARKERSIZE * _MEDIANS_MARKER_SCALE[marker],
+                markerfacecolor="none", markeredgecolor=colour,
+                markeredgewidth=_OPEN_MARKER_LINEWIDTH, linestyle="none", zorder=4)
 
     legend_handles = [
         Line2D([0], [0], marker="o", color="w", markerfacecolor=COLORS[s],
                markeredgewidth=0, markersize=_LEGEND_MARKERSIZE_CUSTOM, label=SAMPLER_NAMES[s])
         for s in smp_present
     ]
-    legend_handles.append(Line2D([0], [0], marker="", color="w", label=""))
     legend_handles += [
-        Line2D([0], [0], marker=wf_marker[w], color="w", markerfacecolor="none",
-               markeredgecolor="black", markeredgewidth=_OPEN_MARKER_LINEWIDTH, markersize=_LEGEND_MARKERSIZE_CUSTOM,
+        Line2D([0], [0], marker=_MEDIANS_WF_MARKERS[w], color="black", linestyle="none",
+               markerfacecolor="none", markeredgecolor="black",
+               markeredgewidth=_OPEN_MARKER_LINEWIDTH,
+               markersize=_LEGEND_MARKERSIZE_CUSTOM * _MEDIANS_MARKER_SCALE[_MEDIANS_WF_MARKERS[w]],
                label=WF_LABELS[w])
         for w in wf_present
     ]
 
-    # A bit more padding than the other decomposition plots (pad_factor=1.1)
-    # — this is the one figure actually used in the paper, and the default
-    # margin left markers on the 100x/1x lines flush against the frame.
-    xlim = _tight_log_limits(1.0 / plotted["eval_ratio"], pad_factor=1.3)
-    ylim = _tight_log_limits(plotted["per_eval_ratio"], pad_factor=1.3)
-    params = _DECOMP_PARAMS["custom"]
+    # More padding than the per-waveform plots so the interquartile bars on
+    # the 100x/1x lines are not flush against the frame.
+    xlim = _tight_log_limits(summ[("x", 0.25)], summ[("x", 0.75)], pad_factor=1.3)
+    ylim = _tight_log_limits(summ[("y", 0.25)], summ[("y", 0.75)], pad_factor=1.3)
+    params = _DECOMP_PARAMS["medians"]
     _draw_reference_lines(ax)
     _decomp_ax_style(ax, xlim, ylim)
     _draw_speedup_lines(ax, xlim, ylim, params)
     ax.legend(handles=legend_handles, loc="lower right")
 
     fig.tight_layout()
-    out = plots_dir / "speedup_decomposition_custom.pdf"
+    out = plots_dir / "speedup_decomposition_medians.pdf"
     plt.savefig(out, dpi=DPI)
     plt.close()
     print(f"Saved {out}")
@@ -572,8 +565,9 @@ def main() -> None:
     print("\nGenerating speedup decomposition — by sampler (4 plots)...")
     plot_speedup_by_sampler(df, plots_dir)
 
-    print("\nGenerating speedup decomposition — custom combination...")
-    plot_speedup_custom(df, plots_dir, CUSTOM_COMBOS)
+    print("\nGenerating speedup decomposition — medians over all events...")
+    plot_speedup_medians(collect_data(base_dir, WAVEFORMS, SAMPLER_RUN_IDS, pass_only=False),
+                         plots_dir)
 
     print("\nDone.")
 
