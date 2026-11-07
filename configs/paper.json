@@ -1,0 +1,26 @@
+{
+  "waveforms": [
+    "IMRPhenomXPHM",
+    "IMRPhenomPv2",
+    "IMRPhenomPv2_PM",
+    "IMRPhenomXAS"
+  ],
+  "sampler_runs": {
+    "flowmc": "paper",
+    "blackjax-ns-aw": "paper",
+    "blackjax-smc": "paper",
+    "blackjax-nss": "paper"
+  },
+  "bilby_timing_run": "seed_42",
+  "bilby_validation_seeds": [
+    42,
+    177,
+    271,
+    314,
+    409
+  ],
+  "validation_waveform": "IMRPhenomXPHM",
+  "jsd_percentile": 99.5,
+  "jsd_noise_factor": 1.0,
+  "single_reference_jsd_threshold_mbits": 100
+}

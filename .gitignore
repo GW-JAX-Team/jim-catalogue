@@ -1,8 +1,8 @@
 # LVK PE Result Files (large downloads from Zenodo)
-LVK_PE_results/
+/LVK_PE_results/
 
 # Generated & downloaded data
-data/
+/data/
 
 # Python cache
 __pycache__/
@@ -43,6 +43,10 @@ build/
 logs/
 
 # Output files
-*outdir/
-*plots/
-results/
+/outdir/
+/plots/
+/results/
+
+# Tool caches
+/.pytest_cache/
+/.ruff_cache/
