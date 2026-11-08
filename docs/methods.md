@@ -26,25 +26,25 @@ included marginals only.
 
 ## Periodic parameters
 
-The SMC-GW estimator has two periodic-KDE issues. In `estimate_kappa`, the bandwidth search uses
-`cos(kappa * angles - mu_k)` with generally non-integer trial values of `kappa`.
-Rotating and rewrapping an angle can therefore change the selected bandwidth.
-Also, the circular KDE evaluates on a full-prior grid while its caller supplies
-a grid over the empirical overlap; the returned values do not correspond to
-the caller's grid coordinates. Upstream source and licence details are in
+Circular JSDs use a von Mises KDE with the bandwidth rule of
+[Taylor (2008)](https://doi.org/10.1016/j.csda.2007.11.003), Eqs. (7)-(8).
+The concentration estimate uses the first three integer angular moments,
+following `circular::bw.nrd.circular(kappa.est="trigmoments", P=3)`, and the
+bandwidth uses the actual subsample size. Both densities are evaluated on the
+same full-period grid, without duplicating its endpoint. `jsd_1d` defaults to
+2,048 circular grid points and 100 non-periodic grid points; grid convergence
+must be checked for narrow posteriors.
+
+This replaces the upstream circular bandwidth search, which depends on the
+angular origin, uses a fixed sample count of two, and ignores the supplied grid
+coordinates. Non-periodic parameters retain the calculation of
+[Williams et al. (2025)](https://arxiv.org/abs/2506.18977). The
+vendored source is unchanged; attribution and licence details are in
 [`vendor/NOTICE`](../scripts/shared/vendor/NOTICE).
 
-The angle-shift check rotates both GW170818 NS AW azimuth samples by half a
-period, retaining the original bounds, sample counts, comparison settings,
-and event RNG. This preserves the physical comparison. The unshifted JSD is
-115.8630 mbits; the diagnostic gives 1.0142 mbits. The check measures sensitivity to the angular origin; it does not separate
-the contributions of the two estimator issues.
-
-Reproduce it with:
-
-```bash
-python -m scripts.tables.generate_validation_macros --tex-dir outputs
-```
-Inspect the `half_period_shift` row in `accuracy_diagnostics.csv` and
-`valValidationNsAwShiftedAzimuthJsd` in `accuracy.tex`. The same command records
-the time-outlier sample-removal checks. Sample removal applies only to the diagnostic calculations.
+Subsampling preserves the upstream RNG order: all reference draws, then all
+candidate draws. The median and error offsets use the same ten repeats and
+millibit conversion. Scaled Bessel functions and an equivalent relative-entropy
+calculation avoid overflow and underflow for concentrated circular densities.
+Cached comparisons from an earlier estimator must be recalculated, together
+with their reference thresholds, before using the revised JSDs for validation.
