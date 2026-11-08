@@ -32,7 +32,7 @@ The concentration estimate uses the first three integer angular moments,
 following `circular::bw.nrd.circular(kappa.est="trigmoments", P=3)`, and the
 bandwidth uses the actual subsample size. Both densities are evaluated on the
 same full-period grid, without duplicating its endpoint. `jsd_1d` defaults to
-2,048 circular grid points and 100 non-periodic grid points; grid convergence
+512 circular grid points and 100 non-periodic grid points; grid convergence
 must be checked for narrow posteriors.
 
 This replaces the upstream circular bandwidth search, which depends on the

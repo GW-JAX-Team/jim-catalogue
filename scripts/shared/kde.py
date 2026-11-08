@@ -98,7 +98,7 @@ def jsd_1d(
     n_tests: int = 10,
     n_samples: int = 5000,
     xsteps: int = 100,
-    periodic_xsteps: int = 2048,
+    periodic_xsteps: int = 512,
     base: float = 2,
     unbounded_override: Sequence[str] = DEFAULT_UNBOUNDED_OVERRIDE,
 ) -> JSDResult:
