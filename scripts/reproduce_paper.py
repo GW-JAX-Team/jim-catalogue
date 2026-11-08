@@ -17,6 +17,7 @@ FIGURES = (
     "js-divergence-violins-xphm-all.pdf",
     "evidence-hist-ns-xphm-all.pdf",
     "evidence-hist-smc-xphm-all.pdf",
+    "bilby-pair-jsd.pdf",
 )
 TABLE_COMMANDS = (
     "generate_performance_macros",
@@ -30,6 +31,7 @@ FIGURE_COMMANDS = (
     "plot_sampler_efficiency",
     "plot_posterior_agreement",
     "plot_evidence",
+    "plot_reference_variability",
 )
 
 

@@ -71,6 +71,7 @@ That directory receives `data/` and `plots/` subdirectories.
 | `js-divergence-violins-xphm-all.pdf` | `plot_posterior_agreement` |
 | `evidence-hist-ns-xphm-all.pdf` | `plot_evidence` |
 | `evidence-hist-smc-xphm-all.pdf` | `plot_evidence` |
+| `bilby-pair-jsd.pdf` | `plot_reference_variability` |
 
 Individual figure modules accept `--plots-dir`. The table modules
 `generate_performance_macros`, `generate_validation_macros`, and
