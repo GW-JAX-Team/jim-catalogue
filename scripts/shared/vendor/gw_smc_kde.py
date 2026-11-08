@@ -12,7 +12,7 @@ Ported verbatim for use in the jim-catalogue benchmark to reproduce,
 faithfully, the JSD methodology used to validate `pocoMC` against `dynesty`
 in:
     Williams et al. 2025, "Validating Sequential Monte Carlo for
-    Gravitational-wave Inference", arXiv:2506.18977 ("SMC-GW").
+    Gravitational-wave Inference", arXiv:2506.18977.
 
 One line was changed relative to upstream, for numpy>=2.0 compatibility:
 `np.trapz` (removed in numpy 2.0) -> `_trapezoid`, a two-line shim that

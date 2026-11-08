@@ -7,7 +7,7 @@ import numpy as np
 
 from scripts.shared.vendor.gw_smc_js import calc_median_error, calculate_js
 
-# Treat these Sine/Cosine-prior parameters as unbounded, matching SMC-GW.
+# Treat these Sine/Cosine-prior parameters as unbounded, as in Williams et al. (2025).
 DEFAULT_UNBOUNDED_OVERRIDE = ("theta_jn", "tilt_1", "tilt_2", "dec")
 
 

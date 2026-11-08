@@ -15,7 +15,7 @@ License: GPL-3.0 (see repository root LICENSE)
 Ported for use in the jim-catalogue benchmark to reproduce, faithfully, the
 JSD methodology used to validate `pocoMC` against `dynesty` in:
     Williams et al. 2025, "Validating Sequential Monte Carlo for
-    Gravitational-wave Inference", arXiv:2506.18977 ("SMC-GW").
+    Gravitational-wave Inference", arXiv:2506.18977.
 
 Modification from upstream: only the relative import below was changed
 (`from .kde import fit_kde` -> `from .gw_smc_kde import fit_kde`), to match

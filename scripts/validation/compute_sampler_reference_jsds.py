@@ -1,4 +1,4 @@
-"""Compute cached posterior comparisons using the SMC-GW estimator."""
+"""Compute cached marginal posterior comparisons."""
 
 import argparse
 import pickle
