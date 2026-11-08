@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""
-BlackJAX nested sampling with acceptance walk kernel.
-"""
-import os
+"""BlackJAX nested sampling with acceptance walk kernel."""
+
 import json
+import os
 import shutil
+
 import jax
-import pandas as pd
 import jimgw
+import pandas as pd
 
 jax.config.update("jax_enable_x64", True)
 
 from blackjax.ns.utils import ess as ns_ess
-
 from jimgw.core.jim import Jim
 from jimgw.samplers.config import BlackJAXNSAWConfig
 
-from common_config import WAVEFORMS_NEEDING_BATCHING
+from scripts.analysis.jim.event_config import WAVEFORMS_NEEDING_BATCHING
 
 
 def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
@@ -29,24 +28,18 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     termination_dlogz = 0.1  # Termination condition
     checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
-    print("=" * 70)
     print(f"RUNNING: BlackJAX Nested Sampling (Acceptance Walk) - {event_name}")
-    print("=" * 70)
 
     # Extract configuration
-    prior = config['prior']
-    likelihood = config['likelihood']
-    sample_transforms = config['sample_transforms']
-    likelihood_transforms = config['likelihood_transforms']
-    periodic = config['periodic']
+    prior = config["prior"]
+    likelihood = config["likelihood"]
+    sample_transforms = config["sample_transforms"]
+    likelihood_transforms = config["likelihood_transforms"]
+    periodic = config["periodic"]
 
     # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit.
-    # Only the memory-heavy XPHM forward pass needs this reduction; lighter waveforms
-    # (XHM, XAS, XP, Pv2) use the full n_delete_frac=0.5.
-    # Calibrated from: n_delete=350 at n_freq=56705 uses ~2.07 GiB (borderline OOM).
-    # N_EFF=6.5 matches flowMC NF-step empirical calibration for XPHM forward pass.
     n_freq = len(likelihood.frequencies)
-    needs_batching = config['waveform_name'] in WAVEFORMS_NEEDING_BATCHING
+    needs_batching = config["waveform_name"] in WAVEFORMS_NEEDING_BATCHING
     if needs_batching:
         _N_EFF = 6.5
         _BFC_SAFE = 0.8 * 2.07e9  # 80% of observed-failure allocation
@@ -56,7 +49,9 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
         n_delete_frac = 0.5
     n_delete = int(n_live * n_delete_frac)
 
-    print(f"Configuration: {n_live} live points, n_delete_frac={n_delete_frac:.3f} ({n_delete} points/step)")
+    print(
+        f"Configuration: {n_live} live points, n_delete_frac={n_delete_frac:.3f} ({n_delete} points/step)"
+    )
     print(f"n_freq={n_freq}, needs_batching={needs_batching}")
     print(f"Termination condition: dlogZ < {termination_dlogz}")
 
@@ -82,14 +77,14 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     jim.sample()
 
     diagnostics = jim.get_diagnostics()
-    sampling_time = diagnostics['sampling_time']
-    logZ = diagnostics['log_Z']
-    logZ_err = diagnostics['log_Z_error']
-    n_likelihood_evaluations = diagnostics['n_likelihood_evaluations']
-    n_iterations = diagnostics['n_iterations']
+    sampling_time = diagnostics["sampling_time"]
+    logZ = diagnostics["log_Z"]
+    logZ_err = diagnostics["log_Z_error"]
+    n_likelihood_evaluations = diagnostics["n_likelihood_evaluations"]
+    n_iterations = diagnostics["n_iterations"]
 
     # ESS: Kish ESS from BlackJAX (beta=2) and entropy ESS from anesthetic (beta=1)
-    kish_ess = float(ns_ess(jax.random.key(seed+1), jim.sampler._final_state))
+    kish_ess = float(ns_ess(jax.random.key(seed + 1), jim.sampler._final_state))
     entropy_ess = float(jim.sampler._nested_samples.neff())
 
     print(f"Nested sampling completed! {n_iterations} iterations.")
@@ -101,10 +96,10 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     # Get posterior samples (already backward-transformed to prior space)
     print("\nExtracting posterior samples...")
     samples_dict = jim.get_samples()
-    logL = samples_dict.pop('log_likelihood')
+    logL = samples_dict.pop("log_likelihood")
 
     df = pd.DataFrame(samples_dict)
-    df['logL'] = logL
+    df["logL"] = logL
 
     # Save samples to CSV file
     os.makedirs(output_dir, exist_ok=True)
@@ -113,39 +108,39 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
 
     # Save metadata to JSON file
     metadata = {
-        'event_name': event_name,
-        'sampler': 'blackjax_ns_aw',
-        'seed': seed,
+        "event_name": event_name,
+        "sampler": "blackjax_ns_aw",
+        "seed": seed,
         # Jim configuration
-        'prior': prior.__repr__(),
-        'sample_transforms': [transform.__repr__() for transform in sample_transforms],
-        'likelihood_transforms': [transform.__repr__() for transform in likelihood_transforms],
+        "prior": prior.__repr__(),
+        "sample_transforms": [transform.__repr__() for transform in sample_transforms],
+        "likelihood_transforms": [transform.__repr__() for transform in likelihood_transforms],
         # Periodic parameter handling (unit cube: all periods = 1.0)
-        'periodic_params': periodic or [],
-        'periodic_periods': {p: 1.0 for p in periodic} if periodic else {},
+        "periodic_params": periodic or [],
+        "periodic_periods": {p: 1.0 for p in periodic} if periodic else {},
         # Sampler configuration
-        'n_live': n_live,
-        'n_delete': int(n_live * n_delete_frac),
-        'n_delete_frac': n_delete_frac,
-        'n_target': n_target,
-        'max_mcmc': max_mcmc,
-        'termination_dlogz': termination_dlogz,
-        'jimgw_version': jimgw.__version__,
+        "n_live": n_live,
+        "n_delete": int(n_live * n_delete_frac),
+        "n_delete_frac": n_delete_frac,
+        "n_target": n_target,
+        "max_mcmc": max_mcmc,
+        "termination_dlogz": termination_dlogz,
+        "jimgw_version": jimgw.__version__,
         # Sampling results
-        'sampling_time_minutes': sampling_time / 60,
-        'n_samples': len(df),
-        'logZ': logZ,
-        'logZ_err': logZ_err,
-        'kish_ess': kish_ess,
-        'entropy_ess': entropy_ess,
-        'n_likelihood_evaluations': n_likelihood_evaluations,
+        "sampling_time_minutes": sampling_time / 60,
+        "n_samples": len(df),
+        "logZ": logZ,
+        "logZ_err": logZ_err,
+        "kish_ess": kish_ess,
+        "entropy_ess": entropy_ess,
+        "n_likelihood_evaluations": n_likelihood_evaluations,
         # Out-of-cube walk steps are spent without counting as likelihood evaluations
-        'n_walk_steps': int(diagnostics['n_walks_history'].sum()),
-        'n_accepted_steps': int(diagnostics['n_accept_history'].sum()),
+        "n_walk_steps": int(diagnostics["n_walks_history"].sum()),
+        "n_accepted_steps": int(diagnostics["n_accept_history"].sum()),
     }
 
     metadata_file = os.path.join(output_dir, "metadata.json")
-    with open(metadata_file, 'w') as f:
+    with open(metadata_file, "w") as f:
         json.dump(metadata, f, indent=4)
 
     print(f"Saved results to: {output_file}")
