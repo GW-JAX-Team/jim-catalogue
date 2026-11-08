@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Plot evidence offsets and reported uncertainties against the reference ensemble."""
+"""Plot evidence offsets against the reference ensemble and the SMC first-step dependence."""
 
 import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
+from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 
 from scripts.shared.paths import BASE_DIR
 from scripts.shared.plot_style import (
     COLORS,
     DPI,
+    FIGSIZE,
+    FIGSIZE_SCALE,
     SAMPLER_NAMES,
     apply_prd_style,
 )
@@ -167,7 +171,37 @@ def plot_evidence_histograms(
         print(f"  Saved: {out.name}")
 
 
+def plot_smc_first_step(steps: pd.DataFrame, output_dir: Path) -> Path:
+    """SMC evidence deficit against the first tempering step (smc_first_step_table)."""
+    fig, ax = plt.subplots(figsize=FIGSIZE)
+    ax.scatter(
+        steps.first_step,
+        -steps.offset,
+        s=(2.2 * FIGSIZE_SCALE) ** 2,
+        color=COLORS["blackjax-smc"],
+        alpha=0.85,
+        edgecolor="none",
+    )
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    for axis in (ax.xaxis, ax.yaxis):
+        axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
+        axis.set_major_formatter(StrMethodFormatter("{x:g}"))
+        axis.set_minor_formatter(NullFormatter())
+    ax.set_xlabel(r"$\beta_1 \langle\ln\mathcal{L}\rangle$")
+    ax.set_ylabel(r"$\ln\mathcal{Z}_\mathrm{ref} - \ln\mathcal{Z}_\mathrm{SMC}$")
+    ax.grid(True, which="both", alpha=0.25, linestyle="--")
+    ax.set_axisbelow(True)
+    fig.tight_layout()
+    path = output_dir / "smc-evidence-first-step.pdf"
+    fig.savefig(path, dpi=DPI)
+    plt.close(fig)
+    print(f"  Saved: {path.name}")
+    return path
+
+
 def main():
+    from scripts.shared.accuracy import smc_first_step_table
     from scripts.shared.figure_data import prepare_waveform
     from scripts.shared.paths import PAPER_PLOTS_DIR
 
@@ -186,6 +220,7 @@ def main():
         pass_per_sampler=None,
         five_runs=True,
     )
+    plot_smc_first_step(smc_first_step_table(prep["common_events"]), args.plots_dir)
 
 
 if __name__ == "__main__":

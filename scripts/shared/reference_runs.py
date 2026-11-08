@@ -119,6 +119,15 @@ def seed_evidence(events):
     return pd.DataFrame(rows)
 
 
+def mean_log_likelihood(event):
+    """Posterior mean log-likelihood ratio, averaged over the five runs."""
+    means = []
+    for seed in SEEDS:
+        with h5py.File(evidence_file(event, seed), "r") as f:
+            means.append(f["posterior"]["log_likelihood"][()].mean())
+    return float(np.mean(means))
+
+
 def five_run_evidence(events):
     """{event: mean ln B} and {event: mean reported error of one run, sigma_Bilby}."""
     grouped = seed_evidence(events).groupby("event")
