@@ -1,6 +1,18 @@
-# Technical Reference: Config Generation Principles
+# Analysis configurations
 
-This document records the technical specifications and principles for generating bilby configuration files from LVK PE results.
+This document describes which LVK analysis settings are retained, which are
+fixed for the catalogue comparison, and how release-format differences are
+handled. The committed templates are in `configs/bilby/`; they do not reproduce
+every setting of the source LVK analyses.
+
+Generate base configurations with:
+
+```bash
+python -m scripts.data.generate_bilby_configs --seed <seed>
+```
+
+Use `python -m scripts.analysis.bilby.run_bilby --help` to select the waveform,
+seed, and run ID when preparing an analysis.
 
 ## Table of Contents
 
@@ -16,7 +28,7 @@ This document records the technical specifications and principles for generating
 
 ### Total Events: 150 BBH Events
 
-The event list (`event_list.txt`) includes all binary black hole (BBH) events from the following LVK population studies:
+The event list (`configs/event_list.txt`) includes all binary black hole (BBH) events from the following LVK population studies:
 
 **GWTC-3 (through O3):**  
 Abbott, R., et al. (KAGRA, VIRGO, LIGO Scientific Collaboration). "Population of Merging Compact Binaries Inferred Using Gravitational Waves through GWTC-3." *Physical Review X* 13, no. 1 (2023): 011048. [arXiv:2111.03634](https://arxiv.org/abs/2111.03634), [doi:10.1103/PhysRevX.13.011048](https://doi.org/10.1103/PhysRevX.13.011048)
@@ -54,7 +66,7 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `spline-calibration-*` | DEFAULT |
 | `calibration-prior-boundary` | DEFAULT |
 
-**Note:** Calibration parameters are not included (not needed for this project).
+**Note:** Calibration uncertainty is not sampled in these catalogue configurations.
 
 ### Data Generation Arguments
 
@@ -74,8 +86,8 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `psd-dict` | Paths to extracted PSDs | Paths to extracted PSDs | HARDCODE | |
 | `post-trigger-duration` | From `config_file/config` | Hardcode to `2.0` | FETCH/HARDCODE | |
 | `sampling-frequency` | From `config_file/config` | From `--srate` | FETCH | LAL: verify --srate == sample_rate. |
-| `maximum-frequency` | From `config_file/config` | From `config_file/lalinference/fhigh` | FETCH | Per-detector dict. **Note:** All GWTC-4.0 events require cleaning (handled in lvk_data_utils) |
-| `minimum-frequency` | From `config_file/config` | From `config_file/lalinference/flow` | FETCH | Per-detector dict. **Note:** All GWTC-4.0 events require cleaning (handled in lvk_data_utils) |
+| `maximum-frequency` | From `config_file/config` | From `config_file/lalinference/fhigh` | FETCH | Per-detector dict. **Note:** All GWTC-4.0 events require cleaning (handled in scripts/shared/lvk_results.py) |
+| `minimum-frequency` | From `config_file/config` | From `config_file/lalinference/flow` | FETCH | Per-detector dict. **Note:** All GWTC-4.0 events require cleaning (handled in scripts/shared/lvk_results.py) |
 | `tukey-roll-off` | From `config_file/config` | - | FETCH/DEFAULT | Not available in LAL |
 | `resampling-method` | From `config_file/config` | - | FETCH/DEFAULT | Not available in LAL |
 | All others | - | - | DEFAULT | |
@@ -92,42 +104,20 @@ Complete list of all bilby_pipe config parameters and how they're handled.
 | `likelihood-type` | `GravitationalWaveTransient` | `GravitationalWaveTransient` | HARDCODE | Verify matches expected |
 | All others | - | - | DEFAULT | |
 
-### Job Submission Arguments
+### Run paths and resources
 
-| Parameter | Treatment | Notes |
-|-----------|-----------|-------|
-| `label` | HARDCODE | Event name |
-| `outdir` | HARDCODE | `./outdir/IMRPhenomXPHM/bilby/{EVENT}/` |
-| `overwrite-outdir` | HARDCODE | `True` |
-| `enforce-signal-duration` | HARDCODE (conditional) | `False` for 2 events (GW230729_082317, GW230806_204041) |
-| `request-cpus` | HARDCODE | `24` |
-| `scheduler` | HARDCODE | `slurm` |
-| `scheduler-args` | HARDCODE | `ntasks=1 mem=40G time=48:00:00 partition=genoa mail-type=FAIL mail-user=c.k.ng@uu.nl` |
-| `scheduler-env` | HARDCODE | Path to virtual environment |
-| All others | DEFAULT | |
+The templates use `${REPO_ROOT}` for data and output paths. The Bilby launcher
+resolves this placeholder and writes a configuration for the selected run to
+`outdir/<waveform>/bilby/<run_id>/configs/`. Each event writes its results to
+`outdir/<waveform>/bilby/<run_id>/<event>/`.
 
-**Important Notes on Slurm Configuration:**
+The committed templates use 24 CPUs, 40 GB of memory, and a 48-hour time limit.
+The configuration generator accepts resource overrides; the launcher accepts
+an environment activation script and Slurm partition. These operational
+settings do not specify different priors or likelihoods.
 
-The `request-cpus` parameter serves two critical functions:
-1. **Parallel Sampling**: Sets `npool` in sampler-kwargs automatically for dynesty
-2. **SLURM Resources**: bilby_pipe translates this to `ntasks-per-node` in SLURM script
-
-**Do NOT use `cpus-per-task` in `scheduler-args`** - bilby_pipe handles CPU allocation through `request-cpus`.
-
-**Standard Configuration:**
-```ini
-request-cpus = 24
-scheduler = slurm
-scheduler-args = ntasks=1 mem=40G time=48:00:00 partition=genoa mail-type=FAIL mail-user=c.k.ng@uu.nl
-scheduler-env = /home/cng/.venv/bilby/bin/activate
-```
-
-This results in:
-- 24 parallel workers for dynesty sampling
-- SLURM job with `--ntasks-per-node=24`
-- 40GB memory allocation
-- 48-hour walltime
-- Email notifications on job failure (sent to c.k.ng@uu.nl)
+`enforce-signal-duration = False` is set for `GW230729_082317` and
+`GW230806_204041`.
 
 ### Prior Arguments
 
@@ -142,7 +132,7 @@ This results in:
 | Parameter | Bilby/LALInference | Treatment |
 |-----------|-------------------|-----------|
 | `sampler` | `dynesty` | HARDCODE |
-| `sampling-seed` | `42` | HARDCODE |
+| `sampling-seed` | Explicit `--seed` | Selected per run |
 | `sampler-kwargs` | Acceptance-walk config | HARDCODE |
 | All others | DEFAULT | |
 
@@ -164,7 +154,7 @@ This results in:
 |-----------|--------------|---------------------|-----------|-------|
 | `waveform-generator` | From `config_file/config` | `bilby.gw.waveform_generator.WaveformGenerator` | FETCH/HARDCODE | Bilby: fetch. LAL: hardcode |
 | `reference-frequency` | From `config_file/config` | From `--fref` | FETCH | LAL: verify --fref == f_ref |
-| `waveform-approximant` | `IMRPhenomXPHM` | Same | HARDCODE | |
+| `waveform-approximant` | `IMRPhenomXPHM` in base templates | Same | Set by launcher | |
 | `pn-spin-order` | From `config_file/config` | - | FETCH/DEFAULT | Not in LAL |
 | `pn-tidal-order` | From `config_file/config` | - | FETCH/DEFAULT | Not in LAL |
 | `pn-phase-order` | From `config_file/config` | - | FETCH/DEFAULT | Not in LAL |
@@ -191,7 +181,7 @@ This results in:
 
 #### Parameter Name Normalization
 
-**Applied universally via `lvk_data_utils.read_h5_config()`:**
+**Applied universally via `scripts.shared.lvk_results.read_h5_config()`:**
 - All parameter names automatically normalized: underscore → dash (e.g., `trigger_time` → `trigger-time`)
 - Handles inconsistencies across LVK data releases (GWTC-2.1, GWTC-3, GWTC-4.0)
 - Eliminates need for event-specific parameter name mapping
@@ -210,7 +200,7 @@ This results in:
 
 **Root Cause:** The data is stored incorrectly in the LVK GWTC-4.0 h5 files themselves - this is not an extraction issue.
 
-**Fix Location:** `lvk_data_utils.read_h5_config()` automatically cleans these malformed dictionaries during extraction for all events.
+**Fix Location:** `scripts.shared.lvk_results.read_h5_config()` automatically cleans these malformed dictionaries during extraction for all events.
 
 **Example raw values in h5:**
 - GWTC-4.0: `'{ H1:20,L1:20, waveform: 13.33  }'` (malformed)
@@ -225,13 +215,13 @@ This results in:
 
 **Issue:** In addition to the GWTC-4.0 frequency issue (handled automatically), this event has a uniquely malformed detector string.
 
-**Special Handling in `generate_configs.py`:**
+**Special Handling in `scripts/data/generate_bilby_configs.py`:**
 - Detectors string correction: Fixes malformed detector list format with extra quotes
 
 **Example raw values from h5:**
-- `minimum_frequency`: `"{ H1:20,L1:20, waveform: 10.0  }"` → cleaned to `"{ H1:20, L1:20 }"` (handled by lvk_data_utils)
-- `maximum_frequency`: `"{ H1:448,L1:448, }"` → cleaned to `"{ H1:448, L1:448 }"` (handled by lvk_data_utils)
-- `detectors`: `"[\"'H1'\", \"'L1'\"]"` → fixed to `"['H1', 'L1']"` (handled in generate_configs.py)
+- `minimum_frequency`: `"{ H1:20,L1:20, waveform: 10.0  }"` → cleaned to `"{ H1:20, L1:20 }"` (handled by scripts/shared/lvk_results.py)
+- `maximum_frequency`: `"{ H1:448,L1:448, }"` → cleaned to `"{ H1:448, L1:448 }"` (handled by scripts/shared/lvk_results.py)
+- `detectors`: `"[\"'H1'\", \"'L1'\"]"` → fixed to `"['H1', 'L1']"` (handled in scripts/data/generate_bilby_configs.py)
 - `reference_frame`: `"L1H1"` (extracted correctly after parameter normalization)
 
 **Note:** Only the detector string issue is unique to GW231123_135430. The frequency cleaning is applied to all GWTC-4.0 events.
@@ -266,9 +256,37 @@ This results in:
 
 ### Overview
 
-**24 out of 150 events** require special data handling:
+**22 distinct events** require local frame files:
 - **21 events** require deglitched/glitch-subtracted strain data
-- **3 events** require 16kHz GWOSC data for high sampling rate analysis (1 all-detector, 2 mixed with deglitched)
+- **3 events** use 16kHz GWOSC frames (1 all-detector, 2 also in the deglitched set).
+
+### Identifying deglitched data
+
+The deglitched-event list was obtained from the strain-channel names recorded
+in the LVK PE result files, rather than from a new assessment of glitches in
+the strain. The identification procedure read the first HDF5 analysis group
+whose name began with `C0`, trying `config_file/config/channel-dict` first and
+`config_file/data/channels` as a fallback.
+
+For each detector, it removed any detector prefix (for example, `H1:`) and
+compared the remaining channel name by exact equality with the standard
+channels below and their release aliases. The aliases included the O1/O2
+`H1_HOFT_C02`/`L1_HOFT_C02` and `H1_CLEANED_HOFT_C02`/`L1_CLEANED_HOFT_C02`
+names, Virgo's `V1O2Repro1A`, `V1O2Repro2A`, `V1Online`, and `V1O3ARepro1A`,
+the O3 `H1_HOFT_CLEAN_SUB60HZ_C01`/`L1_HOFT_CLEAN_SUB60HZ_C01` names, and the
+O4 `H1_HOFT_C00_AR`/`L1_HOFT_C00_AR` names. GEO600's `DER_DATA_H` and
+`G1_RDS_C01_L3` were also recognised. Exact matching kept channels ending in
+`T1700406_v4`, `P1800169_v4`, `BAYESWAVE_S00`, or `AR_BAYESWAVE_S00` distinct
+from the standard channels.
+
+An event was flagged when at least one detector used an unrecognised channel;
+the tool labelled these events as requiring deglitched data. An unfamiliar
+channel name alone is not proof of glitch subtraction. Missing result files
+or unreadable channel metadata were reported separately, rather than classified
+as standard data. The selected 21 events are listed in
+`configs/events_deglitched.txt`; the detector-specific channels are recorded
+in `scripts/shared/deglitched_channels.py`, and the corresponding release
+frames are listed in `scripts/data/download_lvk_results.sh`.
 
 ### Standard Channels (Non-deglitched)
 
@@ -353,13 +371,15 @@ Three events require 16kHz GWOSC data due to sampling frequency configuration:
 - **Frame duration:** 4096s for all files
 - **Note:** L1 deglitched data has 4096 Hz sampling, so H1/V1 need 16kHz to avoid resampling issues
 
-**Implementation:** Mixed events use `EVENTS_16KHZ_MIXED` dict in `generate_configs.py` to specify which detectors need 16kHz vs deglitched data.
+**Implementation:** Mixed events use `EVENTS_16KHZ_MIXED` dict in `scripts/data/generate_bilby_configs.py` to specify which detectors need 16kHz vs deglitched data.
 
 ---
 
 ## Prior Specifications
 
-All configs include a `prior-dict` with 17 binary black hole parameters.
+The precessing-waveform templates include 15 sampled parameters and two
+component-mass constraints. The prior definitions below describe the base
+templates, before waveform-specific launcher changes.
 
 ### Mass Parameters
 
@@ -437,7 +457,7 @@ Used for multi-detector events analyzed in detector coordinates:
 
 ### Complete Prior List (17 parameters)
 
-1. `chirp_mass` - Total chirp mass
+1. `chirp_mass` - Chirp mass
 2. `mass_ratio` - Mass ratio (q = m2/m1 ≤ 1)
 3. `mass_1` - Primary mass (constraint)
 4. `mass_2` - Secondary mass (constraint)
@@ -458,3 +478,24 @@ Used for multi-detector events analyzed in detector coordinates:
 17. Sky position angle 2:
     - `dec` (declination) if `reference-frame = sky`
     - `azimuth` if detector frame
+
+
+## Waveform and likelihood variants
+
+The Bilby launcher sets the requested waveform and phase-marginalisation flag.
+For `IMRPhenomXAS` and `IMRPhenomXHM`, it replaces the spin magnitudes and tilt
+angles with signed aligned spins `chi_1` and `chi_2`, uniform on [-0.99, 0.99],
+and removes `phi_12` and `phi_jl`. Other prior bounds remain those of the event
+template.
+
+The `--waveform` option of the configuration generator selects the source HDF5
+group to read. Its generated base template still uses `IMRPhenomXPHM`; the
+Bilby launcher selects the analysis waveform.
+
+PSDs are extracted from the selected release waveform group and saved as
+frequency [Hz] and PSD [1/Hz] columns under `data/psds/<event>/`. The deglitched
+channel and frame mappings are in `scripts/shared/deglitched_channels.py`.
+That module preserves exceptions to the usual 4096-second frame layout,
+including the 3327-second H1 frame for `GW191109_010717`, the 2000-second V1
+frame for `GW191105_143521`, and the L1 frame offsets for `GW191109_010717`
+and `GW200129_065458`.

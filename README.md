@@ -78,6 +78,9 @@ Individual figure modules accept `--plots-dir`. The table modules
 
 ## Prepare and run analyses
 
+See [Analysis configurations](docs/configuration.md) for the settings retained
+from the LVK releases, catalogue-specific choices, and event exceptions.
+
 Download the selected LVK data, extract PSDs, and generate configurations with:
 
 ```bash
