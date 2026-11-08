@@ -78,6 +78,9 @@ Individual figure modules accept `--plots-dir`. The table modules
 
 ## Prepare and run analyses
 
+See [Running analyses](docs/analysis.md) for commands, sampler settings,
+parameter spaces, and saved outputs.
+
 See [Analysis configurations](docs/configuration.md) for the settings retained
 from the LVK releases, catalogue-specific choices, and event exceptions.
 
