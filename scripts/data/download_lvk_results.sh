@@ -1,61 +1,45 @@
 #!/bin/bash
+# Download catalogue PE results and deglitched frames for configs/event_list.txt.
 
-# Download LVK data from Zenodo
-# 
-# Downloads:
-# 1. PE result files -> ../../LVK_PE_results/{GWTC-2.1,GWTC-3,GWTC-4.0}/
-#    - Only events in event_list.txt (151 BBH events)
-#    - GWTC-2.1/3: *_PEDataRelease_mixed_nocosmo.h5
-#    - GWTC-4.0: *-combined_PEDataRelease.hdf5
-#
-# 2. Deglitched .gwf frame files -> ../../data/deglitched_frames/{GWTC-2.1,GWTC-3,GWTC-4.0}/
-#    - 21 specific .gwf files for 21 BBH deglitched events
-#    - GWTC-2.1: 5 frames (Zenodo 6477076, T1700406_v4 glitch model)
-#    - GWTC-3: 4 frames (Zenodo 5546680, T1700406_v4/P1800169_v4 glitch models)
-#    - GWTC-4.0: 12 frames (Zenodo 16857060, BAYESWAVE_S00/AR_BAYESWAVE_S00)
-#    - Excludes 6 non-BBH events (2 BNS in GWTC-2.1, 4 BNS/NSBH in GWTC-3)
-#
-# Optimized download: Only downloads needed files (not entire Zenodo datasets)
-# Idempotent: Skips already downloaded files
+set -euo pipefail
 
-set -e  # Exit on error
+if [[ "${1:-}" == "--help" ]]; then
+    echo "Usage: bash scripts/data/download_lvk_results.sh"
+    echo "Download selected LVK PE results and deglitched frames."
+    echo "Optional destinations: LVK_RESULTS_DIR and JIM_DATA_DIR."
+    exit 0
+fi
 
-# Base directories for downloads
-PE_RESULTS_DIR="../../LVK_PE_results"
-DATA_DIR="../../data"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EVENT_LIST="$SCRIPT_DIR/event_list.txt"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PE_RESULTS_DIR="${LVK_RESULTS_DIR:-$REPO_ROOT/LVK_PE_results}"
+DATA_DIR="${JIM_DATA_DIR:-$REPO_ROOT/data}"
+EVENT_LIST="$REPO_ROOT/configs/event_list.txt"
 
-# Create base directories if they don't exist
 mkdir -p "$PE_RESULTS_DIR"
 mkdir -p "$DATA_DIR"
 
-# Check if event_list.txt exists
 if [ ! -f "$EVENT_LIST" ]; then
     echo "ERROR: event_list.txt not found at $EVENT_LIST"
     exit 1
 fi
 
-# Read events from event_list.txt into an array
 echo "Reading events from event_list.txt..."
 mapfile -t EVENTS < "$EVENT_LIST"
 echo "Found ${#EVENTS[@]} events in event_list.txt"
 
-# Array of Zenodo DOIs for PE results
 declare -A pe_datasets=(
     ["GWTC-2.1"]="10.5281/zenodo.6513631"
     ["GWTC-3"]="10.5281/zenodo.8177023"
     ["GWTC-4.0"]="10.5281/zenodo.17014085"
 )
 
-# Array of Zenodo DOIs for deglitched frame files
 declare -A deglitch_datasets=(
     ["GWTC-2.1"]="10.5281/zenodo.6477076"
     ["GWTC-3"]="10.5281/zenodo.5546680"
     ["GWTC-4.0"]="10.5281/zenodo.16857060"
 )
 
-# Function to check if event is in event list
 event_in_list() {
     local event="$1"
     for e in "${EVENTS[@]}"; do
@@ -66,32 +50,25 @@ event_in_list() {
     return 1
 }
 
-# Function to download PE result files for events in event_list.txt
 download_pe_results() {
     echo ""
-    echo "========================================================================"
     echo "DOWNLOADING PE RESULT FILES"
-    echo "========================================================================"
     
     for label in "${!pe_datasets[@]}"; do
         doi="${pe_datasets[$label]}"
         target_dir="$PE_RESULTS_DIR/$label"
         
         echo ""
-        echo "========================================"
         echo "Processing $label PE results"
         echo "DOI: $doi"
         echo "Target directory: $target_dir"
-        echo "========================================"
         
-        # Create subdirectory for this dataset
         mkdir -p "$target_dir"
         
         # Download md5sums.txt to check what files are available
         cd "$target_dir"
         echo "Fetching file list from Zenodo..."
         
-        # Remove old md5sums.txt if it exists to get fresh list
         rm -f md5sums.txt
         
         # Use -m flag to create md5sums.txt without downloading files
@@ -128,7 +105,6 @@ download_pe_results() {
                 continue
             fi
             
-            # Check if file exists in the Zenodo dataset
             if ! grep -q "$filename" md5sums.txt 2>/dev/null; then
                 # File not in this catalog (event might be in different catalog)
                 continue
@@ -136,7 +112,6 @@ download_pe_results() {
             
             total=$((total + 1))
             
-            # Check if file already exists locally
             if [ -f "$filename" ]; then
                 echo "  [SKIP] $event (already downloaded)"
                 skipped=$((skipped + 1))
@@ -207,12 +182,9 @@ declare -a GWOSC_16KHZ_FILES=(
     "https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190924_021846/v2/V-V1_GWOSC_16KHZ_R1-1253324697-4096.gwf"
 )
 
-# Function to download 16kHz GWOSC frame files
 download_16khz_frames() {
     echo ""
-    echo "========================================================================"
     echo "DOWNLOADING 16kHz GWOSC FRAME FILES (.gwf)"
-    echo "========================================================================"
     echo "Downloading 16kHz frames for special events requiring high sampling rate"
     echo "  GW190725_174728: 3 frames (H1, L1, V1 - all at 16kHz)"
     echo "  GW191105_143521: 2 frames (H1, L1 at 16kHz; V1 uses deglitched)"
@@ -254,12 +226,9 @@ download_16khz_frames() {
     echo "16kHz Summary: $total frames needed, $downloaded downloaded, $skipped skipped"
 }
 
-# Function to download deglitched frame files
 download_deglitched_frames() {
     echo ""
-    echo "========================================================================"
     echo "DOWNLOADING DEGLITCHED FRAME FILES (.gwf)"
-    echo "========================================================================"
     echo "Downloading specific frames for 22 BBH events (22 total files)"
     echo "  GWTC-2.1:  5 frames (5 events)"
     echo "  GWTC-3:    5 frames (4 events)"
@@ -273,11 +242,9 @@ download_deglitched_frames() {
         target_dir="$DATA_DIR/deglitched_frames/$label"
         
         echo ""
-        echo "========================================"
         echo "Processing $label deglitched frames"
         echo "DOI: $doi"
         echo "Target directory: $target_dir"
-        echo "========================================"
         
         # Get frame list for this catalog
         # Remove hyphens and dots from label to get valid bash variable name
@@ -285,14 +252,12 @@ download_deglitched_frames() {
         clean_label="${clean_label//./}"
         declare -n frame_list="${clean_label}_FRAMES"
         
-        # Create subdirectory for deglitched frames
         mkdir -p "$target_dir"
         cd "$target_dir"
         
         # Download md5sums.txt to check what files are available
         echo "Fetching file list from Zenodo..."
         
-        # Remove old md5sums.txt if it exists to get fresh list
         rm -f md5sums.txt
         
         # Use -m flag to create md5sums.txt without downloading files
@@ -312,13 +277,11 @@ download_deglitched_frames() {
         for frame_file in "${frame_list[@]}"; do
             total=$((total + 1))
             
-            # Check if file exists in Zenodo dataset
             if ! grep -q "$frame_file" md5sums.txt 2>/dev/null; then
                 echo "  [WARNING] $frame_file not found in Zenodo dataset"
                 continue
             fi
             
-            # Check if already downloaded
             if [ -f "$frame_file" ]; then
                 echo "  [SKIP] $frame_file (already exists)"
                 skipped=$((skipped + 1))
@@ -337,9 +300,7 @@ download_deglitched_frames() {
 }
 
 # Main execution
-echo "========================================================================"
 echo "LVK Data Download Script"
-echo "========================================================================"
 echo "Event list: $EVENT_LIST"
 echo "PE results directory: $PE_RESULTS_DIR"
 echo "Data frames directory: $DATA_DIR"
@@ -355,6 +316,4 @@ download_16khz_frames
 download_deglitched_frames
 
 echo ""
-echo "========================================================================"
 echo "All downloads completed successfully!"
-echo "========================================================================"
