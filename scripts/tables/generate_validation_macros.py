@@ -44,12 +44,12 @@ def main() -> None:
         "% XPHM validation against the 5-seed Bilby reference; raw numbers, rounded in the paper.",
         f"% {len(events)} events with all five Bilby runs.",
     ]
-    lines += criterion_lines(pairs, events, by_sampler, failures)
+    lines += criterion_lines(pairs, events, by_sampler)
     lines += failure_group_lines(failures)
     lines += evidence_lines(events)
     # Bilby emits a repeated compatibility notice for every posterior file.
     logging.getLogger("bilby").setLevel(logging.WARNING)
-    diagnostic_lines, diagnostic_rows = failure_diagnostic_lines(failures, by_sampler)
+    diagnostic_lines, diagnostic_rows = failure_diagnostic_lines(failures)
     lines += diagnostic_lines
 
     args.tex_dir.mkdir(parents=True, exist_ok=True)

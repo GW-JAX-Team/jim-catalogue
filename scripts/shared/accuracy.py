@@ -21,7 +21,7 @@ from scripts.shared.reference_runs import (
     SEEDS,
     event_rng,
     load_runs,
-    sample_sizes,
+    mean_log_likelihood,
     seed_evidence,
 )
 from scripts.shared.results import load_bilby_data, load_sampler_data
@@ -29,6 +29,7 @@ from scripts.shared.settings import (
     JSD_FIXED_PERCENTILE,
     JSD_NOISE_FACTOR,
     SAMPLER_RUN_IDS,
+    SEED_PAIR_JSD_FILE,
     SEED_VALIDATION_WAVEFORM,
 )
 from scripts.shared.validation import (
@@ -37,6 +38,7 @@ from scripts.shared.validation import (
     seed_fixed_threshold,
     seed_noise_thresholds,
     seed_validation,
+    seed_validation_passed,
 )
 
 WAVEFORM = SEED_VALIDATION_WAVEFORM
@@ -165,6 +167,23 @@ def smc_first_step(event: str) -> float:
     return float(temperatures[temperatures > 0].iloc[0])
 
 
+def smc_first_step_table(events: list) -> pd.DataFrame:
+    """SMC offset from the five-run mean ln Z and first-step size beta_1 <ln L>, for the events
+    within the validation criterion."""
+    sampler = "blackjax-smc"
+    passed = seed_validation_passed(sampler, pd.read_csv(SEED_PAIR_JSD_FILE))
+    events = [e for e in events if passed[e]]
+    reference = bilby_evidence(events).groupby("event").ln_b.mean()
+    data = load_sampler_data(sampler, SAMPLER_RUN_IDS[sampler], WAVEFORM, BASE_DIR)
+    return pd.DataFrame(
+        {
+            "first_step": [smc_first_step(e) * mean_log_likelihood(e) for e in events],
+            "offset": [data.log_evidence[e] - reference[e] for e in events],
+        },
+        index=events,
+    )
+
+
 def evidence_lines(events: list) -> list[str]:
     bilby = bilby_evidence(events).groupby("event")
     mean, scatter = bilby.ln_b.mean(), bilby.ln_b.std(ddof=1)
@@ -198,21 +217,21 @@ def evidence_lines(events: list) -> list[str]:
             _newcommand(rf"\valXphm{key}LogzFracNegative", _fmt(100 * (offset < 0).mean())),
         ]
         if sampler == "blackjax-smc":
-            first_step = pd.Series({e: smc_first_step(e) * mean[e] for e in have})
-            quartile = pd.qcut(first_step, 4, labels=False)
+            steps = smc_first_step_table(have)
+            quartile = pd.qcut(steps.first_step, 4, labels=False)
             lines += [
                 _newcommand(r"\valXphmSmcLogzOffsetMinAbs", _fmt(abs(offset.min()))),
                 _newcommand(
                     r"\valXphmSmcLogzFirstStepSpearman",
-                    _fmt(spearmanr(offset, first_step[offset.index]).statistic),
+                    _fmt(spearmanr(steps.offset, steps.first_step).statistic),
                 ),
                 _newcommand(
                     r"\valXphmSmcLogzOffsetFirstStepLowQuartile",
-                    _fmt(offset[quartile == 0].median()),
+                    _fmt(steps.offset[quartile == 0].median()),
                 ),
                 _newcommand(
                     r"\valXphmSmcLogzOffsetFirstStepHighQuartile",
-                    _fmt(offset[quartile == 3].median()),
+                    _fmt(steps.offset[quartile == 3].median()),
                 ),
             ]
     return lines
@@ -237,11 +256,18 @@ def failure_group_lines(failures: list) -> list[str]:
         for f in failures
     )
     lines.append(_newcommand(r"\valXphmFlowmcTimeOnlyNFail", str(time_only)))
+    other_flowmc = sum(
+        f["sampler"] == "flowmc"
+        and f["event"] not in {"GW191103_012549", "GW200202_154313"}
+        and {p["parameter"] for p in f["params"]} != {"time"}
+        for f in failures
+    )
+    lines.append(_newcommand(r"\valXphmFlowmcOtherNFail", str(other_flowmc)))
     return lines
 
 
-def failure_diagnostic_lines(failures: list, by_sampler: dict) -> tuple[list[str], list[dict]]:
-    """Calculate angle-shift and sample-removal diagnostics from saved posteriors."""
+def failure_diagnostic_lines(failures: list) -> tuple[list[str], list[dict]]:
+    """Calculate sample-removal and likelihood diagnostics from saved posteriors."""
     lines, rows = [], []
     references = {}
 
@@ -262,11 +288,11 @@ def failure_diagnostic_lines(failures: list, by_sampler: dict) -> tuple[list[str
         )
         return load_jim(path)
 
-    def marginal_jsd(event, seed, candidate, jim_parameter, n, reference_override=None):
+    def marginal_jsd(event, seed, candidate, jim_parameter, n):
         runs, priors, mapping = reference(event)
         parameter = mapping[jim_parameter]
         result = calculate_js_divergence(
-            runs[seed] if reference_override is None else reference_override,
+            runs[seed],
             candidate,
             [parameter],
             mapping,
@@ -334,29 +360,6 @@ def failure_diagnostic_lines(failures: list, by_sampler: dict) -> tuple[list[str
         _newcommand(r"\valXphmFlowmcTrimmedTimeJsdMax", _fmt(max(trimmed_jsds))),
     ]
 
-    event = "GW170818_022509"
-    sampler = "blackjax-ns-aw"
-    seed = by_sampler[sampler][1][event][1]
-    runs, _, mapping = reference(event)
-    candidate = samples(sampler, event)
-    n = sample_sizes([event])[event][sampler]
-    shifted_reference = dict(runs[seed])
-    shifted_reference[mapping["azimuth"]] = (runs[seed][mapping["azimuth"]] + np.pi) % (2 * np.pi)
-    shifted_candidate = dict(candidate)
-    shifted_candidate["azimuth"] = (candidate["azimuth"] + np.pi) % (2 * np.pi)
-    shifted = marginal_jsd(event, seed, shifted_candidate, "azimuth", n, shifted_reference)
-    rows.append(
-        dict(
-            diagnostic="half_period_shift",
-            event=event,
-            sampler=sampler,
-            seed=seed,
-            jsd_after_mbits=shifted,
-        )
-    )
-    lines.append(_newcommand(r"\valValidationNsAwShiftedAzimuthJsd", _fmt(shifted)))
-    print(f"  {event}: shifted NS AW azimuth JSD {shifted:.2f} mbits")
-
     for event in ("GW191103_012549", "GW200202_154313"):
         runs, _, _ = reference(event)
         logls = np.concatenate([r["logL"] for r in runs.values()])
@@ -397,9 +400,7 @@ def failure_diagnostic_lines(failures: list, by_sampler: dict) -> tuple[list[str
     return lines, rows
 
 
-def criterion_lines(
-    pairs: pd.DataFrame, events: list, by_sampler: dict, failures: list
-) -> list[str]:
+def criterion_lines(pairs: pd.DataFrame, events: list, by_sampler: dict) -> list[str]:
     lines = [
         _newcommand(r"\valValidationPercentile", f"{JSD_FIXED_PERCENTILE:g}"),
         _newcommand(r"\valValidationNoiseFactor", f"{JSD_NOISE_FACTOR:g}"),
@@ -408,6 +409,12 @@ def criterion_lines(
         lines.append(
             _newcommand(r"\valValidationFloor" + key, _fmt(seed_fixed_threshold(pairs, n_label)))
         )
+
+    floors = [seed_fixed_threshold(pairs, label) for label in N_LABEL_MACRO_KEY]
+    lines += [
+        _newcommand(r"\valValidationFloorMin", _fmt(min(floors))),
+        _newcommand(r"\valValidationFloorMax", _fmt(max(floors))),
+    ]
 
     ideal = {n_label: held_out_pass(pairs, n_label) for n_label in N_LABEL_MACRO_KEY}
     lines.append(_newcommand(r"\valValidationIdealTrials", str(len(ideal["default"]))))
@@ -452,20 +459,6 @@ def criterion_lines(
         n_fail = sum(not result[0] for result in by_sampler[sampler][1].values())
         lines.append(_newcommand(r"\valXphm" + SAMPLER_MACRO_KEY[sampler] + "NFail", str(n_fail)))
 
-    floor_set = [
-        f for f in failures if f["sampler"] == "blackjax-ns-aw" and f["params"][0]["binding"] == "X"
-    ]
-    real = min(floor_set, key=lambda f: f["params"][0]["noise"])
-    worst = real["params"][0]
-    print(
-        f"NS AW floor failure with the smallest Bilby scatter: {real['event']} {worst['raw']} "
-        f"JSD {worst['jsd']:.1f} mbits, N {worst['noise']:.2f} mbits"
-    )
-    lines += [
-        _newcommand(r"\eventValidationNsAwRealFailName", _escape_tex_event_name(real["event"])),
-        _newcommand(r"\valValidationNsAwRealFailJsd", _fmt(worst["jsd"])),
-        _newcommand(r"\valValidationNsAwRealFailNoise", _fmt(worst["noise"])),
-    ]
     return lines
 
 
