@@ -126,9 +126,8 @@ and periodic-KDE limitations. Event corner plots are available through
 ## Code checks
 
 ```bash
-uv tool run ruff check scripts tests
-uv tool run ruff format --check scripts tests
-python -m unittest discover -s tests
+uv tool run ruff check scripts
+uv tool run ruff format --check scripts
 ```
 
 Third-party JSD source and attribution are in `scripts/shared/vendor/`.
