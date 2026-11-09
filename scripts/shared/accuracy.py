@@ -74,10 +74,7 @@ def _nested(series: pd.Series) -> dict:
 def held_out_pass(
     pairs: pd.DataFrame, n_label: str, percentile: float = JSD_FIXED_PERCENTILE
 ) -> pd.Series:
-    """Leave-one-seed-out ideal-sampler test at one sample size: each of the five runs is judged
-    like a sampler against the other four (any_seed_pass), with X (at the given percentile) and N
-    taken from the pairs without it.
-    """
+    """Check each held-out Bilby run against the other four, with thresholds from their pairs."""
     p = pairs[pairs.n_label == n_label]
     results = {}
     for seed in SEEDS:
