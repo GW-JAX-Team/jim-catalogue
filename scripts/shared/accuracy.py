@@ -309,7 +309,7 @@ def failure_diagnostic_lines(failures: list) -> tuple[list[str], list[dict]]:
         for f in failures
         if f["sampler"] == "flowmc" and {p["parameter"] for p in f["params"]} == {"time"}
     ]
-    fractions, trimmed_jsds = [], []
+    fractions, outlier_counts, trimmed_jsds = [], [], []
     for failure in time_failures:
         event, seed = failure["event"], failure["seed"]
         runs, _, mapping = reference(event)
@@ -350,12 +350,14 @@ def failure_diagnostic_lines(failures: list) -> tuple[list[str], list[dict]]:
             )
         )
         fractions.append(percent)
+        outlier_counts.append(int(out.sum()))
         trimmed_jsds.append(after)
         print(
             f"  {event}: {percent:.2f}% distant time samples; diagnostic JSD {before:.2f} -> {after:.2f} mbits"
         )
     lines += [
         _newcommand(r"\valXphmFlowmcTimeOutlierMaxPercent", _fmt(max(fractions))),
+        _newcommand(r"\valXphmFlowmcTimeOutlierMaxCount", str(max(outlier_counts))),
         _newcommand(r"\valXphmFlowmcTrimmedTimeJsdMax", _fmt(max(trimmed_jsds))),
     ]
 
