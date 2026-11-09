@@ -17,9 +17,6 @@ from scripts.shared.plot_style import (
     SAMPLER_NAMES,
     apply_prd_style,
 )
-from scripts.shared.settings import (
-    JSD_FLAGGING_THRESHOLD,
-)
 
 apply_prd_style()
 
@@ -33,7 +30,6 @@ def plot_js_divergence_violins(
     common_events,
     output_dir,
     n_events=None,
-    threshold=JSD_FLAGGING_THRESHOLD,
 ):
     """Plot JS divergence distributions with violin plots."""
     print("\nPlotting JS divergence violin plots...")
@@ -110,7 +106,6 @@ def plot_js_divergence_violins(
     _YLABEL_FONTSIZE = 10 * FIGSIZE_SCALE
     _LEGEND_FONTSIZE = 9 * FIGSIZE_SCALE
     _ANNOTATION_FONTSIZE = 7 * FIGSIZE_SCALE
-    _THRESHOLD_LINEWIDTH = 1.2
     _BOX_LINEWIDTH = 0.8
     _MEDIAN_LINEWIDTH = 1.5
     _FLIER_MARKERSIZE = 3
@@ -119,17 +114,7 @@ def plot_js_divergence_violins(
 
     # Create figure (flipped dimensions for horizontal layout)
     fig, ax = plt.subplots(figsize=(max(12, n_cols * 0.8), 8))
-
-    # A fixed threshold is optional; the paper criterion varies across events.
-    if threshold is not None:
-        ax.axhline(
-            y=threshold,
-            color="red",
-            linestyle="--",
-            linewidth=_THRESHOLD_LINEWIDTH,
-            alpha=0.7,
-            zorder=1,
-        )
+    ax.set_axisbelow(True)
 
     # X positions for each parameter (with spacing)
     param_spacing = 1.5  # Space between parameter groups
@@ -255,7 +240,6 @@ def main():
         prep["bilby_data"],
         prep["common_events"],
         args.plots_dir,
-        threshold=None,
     )
 
 
