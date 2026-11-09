@@ -1,14 +1,14 @@
 # Calculation notes
 
-Performance summaries use the common event set for each waveform. The separate
-all-pass table uses the intersection of the samplers' passing events. The
-paper configuration identifies the Bilby run used for timing comparisons.
+Performance summaries use the common event set for each waveform. The paper
+configuration identifies the Bilby run used for timing comparisons.
 
 Sampler efficiency is the sampler's likelihood evaluations per sampling second
 divided by the highest benchmark likelihood throughput. The estimated
-likelihood share uses benchmark timings at the sampler's own batch sizes,
-capped at 100%; it is an estimate, not a profiler measurement. Nearby benchmark
-grid sizes are paired, with the faster member used for throughput summaries.
+likelihood share uses benchmark timings at the sampler's own batch sizes.
+It is an estimate, not a profiler measurement, and timing differences can give
+values above 100%. Nearby benchmark grid sizes are paired, with the faster
+member used for throughput summaries.
 
 XPHM validation compares every parameter against the same member of the
 reference ensemble. An event passes against any member when all marginal JSDs
