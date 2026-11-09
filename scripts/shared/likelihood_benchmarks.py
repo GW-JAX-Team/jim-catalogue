@@ -249,9 +249,7 @@ def compute_headroom(base_dir: Path, benches: dict) -> pd.DataFrame:
             )
     df = pd.DataFrame(rows)
     df["efficiency"] = 100.0 / df["headroom"]
-    # Values slightly above 100% come from small timing differences between the sampler and the
-    # benchmark; the paper shows them as 100%.
-    df["likelihood_share"] = np.minimum(100.0 / df["overhead"], 100.0)
+    df["likelihood_share"] = 100.0 / df["overhead"]
     return df
 
 

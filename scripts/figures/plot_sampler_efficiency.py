@@ -72,7 +72,7 @@ def make_figure(efficiencies, n_freq, metric="efficiency", ylabel=r"Efficiency (
             ax.set_xticks(x, WAVEFORM_LABELS, rotation=45, ha="right", rotation_mode="anchor")
             ax.tick_params(axis="x", pad=3)
             ax.set_xlim(-0.32, 2.32)
-            ax.set_ylim(-2, 102)
+            ax.set_ylim(-2, max(102, float(values.max()) + 3))
             ax.set_yticks([0, 25, 50, 75, 100])
             ax.grid(axis="y", alpha=0.2, linewidth=0.4)
             ax.set_axisbelow(True)
