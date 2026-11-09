@@ -68,6 +68,7 @@ That directory receives `data/` and `plots/` subdirectories.
 | `batch-scaling-likelihood-speedup.pdf` | `plot_likelihood_throughput` |
 | `batch-scaling-likelihood-parity.pdf` | `plot_likelihood_throughput` |
 | `sampler-efficiency.pdf` | `plot_sampler_efficiency` |
+| `likelihood-share.pdf` | `plot_sampler_efficiency` |
 | `js-divergence-violins-xphm-all.pdf` | `plot_posterior_agreement` |
 | `evidence-hist-ns-xphm-all.pdf` | `plot_evidence` |
 | `evidence-hist-smc-xphm-all.pdf` | `plot_evidence` |

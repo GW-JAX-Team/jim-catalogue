@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 
 from scripts.shared.performance import (
-    SAMPLER_MACRO_KEY,
     WF_MACRO_KEY,
     _escape_tex_event_name,
     _newcommand,
@@ -256,28 +255,13 @@ def compute_headroom(base_dir: Path, benches: dict) -> pd.DataFrame:
     return df
 
 
-def _headroom_lines(df: pd.DataFrame) -> list[str]:
-    lines = []
-    for _, r in df.iterrows():
-        suffix = WF_MACRO_KEY[r.waveform] + EVENT_KEYS[r.event_key] + SAMPLER_MACRO_KEY[r.sampler]
-        lines.append(_newcommand(r"\valHeadroom" + suffix, f"{r.headroom:.4f}"))
-        lines.append(_newcommand(r"\valEfficiency" + suffix, f"{r.efficiency:.4f}"))
-        if np.isfinite(r.overhead):
-            lines.append(_newcommand(r"\valOverhead" + suffix, f"{r.overhead:.4f}"))
-            lines.append(_newcommand(r"\valLikelihoodShare" + suffix, f"{r.likelihood_share:.4f}"))
-
+def _efficiency_range_lines(df: pd.DataFrame) -> list[str]:
     typical = df[df["event_key"].isin(["cheap", "median"])]
     ranges = {
-        "HeadroomTypical": typical["headroom"],
-        "OverheadTypical": typical["overhead"],
-        "HeadroomTypicalSmc": typical.loc[typical["sampler"] == "blackjax-smc", "headroom"],
-        "HeadroomHigh": df.loc[df["event_key"] == "expensive", "headroom"],
         "EfficiencyTypical": typical["efficiency"],
-        "EfficiencyTypicalSmc": typical.loc[typical["sampler"] == "blackjax-smc", "efficiency"],
         "EfficiencyHigh": df.loc[df["event_key"] == "expensive", "efficiency"],
-        "LikelihoodShareTypical": typical["likelihood_share"],
-        "LikelihoodShareHigh": df.loc[df["event_key"] == "expensive", "likelihood_share"],
     }
+    lines = []
     for name, values in ranges.items():
         lines.append(_newcommand(rf"\val{name}Min", f"{values.min():.4f}"))
         lines.append(_newcommand(rf"\val{name}Max", f"{values.max():.4f}"))

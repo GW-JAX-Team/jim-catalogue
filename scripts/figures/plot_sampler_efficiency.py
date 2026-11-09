@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot sampler efficiency for three representative events."""
+"""Plot sampler efficiency and likelihood share for three representative events."""
 
 import argparse
 from pathlib import Path
@@ -30,7 +30,7 @@ WAVEFORMS = ("IMRPhenomXAS", "IMRPhenomPv2", "IMRPhenomXPHM")
 WAVEFORM_LABELS = ("XAS", "Pv2", "XPHM")
 
 
-def make_figure(efficiencies, n_freq):
+def make_figure(efficiencies, n_freq, metric="efficiency", ylabel=r"Efficiency (\%)"):
     """Return the figure and axes, with all samplers at the same waveform x."""
     apply_prd_style()
     # Figure dimensions and drawing sizes are specified at the final printed scale.
@@ -50,7 +50,7 @@ def make_figure(efficiencies, n_freq):
         }
     ):
         fig, axes = plt.subplots(1, 3, sharey=True, figsize=(3.0, 3.35))
-        values = efficiencies.set_index(["event_key", "sampler", "waveform"])["efficiency"]
+        values = efficiencies.set_index(["event_key", "sampler", "waveform"])[metric]
         x = np.arange(len(WAVEFORMS))
         for event_key, ax in zip(EVENT_KEYS, axes):
             for sampler, marker in SAMPLER_MARKERS.items():
@@ -76,7 +76,7 @@ def make_figure(efficiencies, n_freq):
             ax.set_yticks([0, 25, 50, 75, 100])
             ax.grid(axis="y", alpha=0.2, linewidth=0.4)
             ax.set_axisbelow(True)
-        axes[0].set_ylabel(r"Efficiency (\%)", labelpad=3)
+        axes[0].set_ylabel(ylabel, labelpad=3)
         handles = [
             Line2D(
                 [],
@@ -117,7 +117,7 @@ def main():
         help="Saved likelihood JSONs (default: <base-dir>/outdir/benchmarks/likelihood)",
     )
     parser.add_argument(
-        "--plots-dir", type=Path, help="Output directory (default: <base-dir>/plots/benchmarks)"
+        "--plots-dir", type=Path, help="Output directory (default: <base-dir>/plots/paper)"
     )
     args = parser.parse_args()
     bench_dir = args.bench_dir or args.base_dir / "outdir" / "benchmarks" / "likelihood"
@@ -129,12 +129,16 @@ def main():
     }
     efficiencies = compute_headroom(args.base_dir, benches)
     n_freq = {event: int(benches["xphm", event][1]["n_freq"].iloc[0]) for event in EVENT_KEYS}
-    fig, _ = make_figure(efficiencies, n_freq)
     plots_dir.mkdir(parents=True, exist_ok=True)
-    path = plots_dir / "sampler-efficiency.pdf"
-    fig.savefig(path, dpi=300, facecolor="white")
-    plt.close(fig)
-    print(f"Saved {path}")
+    for metric, ylabel, filename in (
+        ("efficiency", r"Efficiency (\%)", "sampler-efficiency.pdf"),
+        ("likelihood_share", r"Likelihood share (\%)", "likelihood-share.pdf"),
+    ):
+        fig, _ = make_figure(efficiencies, n_freq, metric, ylabel)
+        path = plots_dir / filename
+        fig.savefig(path, dpi=300, facecolor="white")
+        plt.close(fig)
+        print(f"Saved {path}")
 
 
 if __name__ == "__main__":
