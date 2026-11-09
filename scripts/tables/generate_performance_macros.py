@@ -5,11 +5,8 @@ from pathlib import Path
 
 from scripts.shared.paths import BASE_DIR, TABLES_DIR
 from scripts.shared.performance import (
-    ALL_PASS_SUFFIX,
-    ALL_PASS_WAVEFORMS,
     TABLE_WAVEFORMS,
     compute_waveform_stats,
-    compute_waveform_stats_all_pass,
     write_value_macros,
 )
 
@@ -43,14 +40,6 @@ def main() -> None:
             continue
 
         rows_by_waveform[wf] = rows
-
-    for wf in ALL_PASS_WAVEFORMS:
-        if wf not in args.waveforms:
-            continue
-        rows = compute_waveform_stats_all_pass(wf, base_dir)
-        if not rows:
-            continue
-        rows_by_waveform[wf + ALL_PASS_SUFFIX] = rows
 
     if rows_by_waveform:
         write_value_macros(rows_by_waveform, args.tex_dir)
