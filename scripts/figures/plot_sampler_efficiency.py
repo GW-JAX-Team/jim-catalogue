@@ -49,7 +49,7 @@ def make_figure(efficiencies, n_freq, metric="efficiency", ylabel=r"Efficiency (
             "ytick.major.size": 2.5,
         }
     ):
-        fig, axes = plt.subplots(1, 3, sharey=True, figsize=(3.0, 3.35))
+        fig, axes = plt.subplots(1, 3, sharey=True, figsize=(3.0, 3.05))
         values = efficiencies.set_index(["event_key", "sampler", "waveform"])[metric]
         x = np.arange(len(WAVEFORMS))
         for event_key, ax in zip(EVENT_KEYS, axes):
@@ -91,18 +91,15 @@ def make_figure(efficiencies, n_freq, metric="efficiency", ylabel=r"Efficiency (
             )
             for sampler, marker in SAMPLER_MARKERS.items()
         ]
-        fig.legend(
+        axes[0].legend(
             handles=handles,
-            loc="upper center",
-            ncol=4,
+            loc="upper left",
             frameon=False,
-            bbox_to_anchor=(0.56, 0.995),
-            columnspacing=0.7,
-            handletextpad=0.25,
+            handletextpad=0.35,
             handlelength=0.8,
-            borderaxespad=0,
+            borderaxespad=0.5,
         )
-        fig.subplots_adjust(left=0.18, right=0.97, bottom=0.14, top=0.84, wspace=0.16)
+        fig.subplots_adjust(left=0.18, right=0.97, bottom=0.14, top=0.90, wspace=0.16)
     return fig, axes
 
 
