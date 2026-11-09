@@ -71,17 +71,19 @@ def _nested(series: pd.Series) -> dict:
     return {event: values.droplevel(0).to_dict() for event, values in series.groupby(level=0)}
 
 
-def held_out_pass(pairs: pd.DataFrame, n_label: str) -> pd.Series:
+def held_out_pass(
+    pairs: pd.DataFrame, n_label: str, percentile: float = JSD_FIXED_PERCENTILE
+) -> pd.Series:
     """Leave-one-seed-out ideal-sampler test at one sample size: each of the five runs is judged
-    like a sampler against the other four (any_seed_pass), with X and N taken from the pairs
-    without it.
+    like a sampler against the other four (any_seed_pass), with X (at the given percentile) and N
+    taken from the pairs without it.
     """
     p = pairs[pairs.n_label == n_label]
     results = {}
     for seed in SEEDS:
         rest = p[(p.seed_a != seed) & (p.seed_b != seed)]
         noise = rest.groupby(["event", "parameter"]).jsd_mbits.max()
-        x = float(np.percentile(rest.jsd_mbits, JSD_FIXED_PERCENTILE))
+        x = float(np.percentile(rest.jsd_mbits, percentile))
         trials = {}
         for other in SEEDS:
             if other != seed:

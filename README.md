@@ -73,6 +73,7 @@ That directory receives `data/` and `plots/` subdirectories.
 | `evidence-hist-smc-xphm-all.pdf` | `plot_evidence` |
 | `smc-evidence-first-step.pdf` | `plot_evidence` |
 | `bilby-pair-jsd.pdf` | `plot_reference_variability` |
+| `criterion-calibration.pdf` | `plot_reference_variability` |
 
 Individual figure modules accept `--plots-dir`. The table modules
 `generate_performance_macros`, `generate_validation_macros`, and

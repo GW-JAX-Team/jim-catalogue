@@ -18,6 +18,7 @@ FIGURES = (
     "evidence-hist-ns-xphm-all.pdf",
     "evidence-hist-smc-xphm-all.pdf",
     "bilby-pair-jsd.pdf",
+    "criterion-calibration.pdf",
     "smc-evidence-first-step.pdf",
 )
 TABLE_COMMANDS = (

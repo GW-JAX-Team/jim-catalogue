@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot the marginal JSDs between reference runs that differ only in their sampling seed."""
+"""Plot the variability between reference runs and the calibration of the validation floor."""
 
 import argparse
 from pathlib import Path
@@ -10,7 +10,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
+from seaborn import color_palette
 
+from scripts.shared.accuracy import held_out_pass
 from scripts.shared.kde import JSD_UNIT
 from scripts.shared.paths import PAPER_PLOTS_DIR
 from scripts.shared.plot_style import (
@@ -21,7 +24,7 @@ from scripts.shared.plot_style import (
     PARAM_LABELS,
     apply_prd_style,
 )
-from scripts.shared.settings import SEED_PAIR_JSD_FILE
+from scripts.shared.settings import JSD_FIXED_PERCENTILE, SEED_PAIR_JSD_FILE
 from scripts.shared.validation import seed_fixed_threshold
 
 # Fixed threshold of earlier sampler comparisons, in mbits.
@@ -32,6 +35,14 @@ JSD_MAX = 1000.0
 LINE_COLOR = "0.35"
 LINEWIDTH = 0.4 * FIGSIZE_SCALE
 THRESHOLD_LINEWIDTH = 0.8 * FIGSIZE_SCALE
+
+# Percentiles scanned for the floor X, evenly spaced in 100 - percentile.
+PERCENTILES = np.unique(np.append(100.0 - np.logspace(1, -2, 37), JSD_FIXED_PERCENTILE))
+LABELLED_PERCENTILES = (95, 98, 99, 99.9)
+# Expected false rejections shown (inverted axis).
+REJECTION_RANGE = (10.0, 0.3)
+# A palette colour not used by any other paper figure.
+MARKER_COLOR = color_palette("colorblind")[5]
 
 
 def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
@@ -125,11 +136,79 @@ def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
     return path
 
 
+def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
+    """Floor X against the expected false rejections of a perfect sampler, the held-out
+    reference runs, at the default posterior size; one step per scanned percentile."""
+    apply_prd_style()
+    n_events = pairs.event.nunique()
+    rejected = np.array(
+        [(1 - held_out_pass(pairs, "default", q).mean()) * n_events for q in PERCENTILES]
+    )
+    floor = np.array([seed_fixed_threshold(pairs, "default", q) for q in PERCENTILES])
+    shown = rejected > 0
+
+    width = COLUMN_WIDTH_IN * FIGSIZE_SCALE
+    fig, ax = plt.subplots(figsize=(width, 0.75 * width))
+    ax.axvline(1, color=LINE_COLOR, linestyle=":", linewidth=THRESHOLD_LINEWIDTH, zorder=0)
+    # The count changes only when a trial flips, so X rises at a fixed count, then steps across.
+    ax.plot(rejected[shown], floor[shown], color="0.2", drawstyle="steps-pre")
+    for q in (*LABELLED_PERCENTILES, JSD_FIXED_PERCENTILE):
+        i = np.argmin(abs(np.log10(100 - PERCENTILES) - np.log10(100 - q)))
+        chosen = q == JSD_FIXED_PERCENTILE
+        ax.plot(
+            rejected[i],
+            floor[i],
+            "*" if chosen else "o",
+            markerfacecolor=MARKER_COLOR,
+            markeredgecolor="0.2",
+            markeredgewidth=0.3 * FIGSIZE_SCALE,
+            markersize=(6.5 if chosen else 2.4) * FIGSIZE_SCALE,
+            zorder=3,
+            clip_on=False,
+        )
+        # Below right of each point; 99 sits next to the one-event line, so directly below.
+        below = q == 99
+        ax.annotate(
+            f"{q:g}",
+            (rejected[i], floor[i]),
+            textcoords="offset points",
+            xytext=(0, -5) if below else (7, -6) if chosen else (4, -4),
+            ha="center" if below else "left",
+            va="top",
+            fontsize=6 * FIGSIZE_SCALE,
+            bbox=dict(boxstyle="square,pad=0.1", facecolor="white", edgecolor="none"),
+            zorder=4,
+        )
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    for axis in (ax.xaxis, ax.yaxis):
+        axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
+        axis.set_major_formatter(StrMethodFormatter("{x:g}"))
+        axis.set_minor_formatter(NullFormatter())
+    ax.set_xlim(*REJECTION_RANGE)
+    visible = (rejected <= REJECTION_RANGE[0]) & (rejected >= REJECTION_RANGE[1])
+    ax.set_ylim(floor[visible].min() / 1.25, floor[visible].max() * 1.4)
+    ax.set_xlabel(f"Expected false rejections in {n_events} events")
+    ax.set_ylabel(f"Floor $X$ [{JSD_UNIT}]")
+    ax.grid(True, which="both", alpha=0.25, linestyle="--")
+    ax.set_axisbelow(True)
+    fig.tight_layout()
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / "criterion-calibration.pdf"
+    fig.savefig(path, dpi=DPI)
+    plt.close(fig)
+    print(f"Saved {path}")
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plots-dir", type=Path, default=PAPER_PLOTS_DIR)
     args = parser.parse_args()
-    plot_reference_variability(pd.read_csv(SEED_PAIR_JSD_FILE), args.plots_dir)
+    pairs = pd.read_csv(SEED_PAIR_JSD_FILE)
+    plot_reference_variability(pairs, args.plots_dir)
+    plot_criterion_calibration(pairs, args.plots_dir)
 
 
 if __name__ == "__main__":
