@@ -187,9 +187,12 @@ def load_bilby_data(waveform: str, base_dir: Path, run_id: str = BILBY_TIMING_RU
                 if "detectors" in res.meta_data["command_line_args"]:
                     data.n_detectors[event] = len(res.meta_data["command_line_args"]["detectors"])
 
-            if hasattr(res, "posterior") and res.posterior is not None:
-                data.ess[event] = len(res.posterior)
+            if hasattr(res, "nested_samples") and res.nested_samples is not None:
+                # Kish ESS of the nested-sampling weights, as for the GPU nested samplers
+                weights = res.nested_samples["weights"].to_numpy()
+                data.ess[event] = float(weights.sum() ** 2 / np.sum(weights**2))
 
+            if hasattr(res, "posterior") and res.posterior is not None:
                 mf_snr_cols = [
                     c for c in res.posterior.columns if c.endswith("_matched_filter_snr")
                 ]
