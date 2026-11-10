@@ -36,6 +36,9 @@ ending in `_PM`.
 `configs/paper.json` specifies the runs and validation settings used for the
 paper. `JIM_CATALOGUE_CONFIG` selects an alternative configuration file, and
 `JIM_CATALOGUE_ROOT` selects an alternative root for input data and results.
+Evidence comparisons use the same Bilby run as the performance comparison,
+selected by `bilby_timing_run`. Posterior validation uses all configured
+`bilby_validation_seeds`.
 
 ## Reproduce the figures and tables
 

@@ -4,7 +4,7 @@
 import os
 
 from scripts.shared.paths import BASE_DIR, comparison_directory, run_directory
-from scripts.shared.settings import BILBY_SEEDS
+from scripts.shared.settings import BILBY_SEEDS, BILBY_TIMING_RUN
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -102,36 +102,25 @@ def evidence_file(event, seed, waveform=WAVEFORM, base_dir=BASE_DIR, run_id=None
     return files[0]
 
 
-def seed_evidence(events):
-    """log_bayes_factor and log_evidence_err of the five runs, one row per (event, seed)."""
+def reference_evidence(events):
+    """Evidence and reported uncertainty from the run selected for performance comparisons."""
     rows = []
     for event in events:
-        for seed in SEEDS:
-            with h5py.File(evidence_file(event, seed), "r") as f:
-                rows.append(
-                    {
-                        "event": event,
-                        "seed": seed,
-                        "ln_b": float(f["log_bayes_factor"][()]),
-                        "ln_b_err": float(f["log_evidence_err"][()]),
-                    }
-                )
-    return pd.DataFrame(rows)
+        with h5py.File(evidence_file(event, REFERENCE_SEED, run_id=BILBY_TIMING_RUN), "r") as f:
+            rows.append(
+                {
+                    "event": event,
+                    "ln_b": float(f["log_bayes_factor"][()]),
+                    "ln_b_err": float(f["log_evidence_err"][()]),
+                }
+            )
+    return pd.DataFrame(rows).set_index("event")
 
 
 def mean_log_likelihood(event):
-    """Posterior mean log-likelihood ratio, averaged over the five runs."""
-    means = []
-    for seed in SEEDS:
-        with h5py.File(evidence_file(event, seed), "r") as f:
-            means.append(f["posterior"]["log_likelihood"][()].mean())
-    return float(np.mean(means))
-
-
-def five_run_evidence(events):
-    """{event: mean ln B} and {event: mean reported error of one run, sigma_Bilby}."""
-    grouped = seed_evidence(events).groupby("event")
-    return grouped.ln_b.mean().to_dict(), grouped.ln_b_err.mean().to_dict()
+    """Posterior mean log-likelihood ratio from the selected reference run."""
+    with h5py.File(evidence_file(event, REFERENCE_SEED, run_id=BILBY_TIMING_RUN), "r") as f:
+        return float(f["posterior"]["log_likelihood"][()].mean())
 
 
 def comparable(value):

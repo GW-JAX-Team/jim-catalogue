@@ -5,9 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from scripts.shared.reference_runs import five_run_evidence
+from scripts.shared.reference_runs import reference_evidence
 from scripts.shared.results import (
-    SamplerData,
     fill_missing_n_detectors,
     get_common_events,
     get_pass_events,
@@ -65,11 +64,11 @@ def prepare_waveform(waveform: str, base_dir: Path, excluded_events: set) -> dic
         print(f"  No common events for {waveform} — skipping.")
         return None
 
-    # XPHM: five Bilby runs, none special (see _apply_five_bilby_runs)
-    five_runs = False
     if waveform == SEED_VALIDATION_WAVEFORM:
-        _apply_five_bilby_runs(sampler_data, bilby_data)
-        five_runs = True
+        _apply_reference_validation(sampler_data)
+        reference = reference_evidence(common_events)
+        bilby_data.log_evidence.update(reference.ln_b.to_dict())
+        bilby_data.log_evidence_err.update(reference.ln_b_err.to_dict())
 
     # Common pass events — intersection of all samplers' pass sets (for comparative plots)
     common_pass_events = get_pass_events(sampler_data, common_events)
@@ -106,15 +105,11 @@ def prepare_waveform(waveform: str, base_dir: Path, excluded_events: set) -> dic
         "common_pass_events": common_pass_events,
         "pass_per_sampler": pass_per_sampler,
         "failed_per_sampler": failed_per_sampler,
-        "five_runs": five_runs,
     }
 
 
-def _apply_five_bilby_runs(sampler_data: dict, bilby_data: SamplerData) -> dict:
-    """For XPHM: pass flags from the 5-seed criterion (seed_validation), each event's JSDs against
-    its closest Bilby run, and the Bilby evidence as the five-run mean, with the mean reported
-    error of the five runs.
-    """
+def _apply_reference_validation(sampler_data: dict) -> None:
+    """Apply the five-seed posterior criterion and each event's closest-reference JSDs."""
     pairs = pd.read_csv(SEED_PAIR_JSD_FILE)
     for sampler, data in sampler_data.items():
         if data is None:
@@ -123,6 +118,3 @@ def _apply_five_bilby_runs(sampler_data: dict, bilby_data: SamplerData) -> dict:
         for event, (passed, seed, _, _) in seed_validation(sampler, pairs).items():
             data.passed[event] = passed
             data.js_divergences[event] = seed_jsds[seed][event]
-    mean_logz, mean_err = five_run_evidence(sorted(set(pairs.event)))
-    bilby_data.log_evidence.update(mean_logz)
-    bilby_data.log_evidence_err.update(mean_err)

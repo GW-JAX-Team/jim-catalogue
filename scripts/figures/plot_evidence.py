@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot evidence offsets against the reference ensemble and the SMC first-step dependence."""
+"""Plot evidence offsets against the selected reference and the SMC first-step dependence."""
 
 import argparse
 from pathlib import Path
@@ -7,7 +7,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
+from matplotlib.ticker import LogFormatterMathtext, LogLocator, NullFormatter
 
 from scripts.shared.paths import BASE_DIR
 from scripts.shared.plot_style import (
@@ -24,18 +24,12 @@ from scripts.shared.results import (
 
 apply_prd_style()
 
-# The criterion varies by waveform; this label applies to every marked event.
-_OUTSIDE_CRITERION_LABEL = "Outside validation criterion"
-
 
 def plot_evidence_histograms(
     sampler_data: dict,
     bilby_data: SamplerData,
     common_events: list,
     output_dir: Path,
-    n_events: int = None,
-    pass_per_sampler: dict = None,
-    five_runs: bool = False,
 ):
     """Histogram comparison of log-evidence estimates vs Bilby (dynesty)."""
     print("\nPlotting evidence histograms...")
@@ -66,12 +60,7 @@ def plot_evidence_histograms(
             rel_delta_logz = []
             delta_err = []
 
-            sampler_events = (
-                [e for e in common_events if e in pass_per_sampler[sampler]]
-                if (pass_per_sampler and sampler in pass_per_sampler)
-                else common_events
-            )
-            for event in sampler_events:
+            for event in common_events:
                 if event not in d.log_evidence or event not in bilby_ev:
                     continue
                 bv = bilby_ev[event]
@@ -80,15 +69,10 @@ def plot_evidence_histograms(
                 se = d.log_evidence_err.get(event)
 
                 delta_logz.append(sv - bv)
-                if five_runs:
+                if be is not None and be > 0:
                     rel_delta_logz.append((sv - bv) / be)
-                    if se is not None:
-                        delta_err.append(se / be)
-                    continue
-                if abs(bv) > 1e-10:
-                    rel_delta_logz.append((sv - bv) / abs(bv))
                 if be is not None and se is not None:
-                    delta_err.append(se - be)
+                    delta_err.append(se / be)
 
             if not delta_logz:
                 continue
@@ -134,35 +118,18 @@ def plot_evidence_histograms(
                     label=label if ax is ax_top else None,
                 )
 
-        # No explicit fontsize= here: this figure ends up shrunk to roughly a
         for ax in (ax_top, ax_mid, ax_bot):
             # The uncertainty ratio is compared with 1, everything else with 0
-            reference = 1 if (ax is ax_bot and five_runs) else 0
+            reference = 1 if ax is ax_bot else 0
             ax.axvline(reference, color="k", lw=1.0, linestyle="--", alpha=0.6)
             ax.set_ylabel("Counts")
             ax.grid(True, alpha=0.3, linestyle="--", axis="x")
 
         ax_top.set_xlabel(r"$\ln \mathcal{Z}_\mathrm{GPU} - \ln \mathcal{Z}_\mathrm{ref}$")
-        if five_runs:
-            ax_mid.set_xlabel(r"$\Delta\ln \mathcal{Z}\;/\;\sigma_\mathrm{ref}$")
-            ax_bot.set_xlabel(r"$\sigma_\mathrm{GPU}\;/\;\sigma_\mathrm{ref}$")
-        else:
-            ax_mid.set_xlabel(r"$\Delta\ln \mathcal{Z}\;/\;|\ln \mathcal{Z}_\textsc{Bilby}|$")
-            ax_bot.set_xlabel(r"$\Delta\sigma[\ln \mathcal{Z}]$")
+        ax_mid.set_xlabel(r"$\Delta\ln \mathcal{Z}\;/\;\sigma_\mathrm{ref}$")
+        ax_bot.set_xlabel(r"$\sigma_\mathrm{GPU}\;/\;\sigma_\mathrm{ref}$")
 
         ax_top.legend(loc="best")
-
-        if n_events is not None:
-            ax_top.text(
-                0.99,
-                0.99,
-                f"N = {n_events} events",
-                transform=ax_top.transAxes,
-                ha="right",
-                va="top",
-                style="italic",
-                color="gray",
-            )
 
         fig.tight_layout()
         out = output_dir / f"evidence-hist-{suffix}-xphm-all.pdf"
@@ -172,11 +139,11 @@ def plot_evidence_histograms(
 
 
 def plot_smc_first_step(steps: pd.DataFrame, output_dir: Path) -> Path:
-    """SMC evidence deficit against the first tempering step (smc_first_step_table)."""
+    """Absolute SMC evidence offset against beta_1 <ln L> for every passing event."""
     fig, ax = plt.subplots(figsize=FIGSIZE)
     ax.scatter(
         steps.first_step,
-        -steps.offset,
+        steps.offset.abs(),
         s=(2.2 * FIGSIZE_SCALE) ** 2,
         color=COLORS["blackjax-smc"],
         alpha=0.85,
@@ -184,12 +151,16 @@ def plot_smc_first_step(steps: pd.DataFrame, output_dir: Path) -> Path:
     )
     ax.set_xscale("log")
     ax.set_yscale("log")
-    for axis in (ax.xaxis, ax.yaxis):
-        axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
-        axis.set_major_formatter(StrMethodFormatter("{x:g}"))
+    for axis, values, set_limits in (
+        (ax.xaxis, steps.first_step, ax.set_xlim),
+        (ax.yaxis, steps.offset.abs(), ax.set_ylim),
+    ):
+        set_limits(10 ** np.floor(np.log10(values.min())), 10 ** np.ceil(np.log10(values.max())))
+        axis.set_major_locator(LogLocator(base=10, subs=(1,)))
+        axis.set_major_formatter(LogFormatterMathtext())
         axis.set_minor_formatter(NullFormatter())
     ax.set_xlabel(r"$\beta_1 \langle\ln\mathcal{L}\rangle$")
-    ax.set_ylabel(r"$\ln\mathcal{Z}_\mathrm{ref} - \ln\mathcal{Z}_\mathrm{SMC}$")
+    ax.set_ylabel(r"$|\ln\mathcal{Z}_\mathrm{SMC} - \ln\mathcal{Z}_\mathrm{ref}|$")
     ax.grid(True, which="both", alpha=0.25, linestyle="--")
     ax.set_axisbelow(True)
     fig.tight_layout()
@@ -217,8 +188,6 @@ def main():
         prep["bilby_data"],
         prep["common_events"],
         args.plots_dir,
-        pass_per_sampler=None,
-        five_runs=True,
     )
     plot_smc_first_step(smc_first_step_table(prep["common_events"]), args.plots_dir)
 

@@ -22,9 +22,9 @@ from scripts.shared.reference_runs import (
     event_rng,
     load_runs,
     mean_log_likelihood,
-    seed_evidence,
+    reference_evidence,
 )
-from scripts.shared.results import load_bilby_data, load_sampler_data
+from scripts.shared.results import load_sampler_data
 from scripts.shared.settings import (
     JSD_FIXED_PERCENTILE,
     JSD_NOISE_FACTOR,
@@ -137,21 +137,6 @@ def validation(pairs: pd.DataFrame, events: list) -> tuple[dict, list]:
     return by_sampler, failures
 
 
-def bilby_evidence(events: list) -> pd.DataFrame:
-    """bilby_seed_jsd.seed_evidence, checked against load_bilby_data for the selected baseline."""
-    table = seed_evidence(events)
-
-    reference = load_bilby_data(WAVEFORM, BASE_DIR).log_evidence
-    baseline = table[table.seed == REFERENCE_SEED].set_index("event").ln_b
-    worst = max(abs(baseline[e] - reference[e]) for e in events)
-    if worst > 1e-8:
-        raise RuntimeError(
-            f"selected baseline log_bayes_factor differs from load_bilby_data by up to {worst}"
-        )
-    print(f"Selected baseline ln B agrees with load_bilby_data to {worst:.1e}")
-    return table
-
-
 def smc_first_step(event: str) -> float:
     path = (
         BASE_DIR
@@ -167,12 +152,11 @@ def smc_first_step(event: str) -> float:
 
 
 def smc_first_step_table(events: list) -> pd.DataFrame:
-    """SMC offset from the five-run mean ln Z and first-step size beta_1 <ln L>, for the events
-    within the validation criterion."""
+    """SMC offset and beta_1 <ln L> against the selected run, for events passing validation."""
     sampler = "blackjax-smc"
     passed = seed_validation_passed(sampler, pd.read_csv(SEED_PAIR_JSD_FILE))
     events = [e for e in events if passed[e]]
-    reference = bilby_evidence(events).groupby("event").ln_b.mean()
+    reference = reference_evidence(events).ln_b
     data = load_sampler_data(sampler, SAMPLER_RUN_IDS[sampler], WAVEFORM, BASE_DIR)
     return pd.DataFrame(
         {
@@ -184,20 +168,17 @@ def smc_first_step_table(events: list) -> pd.DataFrame:
 
 
 def evidence_lines(events: list) -> list[str]:
-    bilby = bilby_evidence(events).groupby("event")
-    mean, scatter = bilby.ln_b.mean(), bilby.ln_b.std(ddof=1)
-    reported = bilby.ln_b_err.mean()
+    bilby = reference_evidence(events)
+    reference, reported = bilby.ln_b, bilby.ln_b_err
     lines = [
         _newcommand(r"\valBilbyLogzReportedErrMedian", _fmt(reported.median())),
-        _newcommand(r"\valBilbyLogzSeedStdMedian", _fmt(scatter.median())),
-        _newcommand(r"\valBilbyLogzScatterToReportedMedian", _fmt((scatter / reported).median())),
     ]
     for sampler in EVIDENCE_SAMPLERS:
         data = load_sampler_data(sampler, SAMPLER_RUN_IDS[sampler], WAVEFORM, BASE_DIR)
         have = [e for e in events if e in data.log_evidence]
         if len(have) != len(events):
             print(f"  Warning: {sampler}: no logZ for {sorted(set(events) - set(have))}")
-        offset = pd.Series({e: data.log_evidence[e] - mean[e] for e in have})
+        offset = pd.Series({e: data.log_evidence[e] - reference[e] for e in have})
         median, q25, q75 = offset.median(), offset.quantile(0.25), offset.quantile(0.75)
         prefix = r"\valXphm" + SAMPLER_MACRO_KEY[sampler] + "LogzOffset"
         lines += [
