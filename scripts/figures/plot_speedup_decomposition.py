@@ -11,8 +11,10 @@ import pandas as pd
 import seaborn as sns
 from curved_text import curved_text
 from matplotlib.lines import Line2D
+from matplotlib.ticker import StrMethodFormatter
 
 from scripts.shared.paths import BASE_DIR
+from scripts.shared.performance import ESS_SPEEDUP_SAMPLERS
 from scripts.shared.plot_style import COLORS, FIGSIZE, FIGSIZE_SCALE, SAMPLER_NAMES, apply_prd_style
 from scripts.shared.results import (
     get_common_events,
@@ -77,6 +79,7 @@ WF_COLORS = {
 }
 
 _DECOMP_XLABEL = r"Likelihood evaluation count ratio"
+_DECOMP_ESS_XLABEL = r"Likelihood evaluations per ESS ratio"
 _DECOMP_YLABEL = r"Per-evaluation speedup"
 
 
@@ -162,6 +165,8 @@ def collect_data(
                                 "per_eval_ratio": M_bilby / M,
                             }
                         )
+                    if event in data.ess and event in bilby_data.ess:
+                        rec["ess_ratio"] = data.ess[event] / bilby_data.ess[event]
 
                 records.append(rec)
 
@@ -227,12 +232,12 @@ def _draw_reference_lines(ax):
     ax.axhline(1, color="k", lw=_REF_LINE_WIDTH, linestyle="--", alpha=0.4)
 
 
-def _decomp_ax_style(ax, xlim, ylim):
+def _decomp_ax_style(ax, xlim, ylim, xlabel=_DECOMP_XLABEL):
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlim(*xlim)
     ax.set_ylim(*ylim)
-    ax.set_xlabel(_DECOMP_XLABEL)
+    ax.set_xlabel(xlabel)
     ax.set_ylabel(_DECOMP_YLABEL)
     ax.grid(True, alpha=0.25, which="both", linestyle="--")
 
@@ -276,12 +281,19 @@ def _draw_speedup_lines(ax, xlim, ylim, params):
         )
 
 
-def plot_speedup_medians(df: pd.DataFrame, plots_dir: Path) -> None:
-    """Decomposition plot of per-(waveform, sampler) medians — the paper figure."""
+def plot_speedup_medians(df: pd.DataFrame, plots_dir: Path, per_ess: bool = False) -> None:
+    """Decomposition plot of per-(waveform, sampler) medians — the paper figure.
+
+    With per_ess, the horizontal axis counts likelihood evaluations per effective sample, so the
+    diagonals mark constant speedup per ESS; only samplers with Bilby's Kish ESS are shown.
+    """
     df_dec = df.dropna(subset=["eval_ratio", "per_eval_ratio"]).copy()
     df_dec = df_dec[df_dec["waveform"].isin(MEDIANS_WAVEFORMS)]
     # x of the decomposition axes is N_JAX / N_dynesty = 1 / eval_ratio.
     df_dec["x"] = 1.0 / df_dec["eval_ratio"]
+    if per_ess:
+        df_dec = df_dec[df_dec["sampler"].isin(ESS_SPEEDUP_SAMPLERS)].dropna(subset=["ess_ratio"])
+        df_dec["x"] /= df_dec["ess_ratio"]
     df_dec["y"] = df_dec["per_eval_ratio"]
     summ = df_dec.groupby(["waveform", "sampler"])[["x", "y"]].quantile([0.25, 0.5, 0.75]).unstack()
 
@@ -354,12 +366,17 @@ def plot_speedup_medians(df: pd.DataFrame, plots_dir: Path) -> None:
     ylim = _tight_log_limits(summ[("y", 0.25)], summ[("y", 0.75)], pad_factor=1.3)
     params = _DECOMP_PARAMS["medians"]
     _draw_reference_lines(ax)
-    _decomp_ax_style(ax, xlim, ylim)
+    _decomp_ax_style(ax, xlim, ylim, _DECOMP_ESS_XLABEL if per_ess else _DECOMP_XLABEL)
+    if per_ess:
+        # The narrow x-range gives only minor ticks; label them as plain numbers.
+        ax.xaxis.set_major_formatter(StrMethodFormatter("{x:g}"))
+        ax.xaxis.set_minor_formatter(StrMethodFormatter("{x:g}"))
     _draw_speedup_lines(ax, xlim, ylim, params)
     ax.legend(handles=legend_handles, loc="lower right")
 
     fig.tight_layout()
-    out = plots_dir / "speedup-decomposition-medians.pdf"
+    suffix = "-per-ess" if per_ess else ""
+    out = plots_dir / f"speedup-decomposition-medians{suffix}.pdf"
     plt.savefig(out, dpi=DPI)
     plt.close()
     print(f"Saved {out}")
@@ -379,9 +396,9 @@ def main():
     parser.add_argument("--plots-dir", type=Path, default=PAPER_PLOTS_DIR)
     args = parser.parse_args()
     args.plots_dir.mkdir(parents=True, exist_ok=True)
-    plot_speedup_medians(
-        collect_data(BASE_DIR, WAVEFORMS, SAMPLER_RUN_IDS, pass_only=False), args.plots_dir
-    )
+    df = collect_data(BASE_DIR, WAVEFORMS, SAMPLER_RUN_IDS, pass_only=False)
+    plot_speedup_medians(df, args.plots_dir)
+    plot_speedup_medians(df, args.plots_dir, per_ess=True)
 
 
 if __name__ == "__main__":

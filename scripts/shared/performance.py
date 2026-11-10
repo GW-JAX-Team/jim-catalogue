@@ -37,7 +37,12 @@ METRIC_MACRO_KEY = {
     "per_eval_speedup": "PerEvalSpeedup",
     "n_likelihood_ratio": "NLikelihoodRatio",
     "ess_ratio": "EssRatio",
+    "ess_speedup": "EssSpeedup",
 }
+
+# Samplers whose ESS uses the same Kish estimator as Bilby, so a speedup per effective sample
+# compares like with like.
+ESS_SPEEDUP_SAMPLERS = ("blackjax-ns-aw", "blackjax-nss")
 
 ROLE_MACRO_KEY = {
     "median": "Median",
@@ -75,6 +80,7 @@ TABLE_METRICS: tuple[tuple[str, str], ...] = (
     ("per_eval_speedup", "max"),
     ("n_likelihood_ratio", "min"),
     ("ess_ratio", "max"),
+    ("ess_speedup", "max"),
 )
 
 
@@ -118,6 +124,7 @@ def _summary_rows(sampler_data: dict, bilby_data, events: list) -> list[dict]:
         nl_ratios: list = []
         per_eval_speedups: list = []
         ess_ratios: list = []
+        ess_speedups: list = []
 
         for event in events:
             bt = bilby_times[event]
@@ -131,6 +138,8 @@ def _summary_rows(sampler_data: dict, bilby_data, events: list) -> list[dict]:
             nl_ratios.append(se / be)
             per_eval_speedups.append((bt / be) / (st / se))
             ess_ratios.append(sess / bess)
+            if sampler in ESS_SPEEDUP_SAMPLERS:
+                ess_speedups.append((bt / bess) / (st / sess))
 
         # Runtime highlights: the slowest reference event and the largest sampler speedup.
         slowest_event_name = max(events, key=lambda e: bilby_times[e])
@@ -146,6 +155,7 @@ def _summary_rows(sampler_data: dict, bilby_data, events: list) -> list[dict]:
         nl_med, nl_up, nl_lo = _stats(nl_ratios)
         pe_med, pe_up, pe_lo = _stats(per_eval_speedups)
         ess_med, ess_up, ess_lo = _stats(ess_ratios)
+        es_med, es_up, es_lo = _stats(ess_speedups)
         row = {
             "sampler": sampler,
             "runtime_speedup_median": rt_med,
@@ -160,6 +170,9 @@ def _summary_rows(sampler_data: dict, bilby_data, events: list) -> list[dict]:
             "ess_ratio_median": ess_med,
             "ess_ratio_upper": ess_up,
             "ess_ratio_lower": ess_lo,
+            "ess_speedup_median": es_med,
+            "ess_speedup_upper": es_up,
+            "ess_speedup_lower": es_lo,
             "slowest_event_name": slowest_event_name,
             "slowest_event_bilby_hours": slowest_event_bilby_hours,
             "slowest_event_bilby_days": slowest_event_bilby_hours / 24.0,

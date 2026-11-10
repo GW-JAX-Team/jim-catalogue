@@ -6,6 +6,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
+from matplotlib.lines import Line2D
 
 from scripts.shared.kde import JSD_UNIT
 from scripts.shared.paths import BASE_DIR
@@ -17,6 +19,8 @@ from scripts.shared.plot_style import (
     SAMPLER_NAMES,
     apply_prd_style,
 )
+from scripts.shared.settings import SEED_PAIR_JSD_FILE
+from scripts.shared.validation import seed_fixed_threshold
 
 apply_prd_style()
 
@@ -30,8 +34,9 @@ def plot_js_divergence_violins(
     common_events,
     output_dir,
     n_events=None,
+    floor=None,
 ):
-    """Plot JS divergence distributions with violin plots."""
+    """Plot JS divergence distributions with violin plots, with the floor X as a dashed line."""
     print("\nPlotting JS divergence violin plots...")
 
     # Combine all sampler data (exclude bilby since it's the reference)
@@ -111,10 +116,13 @@ def plot_js_divergence_violins(
     _FLIER_MARKERSIZE = 3
     _FLIER_EDGEWIDTH = 0.5
     _SEPARATOR_LINEWIDTH = 1.0
+    _FLOOR_LINEWIDTH = 1.2
 
     # Create figure (flipped dimensions for horizontal layout)
     fig, ax = plt.subplots(figsize=(max(12, n_cols * 0.8), 8))
     ax.set_axisbelow(True)
+    if floor is not None:
+        ax.axhline(floor, color="0.35", linestyle="--", linewidth=_FLOOR_LINEWIDTH, zorder=1)
 
     # X positions for each parameter (with spacing)
     param_spacing = 1.5  # Space between parameter groups
@@ -190,12 +198,18 @@ def plot_js_divergence_violins(
         )
         for s in samplers_with_data
     ]
+    if floor is not None:
+        legend_elements.append(
+            Line2D(
+                [], [], color="0.35", linestyle="--", linewidth=_FLOOR_LINEWIDTH, label="Floor $X$"
+            )
+        )
     # Placed above the axes as a horizontal row rather than inside a corner:
     ax.legend(
         handles=legend_elements,
         loc="lower center",
         bbox_to_anchor=(0.5, 1.0),
-        ncol=len(samplers_with_data),
+        ncol=len(legend_elements),
         fontsize=_LEGEND_FONTSIZE,
     )
 
@@ -240,6 +254,8 @@ def main():
         prep["bilby_data"],
         prep["common_events"],
         args.plots_dir,
+        # The floor at the default sample size; the matched-size floors differ by < 1 mbit.
+        floor=seed_fixed_threshold(pd.read_csv(SEED_PAIR_JSD_FILE), "default"),
     )
 
 
