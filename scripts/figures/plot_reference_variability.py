@@ -126,7 +126,7 @@ def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
         ax.grid(True, which="both", alpha=0.25, linestyle="--")
         ax.set_axisbelow(True)
     fig.align_ylabels((ax_param, ax_event))
-    fig.subplots_adjust(top=0.98, bottom=0.09, left=0.15, right=0.97)
+    fig.subplots_adjust(top=0.98, bottom=0.10, left=0.12, right=0.97)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / "bilby-pair-jsd.pdf"

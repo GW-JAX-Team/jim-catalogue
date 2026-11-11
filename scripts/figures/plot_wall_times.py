@@ -110,10 +110,11 @@ def plot_wall_time(
     # Shared y-limit across all rows (so bar heights are directly
     max_count = max(np.histogram(hours[key], bins=bins)[0].max() for key in rows)
 
+    height = FIGSIZE[1] * max(len(rows), 4) / len(ROW_ORDER)
     fig, axes = plt.subplots(
         len(rows),
         1,
-        figsize=(FIGSIZE[0], FIGSIZE[1] * max(len(rows), 4) / len(ROW_ORDER)),
+        figsize=(FIGSIZE[0], height),
         sharex=True,
         sharey=True,
         gridspec_kw={"hspace": 0.25},
@@ -165,7 +166,9 @@ def plot_wall_time(
 
     fig.align_ylabels(axes)
     # fig.tight_layout() silently no-ops here (it warns that these Axes
-    fig.subplots_adjust(top=0.97, bottom=0.11, left=0.14, right=0.97)
+    # Fixed top and bottom margins in inches, so shorter versions keep room for the x-label.
+    scale = FIGSIZE[1] / height
+    fig.subplots_adjust(top=1 - 0.03 * scale, bottom=0.11 * scale, left=0.12, right=0.97)
     out = plots_dir / filename
     plt.savefig(out, dpi=DPI)
     plt.close()

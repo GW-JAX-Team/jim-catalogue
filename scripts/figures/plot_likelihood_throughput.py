@@ -231,7 +231,7 @@ def _plot_likelihood_speedup_panels(
     axes[len(axes) // 2].set_ylabel(r"Speedup over one CPU core")
     axes[-1].set_xlabel(X_LABEL)
     fig.align_ylabels(axes)
-    fig.subplots_adjust(top=0.98, bottom=0.09, left=0.15, right=0.97)
+    fig.subplots_adjust(top=0.98, bottom=0.09, left=0.13, right=0.97)
     out = plots_dir / "batch-scaling-likelihood-speedup.pdf"
     plt.savefig(out, dpi=150)
     plt.close()
@@ -333,7 +333,7 @@ def _plot_likelihood_parity_panels(
     axes[len(axes) // 2].set_ylabel(r"Speedup over one CPU core")
     axes[-1].set_xlabel(X_LABEL)
     fig.align_ylabels(axes)
-    fig.subplots_adjust(top=0.98, bottom=0.09, left=0.15, right=0.97)
+    fig.subplots_adjust(top=0.98, bottom=0.09, left=0.13, right=0.97)
     out = plots_dir / "batch-scaling-likelihood-parity.pdf"
     plt.savefig(out, dpi=150)
     plt.close()
