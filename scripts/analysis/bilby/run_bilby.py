@@ -3,6 +3,7 @@
 import argparse
 import re
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -27,18 +28,26 @@ def prepare_config(
     base_dir: Path,
     environment: str | None = None,
     partition: str | None = None,
+    distance_marginalization: bool = False,
 ) -> tuple[Path, str]:
     waveform_dir = waveform + ("_PM" if phase_marginalization else "")
     run = run_directory(waveform_dir, "bilby", run_id, base_dir)
     text = (config_dir / f"{event}_config.ini").read_text()
     # Resolve portable paths in the committed templates for bilby_pipe's working directory.
     text = text.replace("${REPO_ROOT}", str(base_dir.resolve()))
-    for key, value in {
+    settings = {
         "outdir": run / event,
         "sampling-seed": seed,
         "waveform-approximant": waveform,
         "phase-marginalization": str(phase_marginalization),
-    }.items():
+    }
+    if distance_marginalization:
+        settings["distance-marginalization"] = "True"
+        # Built before launch by distance_lookup.py, so runs launched together do not share one.
+        settings["distance-marginalization-lookup-table"] = (
+            run / event / "distance_marginalization_lookup.npz"
+        )
+    for key, value in settings.items():
         text = update_setting(text, key, value)
     text = re.sub(r"^scheduler-env\s*=.*\n?", "", text, flags=re.M)
     scheduler = re.search(r"^scheduler-args\s*=\s*(.*)$", text, flags=re.M)
@@ -70,6 +79,7 @@ def main() -> None:
     parser.add_argument("--run-id", help="Default: seed_<seed>")
     parser.add_argument("--waveform", default="IMRPhenomXPHM")
     parser.add_argument("--phase-marginalization", action="store_true")
+    parser.add_argument("--distance-marginalization", action="store_true")
     parser.add_argument("--events", nargs="+")
     parser.add_argument("--base-dir", type=Path, default=BASE_DIR)
     parser.add_argument("--config-dir", type=Path)
@@ -94,6 +104,7 @@ def main() -> None:
     events = args.events or (args.base_dir / "configs/event_list.txt").read_text().split()
     run_id = args.run_id or f"seed_{args.seed}"
     waveform_dir = args.waveform + ("_PM" if args.phase_marginalization else "")
+    commands = []
     for event in events:
         path, text = prepare_config(
             event,
@@ -105,6 +116,7 @@ def main() -> None:
             args.base_dir,
             args.environment,
             args.partition,
+            args.distance_marginalization,
         )
         if args.reference_run:
             from scripts.analysis.bilby.estimate_time_limits import estimate_limit
@@ -121,8 +133,19 @@ def main() -> None:
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-        if args.prepare_jobs or args.submit:
-            subprocess.run(command, cwd=args.base_dir, check=True)
+        commands.append(command)
+    if not (args.prepare_jobs or args.submit):
+        return
+    if args.distance_marginalization:
+        python = Path(shutil.which(args.bilby_pipe)).with_name("python")
+        configs = [command[1] for command in commands]
+        subprocess.run(
+            [str(python), "-m", "scripts.analysis.bilby.distance_lookup", *configs],
+            cwd=args.base_dir,
+            check=True,
+        )
+    for command in commands:
+        subprocess.run(command, cwd=args.base_dir, check=True)
 
 
 if __name__ == "__main__":

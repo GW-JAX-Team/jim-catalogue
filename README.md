@@ -108,6 +108,20 @@ python -m scripts.analysis.bilby.run_bilby --seed 177 --events GW150914_095045
 Add `--prepare-jobs` to generate bilby_pipe job files or `--submit` to submit
 them. The launcher resolves `${REPO_ROOT}` in the configuration templates.
 
+The distance-marginalised repeats use `--distance-marginalization` and run IDs
+such as `distmarg_seed_177`:
+
+```bash
+python -m scripts.analysis.bilby.run_bilby --seed 177 --run-id distmarg_seed_177 \
+    --distance-marginalization --events GW150914_095045 --submit
+```
+
+Before calling bilby_pipe, the launcher builds each run's distance lookup table
+with `scripts.analysis.bilby.distance_lookup`, using the Python next to
+`--bilby-pipe`. The table depends only on the distance prior, so each distinct
+prior is built once and reused across run IDs. Sampler comparisons use the
+`seed_<seed>` runs.
+
 Prepare a Jim job array and check an existing run with:
 
 ```bash
