@@ -199,7 +199,13 @@ _DECOMP_PARAMS = {
     "smp_nss": dict(_DEFAULT_DECOMP_PARAMS),
     # Centred labels: with "end" anchoring, labels on the short corner segments of this plot sit
     # visibly off-centre.
-    "medians": {**_DEFAULT_DECOMP_PARAMS, "label_pos": 0.5, "label_anchor": "center"},
+    "medians": {
+        **_DEFAULT_DECOMP_PARAMS,
+        "label_pos": 0.5,
+        "label_anchor": "center",
+        # Keep the 1x label clear of the legend in the lower-right corner.
+        "label_pos_by_n": {1.0: 0.09, 10.0: 0.41, 100.0: 0.43},
+    },
 }
 
 # Multiplicative padding applied to the tight [min, max] of each plot's own data to get its axis
@@ -272,7 +278,7 @@ def _draw_speedup_lines(ax, xlim, ylim, params):
             x_seg,
             y_seg,
             f"{n:g}" + r"$\times$",
-            pos=params["label_pos"],
+            pos=params.get("label_pos_by_n", {}).get(float(n), params["label_pos"]),
             anchor=params["label_anchor"],
             offset=params["label_offset"],
             color="gray",
