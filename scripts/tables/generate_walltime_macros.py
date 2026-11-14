@@ -6,6 +6,7 @@ performance tables. See scripts/shared/catalogue_walltime.py for the scheduling.
 """
 
 import argparse
+import math
 import re
 from pathlib import Path
 
@@ -36,6 +37,9 @@ TARGET_HOURS = {
     "TwentyFourHours": 24,
     "FifteenHours": 15,
 }
+
+# Relative slack so that an exact core count is not rounded up by floating-point error.
+_TOLERANCE = 1e-9
 
 # Column order follows Table I.
 COLUMN_ORDER = ("Bilby", "blackjax-ns-aw", "blackjax-nss", "flowmc", "blackjax-smc")
@@ -95,6 +99,7 @@ def macro_lines(hours: dict[str, np.ndarray], cores: int) -> list[str]:
         f"% Bilby runs use {cores} CPU cores each; GPU-sampler runs use one GPU each.",
         "% \\valWalltime<Row>Label: the row's wall time with its unit.",
         "% \\cellWalltime<Row><Column>: cores (Bilby) or GPUs needed, -- if unreachable.",
+        "% \\cellWalltime<Row>BilbyIdeal: Bilby core-hours / target, rounded up.",
         _newcommand("valWalltimeBilbyCoresPerRun", str(cores)),
     ]
     for row, target in TARGET_HOURS.items():
@@ -103,6 +108,10 @@ def macro_lines(hours: dict[str, np.ndarray], cores: int) -> list[str]:
             n_slots = slots_needed(hours[column], target)
             cell = "--" if n_slots is None else f"\\num{{{_units(column, n_slots, cores)}}}"
             lines.append(_newcommand(f"cellWalltime{row}{_macro_key(column)}", cell))
+        # Bilby cores if its total core-hours could be spread evenly over any number of
+        # cores, as if every run scaled perfectly with cores.
+        ideal = math.ceil(cores * float(np.sum(hours["Bilby"])) / target - _TOLERANCE)
+        lines.append(_newcommand(f"cellWalltime{row}BilbyIdeal", f"\\num{{{ideal}}}"))
     # Shortest possible wall time: the sampling time of the slowest event.
     for column in COLUMN_ORDER:
         longest = float(np.max(hours[column]))
@@ -125,6 +134,22 @@ def report_gaps(hours: dict[str, np.ndarray]) -> None:
     print(f"Largest gap between schedule and lower bound: {100 * worst:.1f}%")
 
 
+def check_minimal(hours: dict[str, np.ndarray]) -> None:
+    """Fail unless every table entry is the fewest slots any schedule could use.
+
+    With one slot fewer, even the lower bound max(total / n, longest) exceeds the target,
+    so the caption can state that the entries are the minimum, not just what LPT gives.
+    """
+    for row, target in TARGET_HOURS.items():
+        for column in COLUMN_ORDER:
+            n_slots = slots_needed(hours[column], target)
+            if n_slots is None or n_slots == 1:
+                continue
+            if wall_time_lower_bound(hours[column], n_slots - 1) <= target:
+                raise ValueError(f"{row} {column}: {n_slots} slots is not provably minimal")
+    print("Every table entry is the fewest slots possible for its target.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -137,6 +162,7 @@ def main() -> None:
     cores = bilby_cores_per_run(BASE_DIR)
     hours = run_hours(BASE_DIR)
     report_gaps(hours)
+    check_minimal(hours)
     args.tex_dir.mkdir(parents=True, exist_ok=True)
     out = args.tex_dir / "walltime.tex"
     out.write_text("\n".join(macro_lines(hours, cores)) + "\n")
