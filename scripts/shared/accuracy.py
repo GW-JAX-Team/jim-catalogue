@@ -458,7 +458,11 @@ def failure_table(failures: list) -> list[str]:
             for p in failure["params"]
         )
         worst = failure["params"][0]
-        binding = "$X$" if worst["binding"] == "X" else ("$N$" if JSD_NOISE_FACTOR == 1 else "$kN$")
+        binding = (
+            r"$D_{\mathrm{floor}}$"
+            if worst["binding"] == "X"
+            else (r"$D^{\max}$" if JSD_NOISE_FACTOR == 1 else r"$kD^{\max}$")
+        )
         lines.append(
             f"{SAMPLER_NAMES[failure['sampler']]} & {_escape_tex_event_name(failure['event'])} & "
             f"{params} & {worst['ratio']:.2f} & {binding} \\\\"

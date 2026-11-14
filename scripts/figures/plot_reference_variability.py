@@ -55,7 +55,7 @@ def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
     event_max = default.groupby("event").jsd_mbits.max()
     lines = (
         (FIXED_THRESHOLD, ":", None),
-        (seed_fixed_threshold(pairs, "default"), "--", "Floor $X$"),
+        (seed_fixed_threshold(pairs, "default"), "--", r"$D_{\mathrm{floor}}$"),
     )
     color = COLORS["bilby"]
 
@@ -137,7 +137,7 @@ def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
 
 
 def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
-    """Floor X against the expected false rejections of a perfect sampler, the held-out
+    """Floor D_floor against the expected false rejections of a perfect sampler, the held-out
     reference runs, at the default posterior size; one step per scanned percentile."""
     apply_prd_style()
     n_events = pairs.event.nunique()
@@ -189,7 +189,7 @@ def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
     visible = (rejected <= REJECTION_RANGE[0]) & (rejected >= REJECTION_RANGE[1])
     ax.set_ylim(floor[visible].min() / 1.25, floor[visible].max() * 1.4)
     ax.set_xlabel(f"Expected false rejections in {n_events} events")
-    ax.set_ylabel(f"Floor $X$ [{JSD_UNIT}]")
+    ax.set_ylabel(rf"$D_{{\mathrm{{floor}}}}$ [{JSD_UNIT}]")
     ax.grid(True, which="both", alpha=0.25, linestyle="--")
     ax.set_axisbelow(True)
     fig.tight_layout()

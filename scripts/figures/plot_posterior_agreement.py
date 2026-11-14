@@ -201,7 +201,7 @@ def plot_js_divergence_violins(
     if floor is not None:
         legend_elements.append(
             Line2D(
-                [], [], color="0.35", linestyle="--", linewidth=_FLOOR_LINEWIDTH, label="Floor $X$"
+                [], [], color="0.35", linestyle="--", linewidth=_FLOOR_LINEWIDTH, label=r"$D_{\mathrm{floor}}$"
             )
         )
     # Placed above the axes as a horizontal row rather than inside a corner:
