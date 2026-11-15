@@ -418,7 +418,7 @@ All spin parameters use **hardcoded** priors:
 | Parameter | Bilby Format | LALInference Format |
 |-----------|--------------|---------------------|
 | `luminosity_distance` | `PowerLaw(min, max, alpha)` from `priors/analytic/luminosity_distance` | `PowerLaw(min=10, max, alpha=2.0)` from `config_file/engine/distance-max` |
-| `geocent_time` | `Uniform(min, max)` from `priors/analytic/geocent_time` | `Uniform(trigger_time-0.1, trigger_time+0.1)` hardcoded |
+| `geocent_time` or `<ifo>_time` | `Uniform(min, max)` from `priors/analytic/<ifo>_time`, else `priors/analytic/geocent_time` | `Uniform(trigger_time-0.1, trigger_time+0.1)` hardcoded |
 
 **Other extrinsic parameters (hardcoded):**
 - `theta_jn`: `Sine(0, π)` - inclination angle
@@ -468,7 +468,7 @@ Used for multi-detector events analyzed in detector coordinates:
 9. `phi_12` - Spin precession phase
 10. `phi_jl` - Spin-orbit coupling phase
 11. `luminosity_distance` - Luminosity distance
-12. `geocent_time` - Coalescence time at geocenter
+12. `geocent_time` - Coalescence time at geocenter (`<ifo>_time` for a detector time reference)
 13. `theta_jn` - Inclination angle
 14. `psi` - Polarization angle
 15. `phase` - Coalescence phase

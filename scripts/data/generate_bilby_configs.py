@@ -423,11 +423,20 @@ def parse_prior_bounds(prior_str: str) -> dict[str, Any]:
     return result
 
 
+def time_reference_of(config_params: dict) -> str:
+    """Time reference of the source analysis; geocent when it is not set."""
+    value = config_params.get("time-reference", None)
+    if value is None or str(value).strip() in ("", "None", "none"):
+        return "geocent"
+    return str(value).strip()
+
+
 def generate_prior_dict(
     priors_from_h5: dict[str, str],
     trigger_time: float,
     is_lalinference: bool = False,
     reference_frame: str = "sky",
+    time_reference: str = "geocent",
 ) -> str:
     """Generate inline prior-dict string for config file."""
     lines = ["prior-dict = {"]
@@ -479,20 +488,24 @@ def generate_prior_dict(
             f"  luminosity_distance = Uniform(minimum={dl_min}, maximum={dl_max}, name='luminosity_distance', latex_label='$d_L$', unit='Mpc'),"
         )
 
-    # geocent_time: HARDCODE for LALInference, extract bounds for Bilby
+    # Time prior: HARDCODE for LALInference, extract bounds for Bilby
+    time_name = "geocent_time" if time_reference == "geocent" else f"{time_reference}_time"
+    time_label = "$t_c$" if time_reference == "geocent" else f"$t_{time_reference[0]}$"
     if is_lalinference:
         # HARDCODE: trigger_time ± 0.1 for LALInference format
         time_min = trigger_time - 0.1
         time_max = trigger_time + 0.1
-        logger.info(f"    geocent_time (HARDCODED for LALInference): [{time_min}, {time_max}]")
+        logger.info(f"    {time_name} (HARDCODED for LALInference): [{time_min}, {time_max}]")
     else:
         # FETCH: extract bounds from Bilby priors/analytic
-        time_bounds = parse_prior_bounds(priors_from_h5.get("geocent_time", ""))
+        time_bounds = parse_prior_bounds(
+            priors_from_h5.get(time_name, priors_from_h5.get("geocent_time", ""))
+        )
         time_min = time_bounds.get("minimum", trigger_time - 0.1)
         time_max = time_bounds.get("maximum", trigger_time + 0.1)
 
     lines.append(
-        f"  geocent_time = Uniform(minimum={time_min}, maximum={time_max}, name='geocent_time', latex_label='$t_c$', unit='$s$'),"
+        f"  {time_name} = Uniform(minimum={time_min}, maximum={time_max}, name='{time_name}', latex_label='{time_label}', unit='$s$'),"
     )
 
     # Hardcoded priors (consistent across all events)
@@ -681,6 +694,7 @@ def generate_config_from_h5(
             trigger_time,
             is_lalinference=is_lalinference,
             reference_frame=reference_frame,
+            time_reference=time_reference_of(config_params),
         )
 
         # Check if PSDs exist
@@ -948,13 +962,13 @@ def generate_config_from_h5(
             config_lines.append(f"request-cpus = {slurm_config['cpus']}")
             config_lines.append("scheduler = slurm")
 
-            # scheduler-args: Space-separated SBATCH directives (key=value format) bilby_pipe will
-            # write these as "#SBATCH --key=value" in job scripts Note: ntasks=1 is for master
-            # script; job scripts use ntasks-per-node from request-cpus
-            scheduler_args = f"ntasks=1 mem={slurm_config['mem']} " + (
-                f"partition={slurm_config['partition']}" if slurm_config["partition"] else ""
-            )
-            config_lines.append(f"scheduler-args = {scheduler_args}")
+            # scheduler-args: Space-separated SBATCH directives (key=value format) that bilby_pipe
+            # writes as "#SBATCH --key=value" in the job scripts; job scripts take
+            # ntasks-per-node from request-cpus
+            scheduler_args = [f"mem={slurm_config['mem']}"]
+            if slurm_config["partition"]:
+                scheduler_args.append(f"partition={slurm_config['partition']}")
+            config_lines.append(f"scheduler-args = {' '.join(scheduler_args)}")
 
             # scheduler-analysis-time: Per-job walltime (overrides default 7-00:00:00)
             config_lines.append(f"scheduler-analysis-time = {slurm_config['time']}")
@@ -967,9 +981,11 @@ def generate_config_from_h5(
                 f"  Added Slurm config: request-cpus={slurm_config['cpus']}, {slurm_config['mem']} memory, {slurm_config['time']} walltime, partition={slurm_config['partition']}"
             )
 
+        # Paths inside the repository are written as ${REPO_ROOT}; run_bilby resolves them.
+        text = "\n".join(config_lines) + "\n"
+        text = text.replace(str(BASE_DIR), "${REPO_ROOT}")
         output_dir.mkdir(parents=True, exist_ok=True)
-        with open(output_file, "w") as f:
-            f.write("\n".join(config_lines))
+        output_file.write_text(text)
 
         logger.info(f"  Generated config: {output_file}")
 
