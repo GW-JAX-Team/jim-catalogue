@@ -167,12 +167,20 @@ def smc_first_step_table(events: list) -> pd.DataFrame:
     )
 
 
+def _median_quartile_lines(name: str, values: pd.Series) -> list[str]:
+    """Median over events and the offsets to the upper and lower quartiles."""
+    median = values.median()
+    return [
+        _newcommand(name + "Median", _fmt(median)),
+        _newcommand(name + "Upper", _fmt(values.quantile(0.75) - median)),
+        _newcommand(name + "Lower", _fmt(values.quantile(0.25) - median)),
+    ]
+
+
 def evidence_lines(events: list) -> list[str]:
     bilby = reference_evidence(events)
     reference, reported = bilby.ln_b, bilby.ln_b_err
-    lines = [
-        _newcommand(r"\valBilbyLogzReportedErrMedian", _fmt(reported.median())),
-    ]
+    lines = _median_quartile_lines(r"\valBilbyLogzReportedErr", reported)
     for sampler in EVIDENCE_SAMPLERS:
         data = load_sampler_data(sampler, SAMPLER_RUN_IDS[sampler], WAVEFORM, BASE_DIR)
         have = [e for e in events if e in data.log_evidence]

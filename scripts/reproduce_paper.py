@@ -27,6 +27,7 @@ TABLE_COMMANDS = (
     "generate_likelihood_macros",
     "generate_validation_macros",
     "generate_walltime_macros",
+    "generate_evidence_macros",
 )
 FIGURE_COMMANDS = (
     "plot_wall_times",
@@ -75,7 +76,7 @@ def main() -> None:
     if missing:
         raise RuntimeError(f"Missing paper figures: {missing}")
     print(
-        f"Generated five TeX files and {len(FIGURES)} paper figures. Supporting diagnostics: {tables}."
+        f"Generated six TeX files and {len(FIGURES)} paper figures. Supporting diagnostics: {tables}."
     )
 
 
