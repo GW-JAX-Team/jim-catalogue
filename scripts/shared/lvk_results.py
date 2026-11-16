@@ -173,20 +173,18 @@ def read_h5_config(h5_file: str | Path, waveform: str | None = None) -> dict[str
                     # inconsistencies in LVK data releases
                     normalized_key = key.replace("_", "-")
 
-                    # Clean malformed frequency dictionaries from GWTC-4.0
+                    # GWTC-4.0 frequency dictionaries also carry a "waveform" entry: bilby_pipe's start
+                    # frequency of waveform generation, kept as given. Spacing is normalised to the
+                    # GWTC-4.0 form, e.g. "{ H1:20,L1:20,waveform:13.33, }".
                     if normalized_key in ["minimum-frequency", "maximum-frequency"]:
                         if isinstance(val, str) and "{" in val and "waveform:" in val:
                             import re
 
-                            # Extract only detector:value pairs (e.g., "H1:20", "L1:448") This
-                            # removes the extraneous "waveform:" entries
-                            detector_pairs = re.findall(r"([A-Z]\d+):\s*(\d+(?:\.\d+)?)", val)
-                            if detector_pairs:
-                                # Reconstruct with GWTC-4.0 format: H1:20,L1:20, (no spaces,
-                                # trailing comma+space)
+                            pairs = re.findall(r"([A-Z]\d+|waveform):\s*(\d+(?:\.\d+)?)", val)
+                            if pairs:
                                 val = (
                                     "{ "
-                                    + ",".join([f"{det}:{freq}" for det, freq in detector_pairs])
+                                    + ",".join(f"{name}:{freq}" for name, freq in pairs)
                                     + ", }"
                                 )
 

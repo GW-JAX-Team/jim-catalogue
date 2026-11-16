@@ -194,37 +194,14 @@ settings do not specify different priors or likelihoods.
 - `reference_frequency` → `reference-frequency`
 - `reference_frame` → `reference-frame`
 
-#### Data Format Issues in GWTC-4.0
-
-**Issue:** All GWTC-4.0 events contain malformed frequency dictionaries in the h5 files with extraneous "waveform:" entries.
-
-**Root Cause:** The data is stored incorrectly in the LVK GWTC-4.0 h5 files themselves - this is not an extraction issue.
-
-**Fix Location:** `scripts.shared.lvk_results.read_h5_config()` automatically cleans these malformed dictionaries during extraction for all events.
-
-**Example raw values in h5:**
-- GWTC-4.0: `'{ H1:20,L1:20, waveform: 13.33  }'` (malformed)
-- GWTC-2.1/3: `"{ 'H1': 20, 'L1': 20,  }"` (clean)
-
-**Cleaning applied:**
-- Extracts only detector:value pairs using regex: `([A-Z]\d+):\s*(\d+(?:\.\d+)?)`
-- Removes "waveform:" entries and trailing commas
-- Result: `'{ H1:20, L1:20 }'`
 
 #### Special Case: GW231123_135430 (Additional Detector Format Issue)
 
-**Issue:** In addition to the GWTC-4.0 frequency issue (handled automatically), this event has a uniquely malformed detector string.
+**Issue:** This event has a uniquely malformed detector string.
 
 **Special Handling in `scripts/data/generate_bilby_configs.py`:**
 - Detectors string correction: Fixes malformed detector list format with extra quotes
-
-**Example raw values from h5:**
-- `minimum_frequency`: `"{ H1:20,L1:20, waveform: 10.0  }"` → cleaned to `"{ H1:20, L1:20 }"` (handled by scripts/shared/lvk_results.py)
-- `maximum_frequency`: `"{ H1:448,L1:448, }"` → cleaned to `"{ H1:448, L1:448 }"` (handled by scripts/shared/lvk_results.py)
-- `detectors`: `"[\"'H1'\", \"'L1'\"]"` → fixed to `"['H1', 'L1']"` (handled in scripts/data/generate_bilby_configs.py)
-- `reference_frame`: `"L1H1"` (extracted correctly after parameter normalization)
-
-**Note:** Only the detector string issue is unique to GW231123_135430. The frequency cleaning is applied to all GWTC-4.0 events.
+  - `detectors`: `"[\"'H1'\", \"'L1'\"]"` → fixed to `"['H1', 'L1']"` (handled in scripts/data/generate_bilby_configs.py)
 
 ### LALInference Format (5 events)
 
