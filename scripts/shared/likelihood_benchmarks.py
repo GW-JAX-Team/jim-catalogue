@@ -99,14 +99,20 @@ def _sampler_batch_mix(sampler: str, meta: dict) -> dict[int, float]:
     nf_batch = int(meta["n_NFproposal_batch_size"])
     nf_blocks = _split(n_global, nf_batch) if n_global > nf_batch else [n_global]
 
+    # Per chain and loop: two value_and_grad calls per MALA step and the NF stepper's start
+    # call at the chain batch, then the NF proposals in blocks of nf_batch
     evals: dict[int, float] = {}
     for c in chain_blocks:
-        evals[c] = evals.get(c, 0.0) + c * n_local
+        evals[c] = evals.get(c, 0.0) + c * (2 * n_local + 1)
         for b in nf_blocks:
             evals[c * b] = evals.get(c * b, 0.0) + c * b
-    total = n_chains * (n_local + n_global)
+    total = n_chains * (2 * n_local + n_global + 1)
     assert np.isclose(sum(evals.values()), total), (
         "flowMC batch mix does not cover every evaluation"
+    )
+    loops = int(meta["n_training_loops_actual"]) + int(meta["n_production_loops"])
+    assert total * loops == int(meta["n_likelihood_evaluations"]), (
+        f"flowMC batch mix does not match the counted evaluations of {meta['event_name']}"
     )
     return {batch: n / total for batch, n in evals.items()}
 
