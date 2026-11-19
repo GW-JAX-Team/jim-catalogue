@@ -55,8 +55,24 @@ def main() -> None:
             if len(array) > args.max_samples:
                 samples[i] = array[rng.choice(len(array), args.max_samples, replace=False)]
         labels = [PARAM_LABELS[normalize_param_name(p)] for p in params]
-        fig = corner.corner(samples[0], labels=labels, color=COLORS["bilby"], plot_datapoints=False)
-        corner.corner(samples[1], fig=fig, color=COLORS[args.sampler], plot_datapoints=False)
+        # Same axis ranges for both sets, and unit total weight per set, so the 1D histograms
+        # compare densities even when the two sample sets differ in size.
+        both = np.vstack(samples)
+        ranges = list(zip(both.min(axis=0), both.max(axis=0)))
+        common = dict(labels=labels, range=ranges, plot_datapoints=False)
+        fig = corner.corner(
+            samples[0],
+            weights=np.full(len(samples[0]), 1 / len(samples[0])),
+            color=COLORS["bilby"],
+            **common,
+        )
+        corner.corner(
+            samples[1],
+            fig=fig,
+            weights=np.full(len(samples[1]), 1 / len(samples[1])),
+            color=COLORS[args.sampler],
+            **common,
+        )
         fig.suptitle(f"{event}: {SAMPLER_NAMES[args.sampler]} / Bilby")
         output = (
             args.plots_dir
