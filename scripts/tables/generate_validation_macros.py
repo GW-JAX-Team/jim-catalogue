@@ -8,7 +8,7 @@ import pandas as pd
 
 from scripts.shared.accuracy import (
     criterion_lines,
-    distmarg_recheck,
+    distmarg_coverage_lines,
     evidence_lines,
     failure_diagnostic_lines,
     failure_group_lines,
@@ -52,9 +52,7 @@ def main() -> None:
     logging.getLogger("bilby").setLevel(logging.WARNING)
     diagnostic_lines, diagnostic_rows = failure_diagnostic_lines(failures)
     lines += diagnostic_lines
-    distmarg_lines, distmarg_rows = distmarg_recheck(pairs, by_sampler)
-    lines += distmarg_lines
-    diagnostic_rows += distmarg_rows
+    lines += distmarg_coverage_lines(pairs)
 
     args.tex_dir.mkdir(parents=True, exist_ok=True)
     out = args.tex_dir / "accuracy.tex"

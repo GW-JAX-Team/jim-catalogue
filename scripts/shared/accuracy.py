@@ -452,67 +452,21 @@ def criterion_lines(pairs: pd.DataFrame, events: list, by_sampler: dict) -> list
     return lines
 
 
-def distmarg_recheck(pairs: pd.DataFrame, by_sampler: dict) -> tuple[list[str], list[dict]]:
-    """The validation repeated against the distance-marginalised reference runs, for the events
-    where all five of them have finished. D^max comes from these runs and the floor stays that of
-    the main runs. Counts per sampler: main-run failures covered, and how many of them pass; and
-    main-run passes that fail against the marginalised runs."""
+def distmarg_coverage_lines(pairs: pd.DataFrame) -> list[str]:
+    """Count events with distance-marginalised pairs in the reference-variability figure."""
     path = SEED_PAIR_JSD_FILES["distmarg"]
     if not path.is_file():
-        print("  No distance-marginalised pair JSDs; skipping the recheck")
-        return [], []
-    floor = validation_floor(pairs)
-    lines, rows = [], []
-    covered_events = set()
-    for sampler in SAMPLERS:
-        marginalised = seed_validation(sampler, pairs, reference="distmarg", floor=floor)
-        covered_events |= set(marginalised)
-        main = by_sampler[sampler][1]
-        covered = sorted(e for e in main if e in marginalised)
-        failed = [e for e in covered if not main[e][0]]
-        rescued = [e for e in failed if marginalised[e][0]]
-        lost = [e for e in covered if main[e][0] and not marginalised[e][0]]
-        key = SAMPLER_MACRO_KEY[sampler]
-        lines += [
-            _newcommand(rf"\valXphm{key}DistmargNFail", str(len(failed))),
-            _newcommand(rf"\valXphm{key}DistmargNFailPass", str(len(rescued))),
-            _newcommand(rf"\valXphm{key}DistmargNPassFail", str(len(lost))),
-        ]
-        print(
-            f"  {sampler}: {len(failed)} failures with marginalised runs, {len(rescued)} pass "
-            f"against them {rescued}; passes that fail against them: {lost}"
-        )
-        for event in failed + lost:
-            passed, seed, worst, ratio = marginalised[event]
-            rows.append(
-                dict(
-                    diagnostic="distmarg_recheck",
-                    event=event,
-                    sampler=sampler,
-                    seed=seed,
-                    passed_main=main[event][0],
-                    passed_distmarg=passed,
-                    worst_parameter=worst,
-                    ratio=ratio,
-                )
-            )
-    # Coverage of the marginalised repeats among the events with the largest reference variation.
-    event_max = pairs[pairs.n_label == "default"].groupby("event").jsd_mbits.max()
-    above = set(event_max[event_max > floor].index)
-    missing = sorted(above - covered_events)
-    lines = [
-        _newcommand(r"\valDistmargNEvents", str(len(covered_events))),
-        _newcommand(r"\valDistmargNEventsAboveFloor", str(len(above))),
-        _newcommand(r"\valDistmargNEventsAboveFloorMissing", str(len(missing))),
-    ] + lines
+        return []
+
+    marginalised = pd.read_csv(path, usecols=["event", "n_label"])
+    covered_events = set(marginalised.loc[marginalised.n_label == "default", "event"])
+    event_max = pairs.loc[pairs.n_label == "default"].groupby("event").jsd_mbits.max()
+    above = set(event_max[event_max > validation_floor(pairs)].index)
     print(
-        f"  Marginalised repeats: {len(covered_events)} events; {len(above)} events have a pair "
-        f"JSD above the floor, not covered: {missing}"
+        f"  Marginalised repeats: {len(covered_events)} events. "
+        f"Events above the floor without repeats: {sorted(above - covered_events)}"
     )
-    for threshold in (10, 20, 30):
-        uncovered = sorted(set(event_max[event_max > threshold].index) - covered_events)
-        print(f"    pair JSD above {threshold} mbits, not covered: {len(uncovered)} {uncovered}")
-    return lines, rows
+    return [_newcommand(r"\valDistmargNEvents", str(len(covered_events)))]
 
 
 def failure_table(failures: list) -> list[str]:
