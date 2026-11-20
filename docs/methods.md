@@ -13,10 +13,13 @@ member used for throughput summaries.
 XPHM validation compares every parameter against the same member of the
 reference ensemble. An event passes against any member when all marginal JSDs
 are at most `max(X, k*N)`. `N` is the largest reference-pair JSD for that event
-and parameter, at the matching sample count. `X` is one floor for all samplers:
-the smallest value that gives at most `jsd_floor_max_false_rejections`
+and parameter, using the default cap of 5000 samples per reference posterior.
+Both `N` and `X` are shared by all samplers. The floor is the smallest value
+that gives at most `jsd_floor_max_false_rejections`
 expected false rejections when each Bilby run is held out in turn and judged
 against the other four, at every sample count used in the comparisons.
+In each held-out check, `N` uses the default-cap comparisons among the four
+remaining runs, including when the held-out comparisons use fewer samples.
 Settings live in `configs/paper.json`.
 
 The same validation can be repeated against the distance-marginalised

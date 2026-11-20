@@ -259,7 +259,6 @@ def main():
         prep["bilby_data"],
         prep["common_events"],
         args.plots_dir,
-        # The floor at the default sample size; the matched-size floors differ by < 1 mbit.
         floor=validation_floor(pd.read_csv(SEED_PAIR_JSD_FILE)),
     )
 

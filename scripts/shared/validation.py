@@ -16,9 +16,8 @@ from scripts.shared.settings import (
 )
 
 
-def seed_noise_thresholds(pairs: pd.DataFrame, sampler: str) -> dict:
-    """Bilby seed-to-seed noise per event and parameter, for one sampler."""
-    n_label = sampler if sampler in set(pairs.n_label) else "default"
+def seed_noise_thresholds(pairs: pd.DataFrame, n_label: str = "default") -> dict:
+    """Largest Bilby pair JSD per event and parameter at the requested sample size."""
     noise = pairs[pairs.n_label == n_label].groupby(["event", "parameter"]).jsd_mbits.max()
     return {event: values.droplevel(0).to_dict() for event, values in noise.groupby(level=0)}
 
@@ -28,16 +27,17 @@ def held_out_required_floors(
 ) -> pd.Series:
     """Held-out test of the criterion with Bilby runs in place of a sampler.
 
-    Each Bilby run is held out in turn and judged against the other four runs of the same event,
-    with D^max taken from the six pairs among those four. For each held-out run and event, this
-    returns the smallest floor at which the run passes (zero if D^max alone suffices), indexed by
-    (held-out seed, event).
+    The held-out comparisons use n_label's sample size. D^max always uses the six pairs among
+    the other four runs at the default sample cap. Returns the smallest passing floor for each
+    (held-out seed, event), or zero if D^max alone suffices.
     """
     p = pairs[pairs.n_label == n_label]
+    default = pairs[pairs.n_label == "default"]
     parts = {}
     for seed in BILBY_SEEDS:
         involved = (p.seed_a == seed) | (p.seed_b == seed)
-        d_max = k * p[~involved].groupby(["event", "parameter"]).jsd_mbits.max()
+        remaining = default[(default.seed_a != seed) & (default.seed_b != seed)]
+        d_max = k * remaining.groupby(["event", "parameter"]).jsd_mbits.max()
         held = p[involved].join(d_max.rename("d_max"), on=["event", "parameter"])
         held = held.assign(
             other=np.where(held.seed_a == seed, held.seed_b, held.seed_a),
@@ -126,12 +126,12 @@ def seed_validation(
     """any_seed_pass for one sampler against a reference ensemble.
 
     `pairs` are the main reference pairs, which set the floor; D^max comes from the pairs of the
-    chosen ensemble, at the sampler's sample size.
+    chosen ensemble, at the default sample cap.
     """
     reference_pairs = pairs if reference == "full" else pd.read_csv(SEED_PAIR_JSD_FILES[reference])
     return any_seed_pass(
         load_seed_jsds(sampler, reference),
-        seed_noise_thresholds(reference_pairs, sampler),
+        seed_noise_thresholds(reference_pairs),
         validation_floor(pairs) if floor is None else floor,
         JSD_NOISE_FACTOR,
     )

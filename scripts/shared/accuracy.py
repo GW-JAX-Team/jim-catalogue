@@ -35,6 +35,7 @@ from scripts.shared.settings import (
     SEED_VALIDATION_WAVEFORM,
 )
 from scripts.shared.validation import (
+    any_seed_pass,
     expected_false_rejections,
     held_out_required_floors,
     load_seed_jsds,
@@ -92,7 +93,7 @@ def validation(pairs: pd.DataFrame, events: list) -> tuple[dict, list]:
             raise RuntimeError(
                 f"{sampler}: no sampler-vs-seed JSDs for {missing}; rerun sampler_seed_jsd.py"
             )
-        noise = seed_noise_thresholds(pairs, sampler)
+        noise = seed_noise_thresholds(pairs)
         results = {e: r for e, r in seed_validation(sampler, pairs, floor=x).items() if e in events}
         by_sampler[sampler] = (x, results)
         for event, (passed, seed, _, _) in results.items():
@@ -428,9 +429,25 @@ def criterion_lines(pairs: pd.DataFrame, events: list, by_sampler: dict) -> list
         ),
     ]
 
+    default_noise = seed_noise_thresholds(pairs)
     for sampler in SAMPLERS:
-        n_fail = sum(not result[0] for result in by_sampler[sampler][1].values())
+        result = by_sampler[sampler][1]
+        n_fail = sum(not r[0] for r in result.values())
         lines.append(_newcommand(r"\valXphm" + SAMPLER_MACRO_KEY[sampler] + "NFail", str(n_fail)))
+        if sampler not in set(pairs.n_label):
+            continue
+        matched_noise = seed_noise_thresholds(pairs, n_label=sampler)
+        matched = any_seed_pass(load_seed_jsds(sampler), matched_noise, floor, JSD_NOISE_FACTOR)
+        changed_events = sum(result[e][0] != matched[e][0] for e in events)
+        changed_thresholds = sum(
+            max(floor, matched_noise[e][p]) != max(floor, value)
+            for e, parameters in default_noise.items()
+            for p, value in parameters.items()
+        )
+        print(
+            f"  {sampler} reference sample-size check: {changed_thresholds} thresholds change, "
+            f"{changed_events} events change validation outcome"
+        )
 
     return lines
 
