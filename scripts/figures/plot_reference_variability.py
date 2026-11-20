@@ -214,7 +214,7 @@ def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
     visible = shown & (rejected <= REJECTION_RANGE[0]) & (rejected >= REJECTION_RANGE[1])
     ax.set_ylim(FLOOR_GRID[visible].min() / 1.25, FLOOR_GRID[visible].max() * 1.4)
     ax.set_xlabel(f"Expected false rejections in {n_events} events")
-    ax.set_ylabel(rf"$D_{{\mathrm{{floor}}}}$ [{JSD_UNIT}]")
+    ax.set_ylabel(rf"$\widetilde{{D}}_{{\mathrm{{floor}}}}$ [{JSD_UNIT}]")
     ax.grid(True, which="both", alpha=0.25, linestyle="--")
     ax.set_axisbelow(True)
     fig.tight_layout()
