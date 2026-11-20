@@ -21,6 +21,8 @@ FIGURES = (
     "bilby-pair-jsd.pdf",
     "criterion-calibration.pdf",
     "smc-evidence-first-step.pdf",
+    "posterior-examples.pdf",
+    "flowmc-time-samples.pdf",
 )
 TABLE_COMMANDS = (
     "generate_performance_macros",
@@ -37,6 +39,7 @@ FIGURE_COMMANDS = (
     "plot_posterior_agreement",
     "plot_evidence",
     "plot_reference_variability",
+    "plot_posterior_examples",
 )
 
 

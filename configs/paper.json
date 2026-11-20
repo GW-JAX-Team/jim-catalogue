@@ -20,7 +20,7 @@
     409
   ],
   "validation_waveform": "IMRPhenomXPHM",
-  "jsd_percentile": 99.5,
+  "jsd_floor_max_false_rejections": 1.0,
   "jsd_noise_factor": 1.0,
   "single_reference_jsd_threshold_mbits": 100
 }

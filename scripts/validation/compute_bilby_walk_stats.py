@@ -63,8 +63,12 @@ def walk_stats(event_dir: str) -> dict:
         sampler = dill.load(fh)[0]
     run = sampler.saved_run.D if hasattr(sampler.saved_run, "D") else sampler.saved_run
     stats = run["proposal_stats"]
-    accept = np.array([s["accept"] if isinstance(s, dict) and "accept" in s else np.nan for s in stats])
-    reject = np.array([s["reject"] if isinstance(s, dict) and "reject" in s else np.nan for s in stats])
+    accept = np.array(
+        [s["accept"] if isinstance(s, dict) and "accept" in s else np.nan for s in stats]
+    )
+    reject = np.array(
+        [s["reject"] if isinstance(s, dict) and "reject" in s else np.nan for s in stats]
+    )
     # The initial live points are drawn from the prior and carry no walk statistics.
     walked = np.isfinite(accept) & np.isfinite(reject)
     accept, steps = accept[walked], (accept + reject)[walked]
@@ -87,6 +91,17 @@ def main() -> None:
     args = parser.parse_args()
     run_dir = run_directory(args.waveform, "bilby", args.run_id, BASE_DIR)
     events = sorted(d for d in run_dir.glob("GW*") if d.is_dir())
+    # Finished runs only: a final result, or a non-empty result file (a run still in progress has
+    # at most an empty placeholder).
+    finished = [
+        d
+        for d in events
+        if glob.glob(str(d / "final_result" / "*.hdf5"))
+        or any(Path(f).stat().st_size > 0 for f in glob.glob(str(d / "result" / "*_result.hdf5")))
+    ]
+    if len(finished) < len(events):
+        print(f"Skipping {len(events) - len(finished)} unfinished runs")
+    events = finished
     with Pool(args.procs) as pool:
         rows = pool.map(walk_stats, [str(d) for d in events])
     out = comparison_directory(args.waveform, "bilby", args.run_id, BASE_DIR) / "walk_stats.csv"

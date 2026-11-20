@@ -13,12 +13,20 @@ member used for throughput summaries.
 XPHM validation compares every parameter against the same member of the
 reference ensemble. An event passes against any member when all marginal JSDs
 are at most `max(X, k*N)`. `N` is the largest reference-pair JSD for that event
-and parameter; `X` is a catalogue percentile of reference-pair JSDs. Both use
-the matching sample count. Settings live in `configs/paper.json`.
+and parameter, at the matching sample count. `X` is one floor for all samplers:
+the smallest value that gives at most `jsd_floor_max_false_rejections`
+expected false rejections when each Bilby run is held out in turn and judged
+against the other four, at every sample count used in the comparisons.
+Settings live in `configs/paper.json`.
 
-Evidence comparisons use the ensemble mean log Bayes factor and the mean of
-the runs' reported errors. The latter is a single-run uncertainty scale, not
-the uncertainty of the ensemble mean. The evidence summaries use every event in the reference ensemble.
+The same validation can be repeated against the distance-marginalised
+reference repeats (`--reference distmarg` in `scripts.validation`), for the
+events where all five of them have finished. `N` then comes from those runs,
+and `X` stays that of the main runs.
+
+Evidence comparisons use the Bilby run selected for timing comparisons and its
+reported uncertainty. The evidence summaries use every event in the reference
+ensemble.
 
 Other waveforms use single-reference comparison tables. The XAS tables omit
 aligned-spin parameter comparisons, so their validation flags apply to the

@@ -13,7 +13,6 @@ import pandas as pd
 from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 from seaborn import color_palette
 
-from scripts.shared.accuracy import held_out_pass
 from scripts.shared.kde import JSD_UNIT
 from scripts.shared.paths import PAPER_PLOTS_DIR
 from scripts.shared.plot_style import (
@@ -24,8 +23,17 @@ from scripts.shared.plot_style import (
     PARAM_LABELS,
     apply_prd_style,
 )
-from scripts.shared.settings import JSD_FIXED_PERCENTILE, SEED_PAIR_JSD_FILE
-from scripts.shared.validation import seed_fixed_threshold
+from scripts.shared.settings import (
+    JSD_FLOOR_MAX_FALSE_REJECTIONS,
+    SEED_PAIR_JSD_FILE,
+    SEED_PAIR_JSD_FILES,
+)
+from scripts.shared.validation import (
+    expected_false_rejections,
+    floor_for_sample_size,
+    held_out_required_floors,
+    validation_floor,
+)
 
 # Fixed threshold of earlier sampler comparisons, in mbits.
 FIXED_THRESHOLD = 2.0
@@ -36,18 +44,21 @@ LINE_COLOR = "0.35"
 LINEWIDTH = 0.4 * FIGSIZE_SCALE
 THRESHOLD_LINEWIDTH = 0.8 * FIGSIZE_SCALE
 
-# Percentiles scanned for the floor X, evenly spaced in 100 - percentile.
-PERCENTILES = np.unique(np.append(100.0 - np.logspace(1, -2, 37), JSD_FIXED_PERCENTILE))
-LABELLED_PERCENTILES = (95, 98, 99, 99.9)
+# Floors scanned for the calibration curves, in mbits.
+FLOOR_GRID = np.geomspace(5.0, 1000.0, 600)
 # Expected false rejections shown (inverted axis).
-REJECTION_RANGE = (10.0, 0.3)
+REJECTION_RANGE = (3.0, 0.2)
 # A palette colour not used by any other paper figure.
 MARKER_COLOR = color_palette("colorblind")[5]
 
 
-def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
-    """Pair JSDs at the default posterior size: per parameter over all events and run pairs
-    (top), and the largest JSD of each event (bottom)."""
+def plot_reference_variability(
+    pairs: pd.DataFrame, output_dir: Path, distmarg_pairs: pd.DataFrame | None = None
+) -> Path:
+    """Main-run pair JSDs by parameter (top) and the largest JSD per event (bottom).
+
+    Open triangles add the per-parameter maxima of the available distance-marginalised repeats.
+    """
     apply_prd_style()
     default = pairs[pairs.n_label == "default"]
     params = [p for p in PARAM_LABELS if p in set(default.parameter)]
@@ -55,7 +66,7 @@ def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
     event_max = default.groupby("event").jsd_mbits.max()
     lines = (
         (FIXED_THRESHOLD, ":", None),
-        (seed_fixed_threshold(pairs, "default"), "--", r"$D_{\mathrm{floor}}$"),
+        (validation_floor(pairs), "--", r"$D_{\mathrm{floor}}$"),
     )
     color = COLORS["bilby"]
 
@@ -88,6 +99,25 @@ def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
         zorder=3,
         label="Maximum",
     )
+    if distmarg_pairs is not None and len(distmarg_pairs):
+        marginalised_max = (
+            distmarg_pairs[distmarg_pairs.n_label == "default"]
+            .groupby("parameter")
+            .jsd_mbits.max()
+            .reindex(params)
+        )
+        ax_param.scatter(
+            range(len(params)),
+            marginalised_max,
+            marker="v",
+            s=(2.8 * FIGSIZE_SCALE) ** 2,
+            facecolors="none",
+            edgecolors="0.25",
+            alpha=0.7,
+            linewidths=0.6 * FIGSIZE_SCALE,
+            zorder=4,
+            label=r"Maximum, $d_L$ marg.",
+        )
     for value, style, label in lines:
         ax_param.axhline(
             value,
@@ -112,7 +142,12 @@ def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
 
     bins = np.geomspace(1.0, JSD_MAX, 31)
     ax_event.hist(
-        event_max, bins=bins, color=color, alpha=0.85, edgecolor="white", linewidth=LINEWIDTH
+        event_max,
+        bins=bins,
+        color=color,
+        alpha=0.85,
+        edgecolor="white",
+        linewidth=LINEWIDTH,
     )
     for value, style, _ in lines:
         ax_event.axvline(value, color=LINE_COLOR, linestyle=style, linewidth=THRESHOLD_LINEWIDTH)
@@ -137,57 +172,47 @@ def plot_reference_variability(pairs: pd.DataFrame, output_dir: Path) -> Path:
 
 
 def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
-    """Floor D_floor against the expected false rejections of a perfect sampler, the held-out
-    reference runs, at the default posterior size; one step per scanned percentile."""
+    """Expected false rejections of a held-out Bilby run against the floor D_floor, at the sample
+    size that sets the floor (the other sizes give lower floors); the star marks the chosen floor."""
     apply_prd_style()
     n_events = pairs.event.nunique()
-    rejected = np.array(
-        [(1 - held_out_pass(pairs, "default", q).mean()) * n_events for q in PERCENTILES]
-    )
-    floor = np.array([seed_fixed_threshold(pairs, "default", q) for q in PERCENTILES])
+    floor = validation_floor(pairs)
+    n_label = max(set(pairs.n_label), key=lambda label: floor_for_sample_size(pairs, label))
+    required = held_out_required_floors(pairs, n_label)
+    rejected = np.array([expected_false_rejections(required, x) for x in FLOOR_GRID])
     shown = rejected > 0
 
     width = COLUMN_WIDTH_IN * FIGSIZE_SCALE
     fig, ax = plt.subplots(figsize=(width, 0.75 * width))
-    ax.axvline(1, color=LINE_COLOR, linestyle=":", linewidth=THRESHOLD_LINEWIDTH, zorder=0)
-    # The count changes only when a trial flips, so X rises at a fixed count, then steps across.
-    ax.plot(rejected[shown], floor[shown], color="0.2", drawstyle="steps-pre")
-    for q in (*LABELLED_PERCENTILES, JSD_FIXED_PERCENTILE):
-        i = np.argmin(abs(np.log10(100 - PERCENTILES) - np.log10(100 - q)))
-        chosen = q == JSD_FIXED_PERCENTILE
-        ax.plot(
-            rejected[i],
-            floor[i],
-            "*" if chosen else "o",
-            markerfacecolor=MARKER_COLOR,
-            markeredgecolor="0.2",
-            markeredgewidth=0.3 * FIGSIZE_SCALE,
-            markersize=(6.5 if chosen else 2.4) * FIGSIZE_SCALE,
-            zorder=3,
-            clip_on=False,
-        )
-        # Below right of each point; 99 sits next to the one-event line, so directly below.
-        below = q == 99
-        ax.annotate(
-            f"{q:g}",
-            (rejected[i], floor[i]),
-            textcoords="offset points",
-            xytext=(0, -5) if below else (7, -6) if chosen else (4, -4),
-            ha="center" if below else "left",
-            va="top",
-            fontsize=6 * FIGSIZE_SCALE,
-            bbox=dict(boxstyle="square,pad=0.1", facecolor="white", edgecolor="none"),
-            zorder=4,
-        )
+    ax.axvline(
+        JSD_FLOOR_MAX_FALSE_REJECTIONS,
+        color=LINE_COLOR,
+        linestyle=":",
+        linewidth=THRESHOLD_LINEWIDTH,
+        zorder=0,
+    )
+    # The count changes only when a trial flips, so the floor rises at a fixed count.
+    ax.plot(rejected[shown], FLOOR_GRID[shown], color="0.2", drawstyle="steps-pre")
+    ax.plot(
+        expected_false_rejections(required, floor),
+        floor,
+        "*",
+        markerfacecolor=MARKER_COLOR,
+        markeredgecolor="0.2",
+        markeredgewidth=0.3 * FIGSIZE_SCALE,
+        markersize=6.5 * FIGSIZE_SCALE,
+        zorder=3,
+        clip_on=False,
+    )
     ax.set_xscale("log")
     ax.set_yscale("log")
     for axis in (ax.xaxis, ax.yaxis):
-        axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
+        axis.set_major_locator(LogLocator(subs=(1, 2, 3, 5)))
         axis.set_major_formatter(StrMethodFormatter("{x:g}"))
         axis.set_minor_formatter(NullFormatter())
     ax.set_xlim(*REJECTION_RANGE)
-    visible = (rejected <= REJECTION_RANGE[0]) & (rejected >= REJECTION_RANGE[1])
-    ax.set_ylim(floor[visible].min() / 1.25, floor[visible].max() * 1.4)
+    visible = shown & (rejected <= REJECTION_RANGE[0]) & (rejected >= REJECTION_RANGE[1])
+    ax.set_ylim(FLOOR_GRID[visible].min() / 1.25, FLOOR_GRID[visible].max() * 1.4)
     ax.set_xlabel(f"Expected false rejections in {n_events} events")
     ax.set_ylabel(rf"$D_{{\mathrm{{floor}}}}$ [{JSD_UNIT}]")
     ax.grid(True, which="both", alpha=0.25, linestyle="--")
@@ -207,7 +232,9 @@ def main() -> None:
     parser.add_argument("--plots-dir", type=Path, default=PAPER_PLOTS_DIR)
     args = parser.parse_args()
     pairs = pd.read_csv(SEED_PAIR_JSD_FILE)
-    plot_reference_variability(pairs, args.plots_dir)
+    distmarg_file = SEED_PAIR_JSD_FILES["distmarg"]
+    distmarg_pairs = pd.read_csv(distmarg_file) if distmarg_file.is_file() else None
+    plot_reference_variability(pairs, args.plots_dir, distmarg_pairs)
     plot_criterion_calibration(pairs, args.plots_dir)
 
 

@@ -139,6 +139,8 @@ The modules under `scripts.validation` calculate single-reference sampler
 JSDs, Bilby pair JSDs, and sampler JSDs against the reference ensemble. They
 store comparison tables and caches under `outdir/postprocessing/`. The
 single-reference command skips cached events unless `--recompute` is given.
+The pair and ensemble commands take `--reference distmarg` to use the
+distance-marginalised repeats, for the events where all five have finished.
 
 See [Calculation notes](docs/methods.md) for definitions, parameter coverage,
 and periodic-KDE limitations. Event corner plots are available through

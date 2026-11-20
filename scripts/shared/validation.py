@@ -7,9 +7,11 @@ import pandas as pd
 
 from scripts.shared.paths import comparison_directory
 from scripts.shared.settings import (
-    JSD_FIXED_PERCENTILE,
+    BILBY_SEEDS,
+    JSD_FLOOR_MAX_FALSE_REJECTIONS,
     JSD_NOISE_FACTOR,
     SAMPLER_RUN_IDS,
+    SEED_PAIR_JSD_FILES,
     SEED_VALIDATION_WAVEFORM,
 )
 
@@ -21,15 +23,52 @@ def seed_noise_thresholds(pairs: pd.DataFrame, sampler: str) -> dict:
     return {event: values.droplevel(0).to_dict() for event, values in noise.groupby(level=0)}
 
 
-def seed_fixed_threshold(
-    pairs: pd.DataFrame, sampler: str, percentile: float = JSD_FIXED_PERCENTILE
-) -> float:
-    """The fixed term X of union_pass, in mbits: a percentile of all Bilby-vs-Bilby pair JSDs
-    (every event, parameter and pair) at the sampler's sample size, as in
-    seed_noise_thresholds.
+def held_out_required_floors(
+    pairs: pd.DataFrame, n_label: str, k: float = JSD_NOISE_FACTOR
+) -> pd.Series:
+    """Held-out test of the criterion with Bilby runs in place of a sampler.
+
+    Each Bilby run is held out in turn and judged against the other four runs of the same event,
+    with D^max taken from the six pairs among those four. For each held-out run and event, this
+    returns the smallest floor at which the run passes (zero if D^max alone suffices), indexed by
+    (held-out seed, event).
     """
-    n_label = sampler if sampler in set(pairs.n_label) else "default"
-    return float(np.percentile(pairs[pairs.n_label == n_label].jsd_mbits, percentile))
+    p = pairs[pairs.n_label == n_label]
+    parts = {}
+    for seed in BILBY_SEEDS:
+        involved = (p.seed_a == seed) | (p.seed_b == seed)
+        d_max = k * p[~involved].groupby(["event", "parameter"]).jsd_mbits.max()
+        held = p[involved].join(d_max.rename("d_max"), on=["event", "parameter"])
+        held = held.assign(
+            other=np.where(held.seed_a == seed, held.seed_b, held.seed_a),
+            excess=held.jsd_mbits.where(held.jsd_mbits > held.d_max, 0.0),
+        )
+        # Pass against one other run needs every exceeding parameter within the floor.
+        parts[seed] = held.groupby(["event", "other"]).excess.max().groupby(level=0).min()
+    return pd.concat(parts, names=["seed", "event"])
+
+
+def expected_false_rejections(required: pd.Series, floor: float) -> float:
+    """Expected number of held-out runs rejected in a catalogue of the same size."""
+    n_events = required.index.get_level_values("event").nunique()
+    return float((required > floor).mean() * n_events)
+
+
+def floor_for_sample_size(
+    pairs: pd.DataFrame, n_label: str, target: float = JSD_FLOOR_MAX_FALSE_REJECTIONS
+) -> float:
+    """Smallest floor with at most `target` expected held-out false rejections at one sample size."""
+    required = held_out_required_floors(pairs, n_label)
+    n_events = required.index.get_level_values("event").nunique()
+    allowed = int(np.floor(target * len(required) / n_events + 1e-9))
+    ordered = np.sort(required.to_numpy())[::-1]
+    return float(ordered[allowed]) if allowed < len(ordered) else 0.0
+
+
+def validation_floor(pairs: pd.DataFrame, target: float = JSD_FLOOR_MAX_FALSE_REJECTIONS) -> float:
+    """D_floor, in mbits: the smallest floor with at most `target` expected false rejections of a
+    held-out Bilby run at every sample size in the pair table. One value for all samplers."""
+    return max(floor_for_sample_size(pairs, n_label, target) for n_label in set(pairs.n_label))
 
 
 def union_pass(js_divergences: dict, noise: dict, x: float, k: float) -> dict:
@@ -58,17 +97,20 @@ def any_seed_pass(seed_jsds: dict, noise: dict, x: float, k: float) -> dict:
     return results
 
 
-def sampler_seed_jsd_file(sampler: str) -> Path:
-    """A sampler's JSDs against each Bilby run (sampler_seed_jsd.py)."""
-    return (
-        comparison_directory(SEED_VALIDATION_WAVEFORM, sampler, SAMPLER_RUN_IDS[sampler])
-        / "js_divergences_seeds.csv"
+def sampler_seed_jsd_file(sampler: str, reference: str = "full") -> Path:
+    """A sampler's JSDs against each Bilby run of a reference ensemble
+    (compute_sampler_reference_jsds.py)."""
+    name = (
+        "js_divergences_seeds.csv"
+        if reference == "full"
+        else f"js_divergences_{reference}_seeds.csv"
     )
+    return comparison_directory(SEED_VALIDATION_WAVEFORM, sampler, SAMPLER_RUN_IDS[sampler]) / name
 
 
-def load_seed_jsds(sampler: str) -> dict:
+def load_seed_jsds(sampler: str, reference: str = "full") -> dict:
     """{seed: {event: {param: mbits}}} from sampler_seed_jsd_file, normalized names."""
-    table = pd.read_csv(sampler_seed_jsd_file(sampler))
+    table = pd.read_csv(sampler_seed_jsd_file(sampler, reference))
     return {
         seed: {
             event: dict(zip(rows.parameter, rows.jsd_mbits))
@@ -78,12 +120,19 @@ def load_seed_jsds(sampler: str) -> dict:
     }
 
 
-def seed_validation(sampler: str, pairs: pd.DataFrame) -> dict:
-    """any_seed_pass for one sampler with the locked JSD_FIXED_PERCENTILE and JSD_NOISE_FACTOR."""
+def seed_validation(
+    sampler: str, pairs: pd.DataFrame, reference: str = "full", floor: float | None = None
+) -> dict:
+    """any_seed_pass for one sampler against a reference ensemble.
+
+    `pairs` are the main reference pairs, which set the floor; D^max comes from the pairs of the
+    chosen ensemble, at the sampler's sample size.
+    """
+    reference_pairs = pairs if reference == "full" else pd.read_csv(SEED_PAIR_JSD_FILES[reference])
     return any_seed_pass(
-        load_seed_jsds(sampler),
-        seed_noise_thresholds(pairs, sampler),
-        seed_fixed_threshold(pairs, sampler),
+        load_seed_jsds(sampler, reference),
+        seed_noise_thresholds(reference_pairs, sampler),
+        validation_floor(pairs) if floor is None else floor,
         JSD_NOISE_FACTOR,
     )
 

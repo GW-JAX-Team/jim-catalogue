@@ -2,12 +2,13 @@
 
 The Bilby reference and NS AW find each new live point with the same capped acceptance walk. This
 command summarises how many steps those walks accept and how the evidence estimates change between
-the Pv2 and phase-marginalised Pv2 (PM) analyses, which have the same evidence. It also prints the
-statistics behind the qualitative statements of the paper.
+analyses with the same evidence but different walk efficiency: Pv2 and phase-marginalised Pv2 (PM),
+and XPHM with and without distance marginalisation (the reference repeats for a subset of events).
+It also prints the statistics behind the qualitative statements of the paper.
 
 Inputs besides the saved results:
-- outdir/postprocessing/<waveform>/bilby/seed_42/walk_stats.csv from
-  scripts.validation.compute_bilby_walk_stats (Bilby environment);
+- outdir/postprocessing/<waveform>/bilby/seed_42/walk_stats.csv, and the same for the XPHM run
+  distmarg_seed_42, from scripts.validation.compute_bilby_walk_stats (Bilby environment);
 - the NS AW run logs, for the number of nested-sampling iterations, which metadata.json does not store.
 """
 
@@ -21,11 +22,16 @@ from scipy.stats import spearmanr
 
 from scripts.shared.paths import BASE_DIR, TABLES_DIR, comparison_directory, run_directory
 from scripts.shared.performance import SAMPLER_MACRO_KEY, _newcommand
+from scripts.shared.reference_runs import REFERENCE_PREFIXES, SEEDS, result_file
 from scripts.shared.results import load_sampler_data
 from scripts.shared.settings import BILBY_TIMING_RUN, SAMPLER_RUN_IDS
 
 SAMPLERS = ("blackjax-ns-aw", "blackjax-nss")
-WAVEFORM_MACRO_KEY = {"IMRPhenomXPHM": "Xphm", "IMRPhenomPv2": "PvTwo", "IMRPhenomPv2_PM": "PvTwoPm"}
+WAVEFORM_MACRO_KEY = {
+    "IMRPhenomXPHM": "Xphm",
+    "IMRPhenomPv2": "PvTwo",
+    "IMRPhenomPv2_PM": "PvTwoPm",
+}
 
 
 def _fmt(value: float) -> str:
@@ -34,19 +40,24 @@ def _fmt(value: float) -> str:
 
 def nsaw_accepted_per_point(waveform: str, event: str) -> float:
     """Mean accepted walk steps per new NS AW live point."""
-    event_dir = run_directory(waveform, "blackjax-ns-aw", SAMPLER_RUN_IDS["blackjax-ns-aw"], BASE_DIR) / event
+    event_dir = (
+        run_directory(waveform, "blackjax-ns-aw", SAMPLER_RUN_IDS["blackjax-ns-aw"], BASE_DIR)
+        / event
+    )
     meta = json.loads((event_dir / "metadata.json").read_text())
     for log in sorted(event_dir.glob("*.out")):
-        found = re.search(r"Nested sampling completed! (\d+) iterations", log.read_text(errors="ignore"))
+        found = re.search(
+            r"Nested sampling completed! (\d+) iterations", log.read_text(errors="ignore")
+        )
         if found:
             return meta["n_accepted_steps"] / (int(found.group(1)) * meta["n_delete"])
     raise ValueError(f"No iteration count in the NS AW logs of {event_dir}")
 
 
-def table(waveform: str) -> pd.DataFrame:
+def table(waveform: str, run_id: str = BILBY_TIMING_RUN) -> pd.DataFrame:
     """Per-event reference walk statistics and evidence of NS AW and NSS."""
     walks = pd.read_csv(
-        comparison_directory(waveform, "bilby", BILBY_TIMING_RUN, BASE_DIR) / "walk_stats.csv"
+        comparison_directory(waveform, "bilby", run_id, BASE_DIR) / "walk_stats.csv"
     ).set_index("event")
     for sampler in SAMPLERS:
         data = load_sampler_data(sampler, SAMPLER_RUN_IDS[sampler], waveform, BASE_DIR)
@@ -81,10 +92,14 @@ def main() -> None:
 
     # XPHM: accepted steps of the reference and NS AW walks.
     xphm = tables["IMRPhenomXPHM"]
-    xphm["nsaw_accepted_per_point"] = [nsaw_accepted_per_point("IMRPhenomXPHM", e) for e in xphm.index]
+    xphm["nsaw_accepted_per_point"] = [
+        nsaw_accepted_per_point("IMRPhenomXPHM", e) for e in xphm.index
+    ]
     lines += quantity(r"\valXphmBilbyWalkAccepted", xphm.accepted_per_point)
     lines += quantity(r"\valXphmNsAwWalkAccepted", xphm.nsaw_accepted_per_point)
-    print(f"  XPHM reference walks reaching the cap: median {100 * xphm.frac_capped.median():.1f}% of iterations")
+    print(
+        f"  XPHM reference walks reaching the cap: median {100 * xphm.frac_capped.median():.1f}% of iterations"
+    )
     rho = spearmanr(xphm["offset_blackjax-nss"], xphm.accepted_per_point).statistic
     print(f"  XPHM NSS offset vs reference accepted steps: Spearman {rho:.2f}")
 
@@ -96,9 +111,43 @@ def main() -> None:
     lines += quantity(r"\valPvTwoPmBilbyWalkAccepted", marg.accepted_per_point)
     lines += quantity(r"\valPvTwoPmShiftRef", marg.ln_bf - full.ln_bf)
     for sampler in SAMPLERS:
-        lines += quantity(rf"\valPvTwoPmShift{SAMPLER_MACRO_KEY[sampler]}", marg[sampler] - full[sampler])
+        lines += quantity(
+            rf"\valPvTwoPmShift{SAMPLER_MACRO_KEY[sampler]}", marg[sampler] - full[sampler]
+        )
     lines += quantity(r"\valPvTwoPmNssLogzOffset", marg["offset_blackjax-nss"])
     print(f"  Pv2 and Pv2 (PM): {len(events)} events")
+
+    # XPHM with distance marginalisation: same evidence, easier sampling. Events with all five
+    # marginalised runs finished; the evidence reference is the run with the same seed as above.
+    run_id = REFERENCE_PREFIXES["distmarg"] + BILBY_TIMING_RUN
+    if (
+        comparison_directory("IMRPhenomXPHM", "bilby", run_id, BASE_DIR) / "walk_stats.csv"
+    ).is_file():
+        marg = table("IMRPhenomXPHM", run_id)
+        complete = [
+            e
+            for e in marg.index
+            if all(result_file(e, seed, reference="distmarg") for seed in SEEDS)
+        ]
+        events = xphm.index.intersection(complete)
+        full, marg = xphm.loc[events], marg.loc[events]
+        lines.append(_newcommand(r"\valXphmDistmargNEvents", str(len(events))))
+        lines += quantity(r"\valXphmDistmargFullBilbyWalkAccepted", full.accepted_per_point)
+        lines += quantity(r"\valXphmDistmargBilbyWalkAccepted", marg.accepted_per_point)
+        shift = marg.ln_bf - full.ln_bf
+        lines += quantity(r"\valXphmDistmargShiftRef", shift)
+        lines.append(
+            _newcommand(r"\valXphmDistmargShiftRefFracNegative", _fmt(100 * (shift < 0).mean()))
+        )
+        for sampler in SAMPLERS:
+            key = SAMPLER_MACRO_KEY[sampler]
+            lines += quantity(rf"\valXphmDistmargFull{key}LogzOffset", full[f"offset_{sampler}"])
+            lines += quantity(rf"\valXphmDistmarg{key}LogzOffset", full[sampler] - marg.ln_bf)
+        rho = spearmanr(full["offset_blackjax-nss"], shift).statistic
+        print(
+            f"  XPHM with distance marginalisation: {len(events)} events; reference shift "
+            f"{shift.median():+.2f}; NSS offset vs full shift: Spearman {rho:.2f}"
+        )
 
     args.tex_dir.mkdir(parents=True, exist_ok=True)
     out = args.tex_dir / "evidence.tex"

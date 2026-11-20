@@ -203,8 +203,8 @@ _DECOMP_PARAMS = {
         **_DEFAULT_DECOMP_PARAMS,
         "label_pos": 0.5,
         "label_anchor": "center",
-        # Keep the 1x label clear of the legend in the lower-right corner.
-        "label_pos_by_n": {1.0: 0.09, 10.0: 0.41, 100.0: 0.43},
+        "label_pos_by_n": {1.0: 0.50, 10.0: 0.425, 100.0: 0.46},
+        "label_alpha_by_n": {1.0: 0.7},
     },
 }
 
@@ -283,6 +283,7 @@ def _draw_speedup_lines(ax, xlim, ylim, params):
             offset=params["label_offset"],
             color="gray",
             fontsize=_CONTOUR_LABEL_FONTSIZE,
+            alpha=params.get("label_alpha_by_n", {}).get(float(n), 1.0),
             zorder=3,
         )
 
@@ -378,7 +379,7 @@ def plot_speedup_medians(df: pd.DataFrame, plots_dir: Path, per_ess: bool = Fals
         ax.xaxis.set_major_formatter(StrMethodFormatter("{x:g}"))
         ax.xaxis.set_minor_formatter(StrMethodFormatter("{x:g}"))
     _draw_speedup_lines(ax, xlim, ylim, params)
-    ax.legend(handles=legend_handles, loc="lower right")
+    ax.legend(handles=legend_handles, loc="lower right", bbox_to_anchor=(0.75, 0))
 
     fig.tight_layout()
     suffix = "-per-ess" if per_ess else ""

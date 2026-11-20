@@ -66,10 +66,12 @@ INFERENCE_SETTINGS = (
     "use_pool",
 )
 # bilby_pipe arguments allowed to differ from the selected baseline run: the seed, where the run is written
-# and how its jobs were submitted.
+# and how its jobs were submitted. Distance-marginalised runs keep a copy of the same lookup table
+# (it depends only on the distance prior, which check_run compares) in their own run directory.
 RUN_ARGUMENTS = {
     "ini",
     "outdir",
+    "distance_marginalization_lookup_table",
     "sampling_seed",
     "submit",
     "scheduler_args",
@@ -77,23 +79,27 @@ RUN_ARGUMENTS = {
 }
 
 
-def run_dir(event, seed, waveform=WAVEFORM, base_dir=BASE_DIR, run_id=None):
-    return run_directory(waveform, "bilby", run_id or f"seed_{seed}", base_dir) / event
+# Reference ensembles: the main runs and the repeats with distance marginalisation (a subset of events).
+REFERENCE_PREFIXES = {"full": "", "distmarg": "distmarg_"}
 
 
-def result_file(event, seed, waveform=WAVEFORM, base_dir=BASE_DIR, run_id=None):
+def run_dir(event, seed, waveform=WAVEFORM, base_dir=BASE_DIR, run_id=None, reference="full"):
+    run_id = run_id or f"{REFERENCE_PREFIXES[reference]}seed_{seed}"
+    return run_directory(waveform, "bilby", run_id, base_dir) / event
+
+
+def result_file(event, seed, waveform=WAVEFORM, base_dir=BASE_DIR, run_id=None, reference="full"):
     """The run's result file, or None if the run has not finished."""
-    if not list((run_dir(event, seed, waveform, base_dir, run_id) / "final_result").glob("*.hdf5")):
+    directory = run_dir(event, seed, waveform, base_dir, run_id, reference)
+    if not list((directory / "final_result").glob("*.hdf5")):
         return None
-    files = list(
-        (run_dir(event, seed, waveform, base_dir, run_id) / "result").glob("*_result.hdf5")
-    )
+    files = list((directory / "result").glob("*_result.hdf5"))
     return files[0] if len(files) == 1 else None
 
 
-def evidence_file(event, seed, waveform=WAVEFORM, base_dir=BASE_DIR, run_id=None):
+def evidence_file(event, seed, waveform=WAVEFORM, base_dir=BASE_DIR, run_id=None, reference="full"):
     """The run's final result file, or its result file when it has none."""
-    directory = run_dir(event, seed, waveform, base_dir, run_id)
+    directory = run_dir(event, seed, waveform, base_dir, run_id, reference)
     files = sorted((directory / "final_result").glob("*.hdf5")) or sorted(
         (directory / "result").glob("*_result.hdf5")
     )
@@ -198,18 +204,19 @@ def sample_sizes(events):
     return sizes
 
 
-def load_runs(event, seeds=SEEDS, waveform=WAVEFORM, base_dir=BASE_DIR):
+def load_runs(event, seeds=SEEDS, waveform=WAVEFORM, base_dir=BASE_DIR, reference="full"):
     """Posterior samples of the five runs, plus the selected baseline priors and parameter
     mapping.
     """
     baseline_seed = seeds[0]
-    reference_path = result_file(event, baseline_seed, waveform, base_dir)
-    reference = CBCResult.from_hdf5(str(reference_path))
+    baseline = CBCResult.from_hdf5(
+        str(result_file(event, baseline_seed, waveform, base_dir, reference=reference))
+    )
     runs = {}
     for seed in seeds:
-        path = result_file(event, seed, waveform, base_dir)
+        path = result_file(event, seed, waveform, base_dir, reference=reference)
         if seed != baseline_seed:
-            check_run(CBCResult.from_hdf5(str(path)), reference, seed)
+            check_run(CBCResult.from_hdf5(str(path)), baseline, seed)
         df, time_reference, reference_frame, priors = load_bilby(path)
         runs[seed] = {column: df[column].to_numpy() for column in df.columns}
         if seed == baseline_seed:

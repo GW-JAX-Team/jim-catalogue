@@ -20,7 +20,7 @@ from scripts.shared.plot_style import (
     apply_prd_style,
 )
 from scripts.shared.settings import SEED_PAIR_JSD_FILE
-from scripts.shared.validation import seed_fixed_threshold
+from scripts.shared.validation import validation_floor
 
 apply_prd_style()
 
@@ -201,7 +201,12 @@ def plot_js_divergence_violins(
     if floor is not None:
         legend_elements.append(
             Line2D(
-                [], [], color="0.35", linestyle="--", linewidth=_FLOOR_LINEWIDTH, label=r"$D_{\mathrm{floor}}$"
+                [],
+                [],
+                color="0.35",
+                linestyle="--",
+                linewidth=_FLOOR_LINEWIDTH,
+                label=r"$D_{\mathrm{floor}}$",
             )
         )
     # Placed above the axes as a horizontal row rather than inside a corner:
@@ -255,7 +260,7 @@ def main():
         prep["common_events"],
         args.plots_dir,
         # The floor at the default sample size; the matched-size floors differ by < 1 mbit.
-        floor=seed_fixed_threshold(pd.read_csv(SEED_PAIR_JSD_FILE), "default"),
+        floor=validation_floor(pd.read_csv(SEED_PAIR_JSD_FILE)),
     )
 
 

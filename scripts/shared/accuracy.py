@@ -23,22 +23,25 @@ from scripts.shared.reference_runs import (
     load_runs,
     mean_log_likelihood,
     reference_evidence,
+    result_file,
 )
 from scripts.shared.results import load_sampler_data
 from scripts.shared.settings import (
-    JSD_FIXED_PERCENTILE,
+    JSD_FLOOR_MAX_FALSE_REJECTIONS,
     JSD_NOISE_FACTOR,
     SAMPLER_RUN_IDS,
     SEED_PAIR_JSD_FILE,
+    SEED_PAIR_JSD_FILES,
     SEED_VALIDATION_WAVEFORM,
 )
 from scripts.shared.validation import (
-    any_seed_pass,
+    expected_false_rejections,
+    held_out_required_floors,
     load_seed_jsds,
-    seed_fixed_threshold,
     seed_noise_thresholds,
     seed_validation,
     seed_validation_passed,
+    validation_floor,
 )
 
 WAVEFORM = SEED_VALIDATION_WAVEFORM
@@ -71,28 +74,6 @@ def _nested(series: pd.Series) -> dict:
     return {event: values.droplevel(0).to_dict() for event, values in series.groupby(level=0)}
 
 
-def held_out_pass(
-    pairs: pd.DataFrame, n_label: str, percentile: float = JSD_FIXED_PERCENTILE
-) -> pd.Series:
-    """Check each held-out Bilby run against the other four, with thresholds from their pairs."""
-    p = pairs[pairs.n_label == n_label]
-    results = {}
-    for seed in SEEDS:
-        rest = p[(p.seed_a != seed) & (p.seed_b != seed)]
-        noise = rest.groupby(["event", "parameter"]).jsd_mbits.max()
-        x = float(np.percentile(rest.jsd_mbits, percentile))
-        trials = {}
-        for other in SEEDS:
-            if other != seed:
-                pair = p[(p.seed_a == min(seed, other)) & (p.seed_b == max(seed, other))]
-                trials[other] = _nested(pair.set_index(["event", "parameter"]).jsd_mbits)
-        for event, (passed, *_) in any_seed_pass(
-            trials, _nested(noise), x, JSD_NOISE_FACTOR
-        ).items():
-            results[(seed, event)] = passed
-    return pd.Series(results)
-
-
 def validation(pairs: pd.DataFrame, events: list) -> tuple[dict, list]:
     """Per sampler: (X, {event: (passed, closest seed, worst, ratio)}); and the failure rows,
     against each failing event's closest seed.
@@ -103,6 +84,7 @@ def validation(pairs: pd.DataFrame, events: list) -> tuple[dict, list]:
         .parameter_raw
     )
     by_sampler, failures = {}, []
+    x = validation_floor(pairs)
     for sampler in SAMPLERS:
         seed_jsds = load_seed_jsds(sampler)
         missing = sorted(set(events) - set(seed_jsds[REFERENCE_SEED]))
@@ -111,8 +93,7 @@ def validation(pairs: pd.DataFrame, events: list) -> tuple[dict, list]:
                 f"{sampler}: no sampler-vs-seed JSDs for {missing}; rerun sampler_seed_jsd.py"
             )
         noise = seed_noise_thresholds(pairs, sampler)
-        x = seed_fixed_threshold(pairs, sampler)
-        results = {e: r for e, r in seed_validation(sampler, pairs).items() if e in events}
+        results = {e: r for e, r in seed_validation(sampler, pairs, floor=x).items() if e in events}
         by_sampler[sampler] = (x, results)
         for event, (passed, seed, _, _) in results.items():
             if passed:
@@ -254,6 +235,28 @@ def failure_group_lines(failures: list) -> list[str]:
     return lines
 
 
+def distant_time_samples(event: str, runs: dict, mapping: dict, candidate: dict):
+    """Candidate samples far outside the reference time posterior (10 interquartile ranges) and
+    below every reference likelihood. Returns the time key, the mask, the reference time IQR and
+    the reference log likelihoods."""
+    key = "t_c" if "t_c" in mapping else "t_det"
+    times = np.concatenate([r[mapping[key]] for r in runs.values()])
+    logls = np.concatenate([r["logL"] for r in runs.values()])
+    q25, q75 = np.quantile(times, [0.25, 0.75])
+    iqr = q75 - q25
+    low = candidate["logL"] < logls.min()
+    masks = [
+        (low & ((candidate[key] < q25 - k * iqr) | (candidate[key] > q75 + k * iqr)))
+        for k in (5, 10, 20)
+    ]
+    if not all(np.array_equal(masks[1], m) for m in masks):
+        raise RuntimeError(f"{event}: time-outlier cut is not stable over 5–20 IQRs")
+    out = masks[1]
+    if not out.any() or out.all():
+        raise RuntimeError(f"{event}: expected a small distant-sample population")
+    return key, out, iqr, logls
+
+
 def failure_diagnostic_lines(failures: list) -> tuple[list[str], list[dict]]:
     """Calculate sample-removal and likelihood diagnostics from saved posteriors."""
     lines, rows = [], []
@@ -302,22 +305,8 @@ def failure_diagnostic_lines(failures: list) -> tuple[list[str], list[dict]]:
     for failure in time_failures:
         event, seed = failure["event"], failure["seed"]
         runs, _, mapping = reference(event)
-        key = "t_c" if "t_c" in mapping else "t_det"
-        times = np.concatenate([r[mapping[key]] for r in runs.values()])
-        logls = np.concatenate([r["logL"] for r in runs.values()])
-        q25, q75 = np.quantile(times, [0.25, 0.75])
-        iqr = q75 - q25
         candidate = samples("flowmc", event)
-        low = candidate["logL"] < logls.min()
-        masks = [
-            (low & ((candidate[key] < q25 - k * iqr) | (candidate[key] > q75 + k * iqr)))
-            for k in (5, 10, 20)
-        ]
-        if not all(np.array_equal(masks[1], m) for m in masks):
-            raise RuntimeError(f"{event}: time-outlier cut is not stable over 5–20 IQRs")
-        out = masks[1]
-        if not out.any() or out.all():
-            raise RuntimeError(f"{event}: expected a small distant-sample population")
+        key, out, iqr, logls = distant_time_samples(event, runs, mapping, candidate)
         trimmed = {key: values[~out] for key, values in candidate.items()}
         before = marginal_jsd(event, seed, candidate, key, JSD_N_SAMPLES)
         after = marginal_jsd(event, seed, trimmed, key, JSD_N_SAMPLES)
@@ -371,9 +360,17 @@ def failure_diagnostic_lines(failures: list) -> tuple[list[str], list[dict]]:
 
     event = "GW231123_135430"
     runs, _, _ = reference(event)
-    for sampler, run, candidate, distance_key in [
-        ("bilby", seed, runs[seed], "luminosity_distance") for seed in SEEDS
-    ] + [(sampler, "", samples(sampler, event), "d_L") for sampler in SAMPLERS]:
+    sets = [("bilby", seed, runs[seed], "luminosity_distance") for seed in SEEDS]
+    if all(result_file(event, seed, reference="distmarg") for seed in SEEDS):
+        marginalised, _, _ = load_runs(event, reference="distmarg")
+        sets += [
+            ("bilby-distmarg", seed, marginalised[seed], "luminosity_distance") for seed in SEEDS
+        ]
+    for sampler, run, candidate, distance_key in sets + [
+        (sampler, "", samples(sampler, event), "d_L") for sampler in SAMPLERS
+    ]:
+        # The marginalised runs store the distance-marginalised likelihood, which is not comparable.
+        logl = None if sampler == "bilby-distmarg" else candidate["logL"]
         for cutoff in (1500, 2000, 2500):
             rows.append(
                 dict(
@@ -383,44 +380,30 @@ def failure_diagnostic_lines(failures: list) -> tuple[list[str], list[dict]]:
                     seed=run,
                     distance_cut_mpc=cutoff,
                     fraction_below_cutoff=(candidate[distance_key] < cutoff).mean(),
-                    logl_median=np.median(candidate["logL"]),
-                    logl_max=candidate["logL"].max(),
+                    logl_median=np.nan if logl is None else np.median(logl),
+                    logl_max=np.nan if logl is None else logl.max(),
                 )
             )
     return lines, rows
 
 
 def criterion_lines(pairs: pd.DataFrame, events: list, by_sampler: dict) -> list[str]:
+    floor = validation_floor(pairs)
     lines = [
-        _newcommand(r"\valValidationPercentile", f"{JSD_FIXED_PERCENTILE:g}"),
+        _newcommand(r"\valValidationFloorTarget", f"{JSD_FLOOR_MAX_FALSE_REJECTIONS:g}"),
         _newcommand(r"\valValidationNoiseFactor", f"{JSD_NOISE_FACTOR:g}"),
+        _newcommand(r"\valValidationFloor", _fmt(floor)),
     ]
+    # Held-out test at the chosen floor, for each sample size.
+    required = {n_label: held_out_required_floors(pairs, n_label) for n_label in N_LABEL_MACRO_KEY}
+    lines.append(_newcommand(r"\valValidationIdealTrials", str(len(required["default"]))))
     for n_label, key in N_LABEL_MACRO_KEY.items():
-        lines.append(
-            _newcommand(r"\valValidationFloor" + key, _fmt(seed_fixed_threshold(pairs, n_label)))
-        )
-
-    floors = [seed_fixed_threshold(pairs, label) for label in N_LABEL_MACRO_KEY]
-    lines += [
-        _newcommand(r"\valValidationFloorMin", _fmt(min(floors))),
-        _newcommand(r"\valValidationFloorMax", _fmt(max(floors))),
-    ]
-
-    ideal = {n_label: held_out_pass(pairs, n_label) for n_label in N_LABEL_MACRO_KEY}
-    lines.append(_newcommand(r"\valValidationIdealTrials", str(len(ideal["default"]))))
-    for n_label, key in N_LABEL_MACRO_KEY.items():
-        suffix = "" if n_label == "default" else key
         lines.append(
             _newcommand(
-                r"\valValidationIdealPassPercent" + suffix, _fmt(100 * ideal[n_label].mean())
+                r"\valValidationIdealExpectedFailures" + key,
+                _fmt(expected_false_rejections(required[n_label], floor)),
             )
         )
-    lines.append(
-        _newcommand(
-            r"\valValidationIdealExpectedFailures",
-            _fmt((1 - ideal["default"].mean()) * len(events)),
-        )
-    )
 
     default = pairs[pairs.n_label == "default"]
     pair_max = default.groupby(["event", "seed_a", "seed_b"]).jsd_mbits.max()
@@ -450,6 +433,69 @@ def criterion_lines(pairs: pd.DataFrame, events: list, by_sampler: dict) -> list
         lines.append(_newcommand(r"\valXphm" + SAMPLER_MACRO_KEY[sampler] + "NFail", str(n_fail)))
 
     return lines
+
+
+def distmarg_recheck(pairs: pd.DataFrame, by_sampler: dict) -> tuple[list[str], list[dict]]:
+    """The validation repeated against the distance-marginalised reference runs, for the events
+    where all five of them have finished. D^max comes from these runs and the floor stays that of
+    the main runs. Counts per sampler: main-run failures covered, and how many of them pass; and
+    main-run passes that fail against the marginalised runs."""
+    path = SEED_PAIR_JSD_FILES["distmarg"]
+    if not path.is_file():
+        print("  No distance-marginalised pair JSDs; skipping the recheck")
+        return [], []
+    floor = validation_floor(pairs)
+    lines, rows = [], []
+    covered_events = set()
+    for sampler in SAMPLERS:
+        marginalised = seed_validation(sampler, pairs, reference="distmarg", floor=floor)
+        covered_events |= set(marginalised)
+        main = by_sampler[sampler][1]
+        covered = sorted(e for e in main if e in marginalised)
+        failed = [e for e in covered if not main[e][0]]
+        rescued = [e for e in failed if marginalised[e][0]]
+        lost = [e for e in covered if main[e][0] and not marginalised[e][0]]
+        key = SAMPLER_MACRO_KEY[sampler]
+        lines += [
+            _newcommand(rf"\valXphm{key}DistmargNFail", str(len(failed))),
+            _newcommand(rf"\valXphm{key}DistmargNFailPass", str(len(rescued))),
+            _newcommand(rf"\valXphm{key}DistmargNPassFail", str(len(lost))),
+        ]
+        print(
+            f"  {sampler}: {len(failed)} failures with marginalised runs, {len(rescued)} pass "
+            f"against them {rescued}; passes that fail against them: {lost}"
+        )
+        for event in failed + lost:
+            passed, seed, worst, ratio = marginalised[event]
+            rows.append(
+                dict(
+                    diagnostic="distmarg_recheck",
+                    event=event,
+                    sampler=sampler,
+                    seed=seed,
+                    passed_main=main[event][0],
+                    passed_distmarg=passed,
+                    worst_parameter=worst,
+                    ratio=ratio,
+                )
+            )
+    # Coverage of the marginalised repeats among the events with the largest reference variation.
+    event_max = pairs[pairs.n_label == "default"].groupby("event").jsd_mbits.max()
+    above = set(event_max[event_max > floor].index)
+    missing = sorted(above - covered_events)
+    lines = [
+        _newcommand(r"\valDistmargNEvents", str(len(covered_events))),
+        _newcommand(r"\valDistmargNEventsAboveFloor", str(len(above))),
+        _newcommand(r"\valDistmargNEventsAboveFloorMissing", str(len(missing))),
+    ] + lines
+    print(
+        f"  Marginalised repeats: {len(covered_events)} events; {len(above)} events have a pair "
+        f"JSD above the floor, not covered: {missing}"
+    )
+    for threshold in (10, 20, 30):
+        uncovered = sorted(set(event_max[event_max > threshold].index) - covered_events)
+        print(f"    pair JSD above {threshold} mbits, not covered: {len(uncovered)} {uncovered}")
+    return lines, rows
 
 
 def failure_table(failures: list) -> list[str]:
