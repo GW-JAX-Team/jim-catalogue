@@ -1,6 +1,7 @@
 """Prepare Bilby runs with explicit seeds and optional bilby_pipe submission."""
 
 import argparse
+import ast
 import re
 import shlex
 import shutil
@@ -29,6 +30,7 @@ def prepare_config(
     environment: str | None = None,
     partition: str | None = None,
     distance_marginalization: bool = False,
+    max_mcmc: int | None = None,
 ) -> tuple[Path, str]:
     waveform_dir = waveform + ("_PM" if phase_marginalization else "")
     run = run_directory(waveform_dir, "bilby", run_id, base_dir)
@@ -47,6 +49,12 @@ def prepare_config(
         settings["distance-marginalization-lookup-table"] = (
             run / event / "distance_marginalization_lookup.npz"
         )
+    if max_mcmc is not None:
+        # Cap on the attempted steps of each acceptance walk (dynesty default 5000).
+        kwargs = ast.literal_eval(
+            re.search(r"^sampler-kwargs\s*=\s*(.*)$", text, flags=re.M).group(1)
+        )
+        settings["sampler-kwargs"] = {**kwargs, "maxmcmc": max_mcmc}
     for key, value in settings.items():
         text = update_setting(text, key, value)
     text = re.sub(r"^scheduler-env\s*=.*\n?", "", text, flags=re.M)
@@ -80,6 +88,9 @@ def main() -> None:
     parser.add_argument("--waveform", default="IMRPhenomXPHM")
     parser.add_argument("--phase-marginalization", action="store_true")
     parser.add_argument("--distance-marginalization", action="store_true")
+    parser.add_argument(
+        "--max-mcmc", type=int, help="Cap on attempted steps per acceptance walk (default 5000)"
+    )
     parser.add_argument("--events", nargs="+")
     parser.add_argument("--base-dir", type=Path, default=BASE_DIR)
     parser.add_argument("--config-dir", type=Path)
@@ -117,6 +128,7 @@ def main() -> None:
             args.environment,
             args.partition,
             args.distance_marginalization,
+            args.max_mcmc,
         )
         if args.reference_run:
             from scripts.analysis.bilby.estimate_time_limits import estimate_limit
