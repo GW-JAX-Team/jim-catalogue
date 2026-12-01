@@ -79,9 +79,8 @@ That directory receives `data/` and `plots/` subdirectories.
 | `bilby-pair-jsd.pdf` | `plot_reference_variability` |
 | `criterion-calibration.pdf` | `plot_reference_variability` |
 
-Individual figure modules accept `--plots-dir`. The table modules
-`generate_performance_macros`, `generate_validation_macros`, and
-`generate_likelihood_macros` accept `--tex-dir`.
+Individual figure modules accept `--plots-dir`, and the table modules in
+`scripts/tables` accept `--tex-dir`.
 
 ## Prepare and run analyses
 

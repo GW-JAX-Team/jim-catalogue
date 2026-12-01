@@ -30,6 +30,7 @@ TABLE_COMMANDS = (
     "generate_validation_macros",
     "generate_walltime_macros",
     "generate_evidence_macros",
+    "generate_analysis_macros",
 )
 FIGURE_COMMANDS = (
     "plot_wall_times",
