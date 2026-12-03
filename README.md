@@ -51,7 +51,10 @@ python -m scripts.analysis.jim.prepare_jobs blackjax-ns-aw \
 The data and Bilby commands run in the Bilby environment, the Jim commands in the analysis
 environment; `--help` lists the scheduler options. Results go to
 `outdir/<waveform>/<sampler>/<run_id>/<event>/`, and `configs/paper.json` lists the runs used in
-the paper. The posterior comparisons against the Bilby runs are in `scripts/validation/`.
+the paper. The further Bilby runs of the paper add `--distance-marginalization` (run IDs
+`distmarg_seed_<seed>`), `--nlive 700` (`nlive700_seed_42`) or, for GW230814_230901 only,
+`--max-mcmc 50000` (`maxmcmc_seed_42`) to the Bilby command, with the matching `--run-id`. The
+posterior comparisons against the Bilby runs are in `scripts/validation/`.
 
 ## Layout
 
