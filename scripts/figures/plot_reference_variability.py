@@ -12,15 +12,17 @@ import pandas as pd
 from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 from seaborn import color_palette
 
-from scripts.shared.kde import JSD_UNIT
+from scripts.shared.kde import JSD_MAX, JSD_UNIT
 from scripts.shared.paths import PAPER_PLOTS_DIR
 from scripts.shared.plot_style import (
     COLORS,
-    COLUMN_WIDTH_IN,
+    COLUMN_WIDTH_PT,
     DPI,
     FIGSIZE_SCALE,
     PARAM_LABELS,
     apply_prd_style,
+    fit_to_page,
+    page_size,
 )
 from scripts.shared.settings import (
     JSD_FLOOR_MAX_FALSE_REJECTIONS,
@@ -36,11 +38,11 @@ from scripts.shared.validation import (
 
 # Fixed threshold of published sampler comparisons (Williams et al. 2025), in mbits.
 FIXED_THRESHOLD = 2.0
-# The base-2 JSD is at most 1 bit
-JSD_MAX = 1000.0
+# Lower limit of the per-parameter panel, leaving room under the whiskers for the legend row
+PARAM_PANEL_BOTTOM = 0.02
 
 LINE_COLOR = "0.35"
-LINEWIDTH = 0.4 * FIGSIZE_SCALE
+LINEWIDTH = 0.5 * FIGSIZE_SCALE
 THRESHOLD_LINEWIDTH = 0.8 * FIGSIZE_SCALE
 
 # Floors scanned for the calibration curves, in mbits
@@ -69,11 +71,11 @@ def plot_reference_variability(
     )
     color = COLORS["bilby"]
 
-    width = COLUMN_WIDTH_IN * FIGSIZE_SCALE
+    # Printed height in TeX points
     fig, (ax_param, ax_event) = plt.subplots(
         2,
         1,
-        figsize=(width, 1.05 * width),
+        figsize=page_size(COLUMN_WIDTH_PT, 257),
         gridspec_kw={"height_ratios": (1.4, 1.0), "hspace": 0.4},
     )
 
@@ -93,10 +95,10 @@ def plot_reference_variability(
         range(len(params)),
         [v.max() for v in values],
         marker="v",
-        s=(2.2 * FIGSIZE_SCALE) ** 2,
+        s=(2.9 * FIGSIZE_SCALE) ** 2,
         color="0.25",
         zorder=3,
-        label="Maximum",
+        label="Max.",
     )
     if distmarg_pairs is not None and len(distmarg_pairs):
         marginalised_max = (
@@ -109,13 +111,13 @@ def plot_reference_variability(
             range(len(params)),
             marginalised_max,
             marker="v",
-            s=(2.8 * FIGSIZE_SCALE) ** 2,
+            s=(3.5 * FIGSIZE_SCALE) ** 2,
             facecolors="none",
             edgecolors="0.25",
             alpha=0.7,
             linewidths=0.6 * FIGSIZE_SCALE,
             zorder=4,
-            label=r"Maximum, $d_L$ marg.",
+            label=r"Max. ($d_L$ marg.)",
         )
     for value, style, label in lines:
         ax_param.axhline(
@@ -127,7 +129,8 @@ def plot_reference_variability(
             zorder=0,
         )
     ax_param.set_yscale("log")
-    ax_param.set_ylim(top=JSD_MAX)
+    # The JSD is at most 1 bit, so the axis ends at JSD_MAX
+    ax_param.set_ylim(PARAM_PANEL_BOTTOM, JSD_MAX)
     ax_param.set_xticks(
         range(len(params)),
         [PARAM_LABELS[p] for p in params],
@@ -136,8 +139,15 @@ def plot_reference_variability(
         rotation_mode="anchor",
     )
     ax_param.set_xlim(-0.7, len(params) - 0.3)
-    ax_param.set_ylabel(f"JSD [{JSD_UNIT}]")
-    ax_param.legend(loc="upper left", handlelength=2.5)
+    ax_param.set_ylabel(f"JS divergence ({JSD_UNIT})")
+    ax_param.legend(
+        loc="lower center",
+        ncol=3,
+        handlelength=1.4,
+        handletextpad=0.4,
+        columnspacing=0.8,
+        borderaxespad=0.3,
+    )
 
     bins = np.geomspace(1.0, JSD_MAX, 31)
     ax_event.hist(
@@ -153,14 +163,15 @@ def plot_reference_variability(
     ax_event.set_xscale("log")
     ax_event.set_xlim(bins[0], bins[-1])
     ax_event.yaxis.set_major_locator(plt.MaxNLocator(nbins=4, integer=True))
-    ax_event.set_xlabel(f"Largest JSD of each event [{JSD_UNIT}]")
+    ax_event.set_xlabel(f"Largest JS divergence of each event ({JSD_UNIT})")
     ax_event.set_ylabel("Count")
 
     for ax in (ax_param, ax_event):
-        ax.grid(True, which="both", alpha=0.25, linestyle="--")
+        ax.grid(True, which="both")
         ax.set_axisbelow(True)
     fig.align_ylabels((ax_param, ax_event))
-    fig.subplots_adjust(top=0.98, bottom=0.10, left=0.12, right=0.97)
+    fig.subplots_adjust(top=0.98, bottom=0.10, left=0.14, right=0.97)
+    fit_to_page(fig)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / "bilby-pair-jsd.pdf"
@@ -181,8 +192,8 @@ def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
     rejected = np.array([expected_false_rejections(required, x) for x in FLOOR_GRID])
     shown = rejected > 0
 
-    width = COLUMN_WIDTH_IN * FIGSIZE_SCALE
-    fig, ax = plt.subplots(figsize=(width, 0.75 * width))
+    # Printed height in TeX points
+    fig, ax = plt.subplots(figsize=page_size(COLUMN_WIDTH_PT, 179))
     ax.axvline(
         JSD_FLOOR_MAX_FALSE_REJECTIONS,
         color=LINE_COLOR,
@@ -198,7 +209,7 @@ def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
         "*",
         markerfacecolor=MARKER_COLOR,
         markeredgecolor="0.2",
-        markeredgewidth=0.3 * FIGSIZE_SCALE,
+        markeredgewidth=0.5 * FIGSIZE_SCALE,
         markersize=6.5 * FIGSIZE_SCALE,
         zorder=3,
         clip_on=False,
@@ -213,10 +224,10 @@ def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
     visible = shown & (rejected <= REJECTION_RANGE[0]) & (rejected >= REJECTION_RANGE[1])
     ax.set_ylim(FLOOR_GRID[visible].min() / 1.25, FLOOR_GRID[visible].max() * 1.4)
     ax.set_xlabel(f"Expected false rejections in {n_events} events")
-    ax.set_ylabel(rf"$\widetilde{{D}}_{{\mathrm{{floor}}}}$ [{JSD_UNIT}]")
-    ax.grid(True, which="both", alpha=0.25, linestyle="--")
+    ax.set_ylabel(rf"$\widetilde{{D}}_{{\mathrm{{floor}}}}$ ({JSD_UNIT})")
+    ax.grid(True, which="both")
     ax.set_axisbelow(True)
-    fig.tight_layout()
+    fit_to_page(fig)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / "criterion-calibration.pdf"

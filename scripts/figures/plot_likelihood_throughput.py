@@ -5,9 +5,17 @@ import json
 from pathlib import Path
 
 import numpy as np
+from matplotlib.ticker import LogLocator
 
 from scripts.shared.paths import BASE_DIR
-from scripts.shared.plot_style import COLUMN_WIDTH_IN, FIGSIZE_SCALE, WF_LABELS, apply_prd_style
+from scripts.shared.plot_style import (
+    COLUMN_WIDTH_PT,
+    FIGSIZE_SCALE,
+    WF_LABELS,
+    apply_prd_style,
+    fit_to_page,
+    page_size,
+)
 from scripts.shared.results import load_bilby_single_eval_times
 
 # Sizes for FIGSIZE_SCALE == 1, scaled like the fonts in apply_prd_style
@@ -46,7 +54,7 @@ def _setup_plot():
 def _base_ax(ax) -> None:
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.grid(True, which="both", alpha=0.3)
+    ax.grid(True, which="both")
     ax.set_xlabel(X_LABEL)
     ax.set_xlim(right=X_MAX)
 
@@ -141,10 +149,13 @@ def _collect_likelihood(results_dir: Path):
     return series, n_freq_labels, event_name_labels, present_wfs_set
 
 
-_PANEL_FIGSIZE = (COLUMN_WIDTH_IN * FIGSIZE_SCALE, COLUMN_WIDTH_IN * FIGSIZE_SCALE * 1.05)
-_PANEL_MARKERSIZE = 2.5 * FIGSIZE_SCALE
+# Printed height in TeX points
+_PANEL_FIGSIZE = page_size(COLUMN_WIDTH_PT, 265)
+_PANEL_MARKERSIZE = 2.9 * FIGSIZE_SCALE
 _PANEL_LINEWIDTH = 0.9 * FIGSIZE_SCALE
-_PANEL_ANNOTATION_FONTSIZE = 7 * FIGSIZE_SCALE
+_PANEL_ANNOTATION_FONTSIZE = 9 * FIGSIZE_SCALE
+# Factor on the shared upper y limit, so the curves stay clear of the panel labels
+_PANEL_HEADROOM = 2.5
 
 
 def _plot_likelihood_speedup_panels(
@@ -206,11 +217,18 @@ def _plot_likelihood_speedup_panels(
         )
         for wf in present_wfs
     ]
-    axes[-1].legend(handles=handles, loc="lower right")
+    # Waveform legend in one row in the empty band under the curves of the bottom panel
+    axes[-1].legend(
+        handles=handles, loc="lower center", ncol=3, handlelength=1.8, columnspacing=1.2
+    )
+    low, high = axes[0].get_ylim()
+    axes[0].set_ylim(low, high * _PANEL_HEADROOM)
+    axes[0].yaxis.set_major_locator(LogLocator(base=10, numticks=10))
     axes[len(axes) // 2].set_ylabel(r"Speedup over one CPU core")
     axes[-1].set_xlabel(X_LABEL)
     fig.align_ylabels(axes)
     fig.subplots_adjust(top=0.98, bottom=0.09, left=0.13, right=0.97)
+    fit_to_page(fig)
     out = plots_dir / "batch-scaling-likelihood-speedup.pdf"
     plt.savefig(out, dpi=150)
     plt.close()
@@ -298,7 +316,7 @@ def _plot_likelihood_parity_panels(
         Line2D(
             [0],
             [0],
-            color="0.3",
+            color="black",
             marker="o",
             markersize=_PANEL_MARKERSIZE,
             linewidth=_PANEL_LINEWIDTH,
@@ -308,11 +326,18 @@ def _plot_likelihood_parity_panels(
         for odd, label in ((True, r"$2^k - 1$"), (False, r"$2^k$"))
     ]
     axes[0].legend(handles=branch_handles, loc="lower right")
-    axes[-1].legend(handles=wf_handles, loc="lower right")
+    # Waveform legend in one row in the empty band under the curves of the bottom panel
+    axes[-1].legend(
+        handles=wf_handles, loc="lower center", ncol=3, handlelength=1.8, columnspacing=1.2
+    )
+    low, high = axes[0].get_ylim()
+    axes[0].set_ylim(low, high * _PANEL_HEADROOM)
+    axes[0].yaxis.set_major_locator(LogLocator(base=10, numticks=10))
     axes[len(axes) // 2].set_ylabel(r"Speedup over one CPU core")
     axes[-1].set_xlabel(X_LABEL)
     fig.align_ylabels(axes)
     fig.subplots_adjust(top=0.98, bottom=0.09, left=0.13, right=0.97)
+    fit_to_page(fig)
     out = plots_dir / "batch-scaling-likelihood-parity.pdf"
     plt.savefig(out, dpi=150)
     plt.close()

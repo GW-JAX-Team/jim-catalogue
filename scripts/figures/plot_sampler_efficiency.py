@@ -17,7 +17,15 @@ from scripts.shared.likelihood_benchmarks import (
     compute_headroom,
 )
 from scripts.shared.paths import BASE_DIR
-from scripts.shared.plot_style import COLORS, SAMPLER_NAMES, apply_prd_style
+from scripts.shared.plot_style import (
+    COLORS,
+    COLUMN_WIDTH_PT,
+    FIGSIZE_SCALE,
+    SAMPLER_NAMES,
+    apply_prd_style,
+    fit_to_page,
+    page_size,
+)
 
 SAMPLER_MARKERS = {
     "blackjax-ns-aw": "o",
@@ -32,23 +40,10 @@ WAVEFORM_LABELS = ("XAS", "Pv2", "XPHM")
 def make_figure(efficiencies, n_freq, metric="efficiency", ylabel=r"Efficiency (\%)"):
     """Return the figure and axes, with all samplers at the same waveform x."""
     apply_prd_style()
-    # Figure dimensions and drawing sizes are specified at the final printed scale
-    with plt.rc_context(
-        {
-            "font.size": 8,
-            "axes.labelsize": 8,
-            "axes.titlesize": 7,
-            "xtick.labelsize": 6.5,
-            "ytick.labelsize": 7,
-            "legend.fontsize": 6.5,
-            "axes.linewidth": 0.6,
-            "xtick.major.width": 0.6,
-            "ytick.major.width": 0.6,
-            "xtick.major.size": 2.5,
-            "ytick.major.size": 2.5,
-        }
-    ):
-        fig, axes = plt.subplots(1, 3, sharey=True, figsize=(3.0, 3.05))
+    s = FIGSIZE_SCALE
+    with plt.rc_context({"xtick.major.size": 2.8 * s, "ytick.major.size": 2.8 * s}):
+        # Printed height in TeX points
+        fig, axes = plt.subplots(1, 3, sharey=True, figsize=page_size(COLUMN_WIDTH_PT, 252))
         values = efficiencies.set_index(["event_key", "sampler", "waveform"])[metric]
         x = np.arange(len(WAVEFORMS))
         for event_key, ax in zip(EVENT_KEYS, axes):
@@ -60,22 +55,27 @@ def make_figure(efficiencies, n_freq, metric="efficiency", ylabel=r"Efficiency (
                     linestyle="none",
                     marker=marker,
                     color=COLORS[sampler],
-                    markersize=3.6,
+                    markersize=4.1 * s,
                     markerfacecolor="none",
-                    markeredgewidth=0.65,
+                    markeredgewidth=0.75 * s,
                     zorder=3,
                 )
             count = n_freq[event_key]
             label = f"{count:,}".replace(",", r"\,") if count >= 10000 else str(count)
-            ax.set_title(r"$N_\mathrm{freq}$" + "\n" + rf"${label}$", pad=5)
+            ax.set_title(
+                r"$N_\mathrm{freq}$" + "\n" + rf"${label}$",
+                pad=5 * s,
+                fontsize=plt.rcParams["ytick.labelsize"],
+            )
             ax.set_xticks(x, WAVEFORM_LABELS, rotation=45, ha="right", rotation_mode="anchor")
-            ax.tick_params(axis="x", pad=3)
+            ax.tick_params(axis="x", pad=3 * s)
             ax.set_xlim(-0.32, 2.32)
-            ax.set_ylim(-2, max(102, float(values.max()) + 3))
+            # Percentages start at zero; the top is 100 % unless a point needs more room
+            ax.set_ylim(0, max(100, float(values.max()) + 3))
             ax.set_yticks([0, 25, 50, 75, 100])
-            ax.grid(axis="y", alpha=0.2, linewidth=0.4)
+            ax.grid(True, axis="y")
             ax.set_axisbelow(True)
-        axes[0].set_ylabel(ylabel, labelpad=3)
+        axes[0].set_ylabel(ylabel, labelpad=3 * s)
         handles = [
             Line2D(
                 [],
@@ -84,21 +84,23 @@ def make_figure(efficiencies, n_freq, metric="efficiency", ylabel=r"Efficiency (
                 marker=marker,
                 color=COLORS[sampler],
                 markerfacecolor="none",
-                markersize=3.6,
-                markeredgewidth=0.65,
+                markersize=4.1 * s,
+                markeredgewidth=0.75 * s,
                 label=SAMPLER_NAMES[sampler],
             )
             for sampler, marker in SAMPLER_MARKERS.items()
         ]
+        # The first panel has no points above 60 %, which leaves room for the legend
         axes[0].legend(
             handles=handles,
-            loc="upper left",
+            loc="upper center",
             frameon=False,
-            handletextpad=0.35,
+            borderpad=0,
+            handletextpad=0.3,
             handlelength=0.8,
-            borderaxespad=0.5,
         )
-        fig.subplots_adjust(left=0.18, right=0.97, bottom=0.14, top=0.90, wspace=0.16)
+        fig.subplots_adjust(left=0.15, right=0.97, bottom=0.14, top=0.88, wspace=0.16)
+        fit_to_page(fig)
     return fig, axes
 
 

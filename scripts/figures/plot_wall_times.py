@@ -8,10 +8,12 @@ import numpy as np
 from scripts.shared.paths import BASE_DIR
 from scripts.shared.plot_style import (
     COLORS,
-    COLUMN_WIDTH_IN,
+    COLUMN_WIDTH_PT,
     FIGSIZE_SCALE,
     SAMPLER_NAMES,
     apply_prd_style,
+    fit_to_page,
+    page_size,
 )
 from scripts.shared.results import get_common_events, load_bilby_data, load_sampler_data
 from scripts.shared.settings import SAMPLER_RUN_IDS
@@ -31,12 +33,11 @@ ROW_ORDER = ("bilby", "blackjax-ns-aw", "blackjax-nss", "flowmc", "blackjax-smc"
 ROW_LABELS = dict(SAMPLER_NAMES)
 ROW_LABELS["bilby"] = r"\textsc{Bilby}--\textsc{dynesty}"
 
-# Five stacked rows: taller than the paper's other single-panel figures
-_WIDTH_IN = COLUMN_WIDTH_IN * FIGSIZE_SCALE
-FIGSIZE = (_WIDTH_IN, _WIDTH_IN * 1.05)
+# Five stacked rows: taller than the paper's other single-panel figures; printed height in TeX points
+FIGSIZE = page_size(COLUMN_WIDTH_PT, 256)
 
 _BASE_HIGHLIGHT_LINEWIDTH = 0.8
-_BASE_ANNOTATION_FONTSIZE = 7
+_BASE_ANNOTATION_FONTSIZE = 9
 HIGHLIGHT_LINEWIDTH = _BASE_HIGHLIGHT_LINEWIDTH * FIGSIZE_SCALE
 ANNOTATION_FONTSIZE = _BASE_ANNOTATION_FONTSIZE * FIGSIZE_SCALE
 
@@ -100,7 +101,7 @@ def plot_wall_time(hours: dict, highlight: dict, plots_dir: Path) -> None:
             color=color,
             alpha=0.85,
             edgecolor="white",
-            linewidth=0.4 * FIGSIZE_SCALE,
+            linewidth=0.5 * FIGSIZE_SCALE,
         )
 
         ax.axvline(
@@ -123,7 +124,7 @@ def plot_wall_time(hours: dict, highlight: dict, plots_dir: Path) -> None:
         )
 
         ax.set_xscale("log")
-        ax.grid(True, which="both", alpha=0.25, linestyle="--")
+        ax.grid(True, which="both")
         ax.set_axisbelow(True)
 
     # From the decade below the first bin, so its tick label shows, to the last bin edge
@@ -131,11 +132,12 @@ def plot_wall_time(hours: dict, highlight: dict, plots_dir: Path) -> None:
     axes[0].set_ylim(0, max_count * 1.15)
     axes[0].yaxis.set_major_locator(plt.MaxNLocator(nbins=3, integer=True))
     axes[len(axes) // 2].set_ylabel("Count")
-    axes[-1].set_xlabel("Sampling time [hours]")
+    axes[-1].set_xlabel("Sampling time (hours)")
 
     fig.align_ylabels(axes)
     # Explicit margins: fig.tight_layout() does not handle these shared axes
     fig.subplots_adjust(top=1 - 0.03, bottom=0.11, left=0.12, right=0.97)
+    fit_to_page(fig)
     out = plots_dir / "wall-time-distributions.pdf"
     plt.savefig(out, dpi=DPI)
     plt.close()

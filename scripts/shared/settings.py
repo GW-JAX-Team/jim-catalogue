@@ -14,6 +14,8 @@ with CONFIG_FILE.open() as stream:
 WAVEFORMS = PAPER["waveforms"]
 SAMPLER_RUN_IDS = PAPER["sampler_runs"]
 BILBY_TIMING_RUN = PAPER["bilby_timing_run"]
+# Timing run of one XPHM event repeated with a higher acceptance-walk limit
+LONG_WALK_BILBY_RUN = PAPER["long_walk_bilby_run"]
 BILBY_SEEDS = tuple(PAPER["bilby_validation_seeds"])
 SEED_VALIDATION_WAVEFORM = PAPER["validation_waveform"]
 JSD_FLAGGING_THRESHOLD = PAPER["single_reference_jsd_threshold_mbits"]

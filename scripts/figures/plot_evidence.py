@@ -6,16 +6,18 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.ticker import LogFormatterMathtext, LogLocator, NullFormatter
+from matplotlib.ticker import FuncFormatter, LogFormatterMathtext, LogLocator, NullFormatter
 
 from scripts.shared.paths import BASE_DIR
 from scripts.shared.plot_style import (
     COLORS,
+    COLUMN_WIDTH_PT,
     DPI,
-    FIGSIZE,
     FIGSIZE_SCALE,
     SAMPLER_NAMES,
     apply_prd_style,
+    fit_to_page,
+    page_size,
 )
 from scripts.shared.results import (
     SamplerData,
@@ -86,7 +88,8 @@ def plot_evidence_histograms(
         if not sampler_vals:
             continue
 
-        fig, (ax_top, ax_mid, ax_bot) = plt.subplots(3, 1, figsize=(7, 9))
+        # One column wide; printed height in TeX points
+        fig, (ax_top, ax_mid, ax_bot) = plt.subplots(3, 1, figsize=page_size(COLUMN_WIDTH_PT, 320))
 
         # Bin edges per panel, shared by all samplers
         def _edges(key):
@@ -120,48 +123,51 @@ def plot_evidence_histograms(
             # The uncertainty ratio is compared with 1, everything else with 0
             reference = 1 if ax is ax_bot else 0
             ax.axvline(reference, color="k", lw=1.0, linestyle="--", alpha=0.6)
-            ax.set_ylabel("Counts")
-            ax.grid(True, alpha=0.3, linestyle="--", axis="x")
+            ax.set_ylabel("Count")
+            ax.grid(True, axis="x")
 
         ax_top.set_xlabel(r"$\ln \mathcal{Z}_\mathrm{GPU} - \ln \mathcal{Z}_\mathrm{ref}$")
         ax_mid.set_xlabel(r"$\Delta\ln \mathcal{Z}\;/\;\sigma_\mathrm{ref}$")
         ax_bot.set_xlabel(r"$\sigma_\mathrm{GPU}\;/\;\sigma_\mathrm{ref}$")
+        # A ratio of uncertainties is never negative, so the axis stops at 0 if the margin reaches it
+        ax_bot.set_xlim(left=max(0, ax_bot.get_xlim()[0]))
 
         ax_top.legend(loc="best")
 
         fig.tight_layout()
+        fit_to_page(fig)
         out = output_dir / f"evidence-hist-{suffix}-xphm-all.pdf"
-        fig.savefig(out, dpi=DPI, bbox_inches="tight")
+        fig.savefig(out, dpi=DPI)
         plt.close(fig)
         print(f"  Saved: {out.name}")
 
 
 def plot_smc_first_step(steps: pd.DataFrame, output_dir: Path) -> Path:
     """Absolute SMC evidence offset against beta_1 <ln L> for every passing event."""
-    fig, ax = plt.subplots(figsize=FIGSIZE)
+    # Printed height in TeX points
+    fig, ax = plt.subplots(figsize=page_size(COLUMN_WIDTH_PT, 202))
     ax.scatter(
         steps.first_step,
         steps.offset.abs(),
-        s=(2.2 * FIGSIZE_SCALE) ** 2,
+        s=(2.9 * FIGSIZE_SCALE) ** 2,
         color=COLORS["blackjax-smc"],
         alpha=0.85,
         edgecolor="none",
     )
     ax.set_xscale("log")
     ax.set_yscale("log")
-    for axis, values, set_limits in (
-        (ax.xaxis, steps.first_step, ax.set_xlim),
-        (ax.yaxis, steps.offset.abs(), ax.set_ylim),
-    ):
-        set_limits(10 ** np.floor(np.log10(values.min())), 10 ** np.ceil(np.log10(values.max())))
-        axis.set_major_locator(LogLocator(base=10, subs=(1,)))
-        axis.set_major_formatter(LogFormatterMathtext())
+    # Limits follow the data; x spans about one decade, so its 1-2-5 ticks are plain numbers
+    ax.xaxis.set_major_locator(LogLocator(base=10, subs=(1, 2, 5)))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1,)))
+    ax.yaxis.set_major_formatter(LogFormatterMathtext())
+    for axis in (ax.xaxis, ax.yaxis):
         axis.set_minor_formatter(NullFormatter())
     ax.set_xlabel(r"$\beta_1 \langle\ln\mathcal{L}\rangle$")
     ax.set_ylabel(r"$|\ln\mathcal{Z}_\mathrm{SMC} - \ln\mathcal{Z}_\mathrm{ref}|$")
-    ax.grid(True, which="both", alpha=0.25, linestyle="--")
+    ax.grid(True, which="both")
     ax.set_axisbelow(True)
-    fig.tight_layout()
+    fit_to_page(fig)
     path = output_dir / "smc-evidence-first-step.pdf"
     fig.savefig(path, dpi=DPI)
     plt.close(fig)

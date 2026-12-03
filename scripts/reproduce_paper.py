@@ -15,7 +15,7 @@ FIGURES = (
     "batch-scaling-likelihood-parity.pdf",
     "sampler-efficiency.pdf",
     "likelihood-share.pdf",
-    "js-divergence-violins-xphm-all.pdf",
+    "jsd-boxes-xphm-all.pdf",
     "evidence-hist-ns-xphm-all.pdf",
     "evidence-hist-smc-xphm-all.pdf",
     "bilby-pair-jsd.pdf",

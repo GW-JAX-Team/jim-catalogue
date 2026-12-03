@@ -15,7 +15,17 @@ from matplotlib.ticker import MaxNLocator
 from scripts.shared.accuracy import distant_time_samples
 from scripts.shared.comparison import load_jim
 from scripts.shared.paths import PAPER_PLOTS_DIR, run_directory
-from scripts.shared.plot_style import COLORS, DPI, FIGSIZE_SCALE, SAMPLER_NAMES, apply_prd_style
+from scripts.shared.plot_style import (
+    COLORS,
+    COLUMN_WIDTH_PT,
+    DPI,
+    FIGSIZE_SCALE,
+    SAMPLER_NAMES,
+    TEXT_WIDTH_PT,
+    apply_prd_style,
+    fit_to_page,
+    page_size,
+)
 from scripts.shared.reference_runs import SEEDS, load_runs, result_file
 from scripts.shared.settings import SAMPLER_RUN_IDS, SEED_VALIDATION_WAVEFORM
 from scripts.shared.vendor.gw_smc_kde import fit_kde
@@ -48,14 +58,20 @@ EXAMPLES = (
 # Opacity of the lines that are not discussed for an event
 DIMMED_ALPHA = 0.2
 LABELS = {
-    "M_c": r"$\mathcal{M}$ [$M_\odot$]",
-    "theta_jn": r"$\theta_{JN}$ [rad]",
-    "d_L": r"$d_L$ [Mpc]",
+    "M_c": r"$\mathcal{M}$ ($M_\odot$)",
+    "theta_jn": r"$\theta_{JN}$ (rad)",
+    "d_L": r"$d_L$ (Mpc)",
     "logL": r"$\ln\mathcal{L}$",
 }
 TIME_EVENT = "GW230630_234532"
 REFERENCE_COLOR = "0.4"
 MARGINALISED_COLOR = "0.1"
+# Factor on the density panel's upper limit that leaves room for its legend
+_DENSITY_HEADROOM = 1.7
+# Inset bounds and the height span of the kept samples, in axes fractions, which leave about the
+# same blank margin between the panel frame and the inset or the samples on every side
+_INSET_BOUNDS = (0.114, 0.111, 0.805, 0.39)
+_CLOUD_SPAN = (0.555, 0.964)
 
 logging.getLogger("bilby").setLevel(logging.ERROR)
 
@@ -86,7 +102,8 @@ def draw_hist(ax, values, edges, **kwargs):
 def plot_posterior_examples(output_dir: Path) -> Path:
     apply_prd_style()
     s = FIGSIZE_SCALE
-    fig, axes = plt.subplots(3, 3, figsize=(7 * s, 4.6 * s))
+    # Full text width; printed height in TeX points
+    fig, axes = plt.subplots(3, 3, figsize=page_size(TEXT_WIDTH_PT, 337))
     any_marginalised = False
     for row, (event, keys, limits, focus, focus_marginalised) in zip(axes, EXAMPLES):
         print(f"Loading {event}", flush=True)
@@ -133,31 +150,41 @@ def plot_posterior_examples(output_dir: Path) -> Path:
             ax.set_xlim(lo, hi)
             ax.set_ylim(bottom=0)
             ax.set_yticks([])
-            ax.set_xlabel(LABELS[key], fontsize=8 * s)
-            ax.tick_params(axis="x", labelsize=7 * s)
-            ax.grid(axis="x", alpha=0.2, ls="--")
-        row[0].set_ylabel(event.split("_")[0], fontsize=8 * s)
-    handles = [Line2D([], [], color=REFERENCE_COLOR, lw=0.6 * s, label=r"\textsc{Bilby}")]
+            ax.set_xlabel(LABELS[key], fontsize=9 * s)
+            ax.tick_params(axis="x", labelsize=9 * s)
+            ax.grid(True, axis="x")
+        row[0].set_ylabel(event.split("_")[0], fontsize=9 * s)
+    reference_handles = [Line2D([], [], color=REFERENCE_COLOR, lw=0.6 * s, label=r"\textsc{Bilby}")]
     if any_marginalised:
-        handles.append(
+        reference_handles.append(
             Line2D(
                 [],
                 [],
                 color=MARGINALISED_COLOR,
                 lw=0.6 * s,
                 ls="--",
-                label=r"\textsc{Bilby}, $d_L$ marg.",
+                label=r"\textsc{Bilby} ($d_L$ marg.)",
             )
         )
-    handles += [Line2D([], [], color=COLORS[x], lw=0.9 * s, label=SAMPLER_NAMES[x]) for x in ORDER]
-    fig.legend(
-        handles=handles,
-        loc="upper center",
-        ncol=len(handles),
-        frameon=False,
-        bbox_to_anchor=(0.53, 1),
+    sampler_handles = [
+        Line2D([], [], color=COLORS[x], lw=0.9 * s, label=SAMPLER_NAMES[x]) for x in ORDER
+    ]
+    fig.subplots_adjust(left=0.025, right=0.98, bottom=0.075, top=0.94, hspace=0.5, wspace=0.17)
+    legend = fig.legend(
+        handles=reference_handles + sampler_handles,
+        loc="lower center",
+        ncol=len(reference_handles) + len(sampler_handles),
+        borderaxespad=0.4,
+        handlelength=1.4,
     )
-    fig.subplots_adjust(left=0.025, right=0.99, bottom=0.075, top=0.925, hspace=0.5, wspace=0.17)
+
+    def place_legend():
+        # One row above the panels, centred over the panel columns
+        params = fig.subplotpars
+        legend.set_bbox_to_anchor(((params.left + params.right) / 2, params.top))
+
+    place_legend()
+    fit_to_page(fig, relayout=place_legend)
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / "posterior-examples.pdf"
     fig.savefig(path, dpi=DPI)
@@ -177,7 +204,8 @@ def plot_flowmc_time_samples(output_dir: Path) -> Path:
     time, logl = sample[key] * 1000, sample["logL"]
     ref_time = np.concatenate([r[reference_key] for r in runs.values()]) * 1000
 
-    fig, (core, density) = plt.subplots(1, 2, figsize=(3.4 * s, 2.0 * s))
+    # Printed height in TeX points
+    fig, (core, density) = plt.subplots(1, 2, figsize=page_size(COLUMN_WIDTH_PT, 165))
     core.scatter(
         time[~out],
         logl[~out],
@@ -187,17 +215,27 @@ def plot_flowmc_time_samples(output_dir: Path) -> Path:
         rasterized=True,
         edgecolors="none",
     )
-    extent = np.concatenate((time[~out], ref_time))
-    pad = np.ptp(extent) * 0.04
-    core.set_xlim(extent.min() - pad, extent.max() + pad)
-    low, high = logl.min(), logl.max()
-    core.set_ylim(low - 0.04 * (high - low), high + 0.04 * (high - low))
-    core.set_ylabel(r"$\ln\mathcal{L}$", fontsize=8 * s)
+    # Density range centred on the reference and covering every kept sample; samples set the left
+    centre = np.median(ref_time)
+    spread = np.abs(time[~out] - centre).max()
+    pad = 0.08 * spread
+    time_range = (centre - spread - pad, centre + spread + pad)
+    core.set_xlim(time[~out].min() - pad, time_range[1])
+    # Place the kept samples in the upper part of the panel, above the inset
+    low, high = logl[~out].min(), logl[~out].max()
+    span = (high - low) / (_CLOUD_SPAN[1] - _CLOUD_SPAN[0])
+    core.set_ylim(low - _CLOUD_SPAN[0] * span, high + (1 - _CLOUD_SPAN[1]) * span)
+    core.set_ylabel(r"$\ln\mathcal{L}$", fontsize=9 * s)
     core.xaxis.set_major_locator(MaxNLocator(3))
 
-    inset = core.inset_axes([0.22, 0.13, 0.72, 0.39])
+    inset = core.inset_axes(_INSET_BOUNDS)
     inset.scatter(
-        time[out], logl[out], s=2.2 * s * s, facecolors="none", edgecolors="0.15", lw=0.3 * s
+        time[out],
+        logl[out],
+        s=(2.9 * s) ** 2,
+        alpha=0.8,
+        color=COLORS["flowmc"],
+        edgecolors="none",
     )
     pad = np.ptp(time[out]) * 0.15
     inset.set_xlim(time[out].min() - pad, time[out].max() + pad)
@@ -206,20 +244,19 @@ def plot_flowmc_time_samples(output_dir: Path) -> Path:
     inset.xaxis.set_major_locator(MaxNLocator(2))
     inset.yaxis.set_major_locator(MaxNLocator(3, integer=True))
     inset.ticklabel_format(axis="x", useOffset=False)
-    inset.tick_params(labelsize=5.1 * s, pad=1, length=2 * s)
+    inset.tick_params(labelsize=9 * s, pad=1, length=2 * s)
     inset.text(
-        0.04,
         0.96,
+        0.04,
         f"{int(out.sum())} samples",
         transform=inset.transAxes,
-        ha="left",
-        va="top",
-        fontsize=5.7 * s,
+        ha="right",
+        va="bottom",
+        fontsize=9 * s,
     )
-    inset.grid(alpha=0.15, ls="--")
+    inset.grid(True)
 
-    lo, hi = np.quantile(ref_time, [0.0005, 0.9995])
-    grid = np.linspace(lo - 1.2, hi + 0.2, 450)
+    grid = np.linspace(*time_range, 450)
     bounds = {
         "boundary_type": None,
         "lower_bound": priors[reference_key].minimum * 1000,
@@ -237,29 +274,29 @@ def plot_flowmc_time_samples(output_dir: Path) -> Path:
     density.plot(
         grid, fit_kde(time[~out], **bounds)(grid), color=COLORS["flowmc"], lw=0.9 * s, ls="--"
     )
-    density.set_xlim(grid[0], grid[-1])
-    density.set_ylabel(r"Density [ms$^{-1}$]", fontsize=7 * s, labelpad=3)
-    density.set_ylim(bottom=0)
+    density.set_xlim(*time_range)
+    # Only the shapes are compared, so the density scale is not shown
+    density.set_yticks([])
+    density.set_ylabel("Density", fontsize=9 * s, labelpad=3)
+    # Headroom above the density peak for the legend
+    density.set_ylim(0, density.get_ylim()[1] * _DENSITY_HEADROOM)
     density.legend(
         handles=[
             Line2D([], [], color=REFERENCE_COLOR, label=r"\textsc{Bilby}"),
             Line2D([], [], color=COLORS["flowmc"], label=r"\textsc{flowMC}"),
             Line2D([], [], color=COLORS["flowmc"], ls="--", label="Distant samples\nremoved"),
         ],
-        frameon=False,
-        fontsize=5.3 * s,
         loc="upper left",
-        handlelength=1.25,
+        handlelength=1.4,
         handletextpad=0.4,
-        borderaxespad=0.4,
-        labelspacing=0.35,
     )
     detector = reference_key.split("_")[0] if reference_key.endswith("_time") else "c"
     for ax in (core, density):
-        ax.tick_params(labelsize=6 * s)
-        ax.grid(alpha=0.2, ls="--")
-        ax.set_xlabel(rf"$t_\mathrm{{{detector}}}-t_\mathrm{{trigger}}$ [ms]", fontsize=7 * s)
-    fig.subplots_adjust(left=0.09, right=0.985, bottom=0.15, top=0.97, wspace=0.40)
+        ax.tick_params(labelsize=9 * s)
+        ax.grid(True)
+        ax.set_xlabel(rf"$t_\mathrm{{{detector}}}-t_\mathrm{{trigger}}$ (ms)", fontsize=9 * s)
+    fig.subplots_adjust(left=0.09, right=0.985, bottom=0.14, top=0.98, wspace=0.15)
+    fit_to_page(fig)
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / "flowmc-time-samples.pdf"
     fig.savefig(path, dpi=DPI)

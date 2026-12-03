@@ -8,15 +8,19 @@ import numpy as np
 import pandas as pd
 from curved_text import curved_text
 from matplotlib.lines import Line2D
+from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
+from matplotlib.transforms import offset_copy
 
 from scripts.shared.paths import BASE_DIR
 from scripts.shared.plot_style import (
     COLORS,
-    FIGSIZE,
+    COLUMN_WIDTH_PT,
     FIGSIZE_SCALE,
     SAMPLER_NAMES,
     WF_LABELS,
     apply_prd_style,
+    fit_to_page,
+    page_size,
 )
 from scripts.shared.results import (
     get_common_events,
@@ -26,14 +30,16 @@ from scripts.shared.results import (
 )
 from scripts.shared.settings import SAMPLER_RUN_IDS, WAVEFORMS
 
-_DECOMP_FIGSIZE = FIGSIZE
+# Printed height in TeX points
+_DECOMP_FIGSIZE = page_size(COLUMN_WIDTH_PT, 202)
 
 # Sizes for FIGSIZE_SCALE == 1, scaled like the fonts in apply_prd_style
 _LEGEND_MARKERSIZE_CUSTOM = 5.5 * FIGSIZE_SCALE
 _OPEN_MARKER_LINEWIDTH = 0.8 * FIGSIZE_SCALE
 _REF_LINE_WIDTH = 0.6 * FIGSIZE_SCALE
 _CONTOUR_LINE_WIDTH = 0.6 * FIGSIZE_SCALE
-_CONTOUR_LABEL_FONTSIZE = 5 * FIGSIZE_SCALE
+# As the tick labels; a smaller size would leave the numerals under 2 mm tall in print
+_CONTOUR_LABEL_FONTSIZE = 9 * FIGSIZE_SCALE
 
 
 matplotlib.use("Agg")
@@ -104,14 +110,18 @@ def collect_data(base_dir: Path, waveforms: list, sampler_run_ids: dict) -> pd.D
     return pd.DataFrame(records)
 
 
-# Placement of the diagonal speedup labels, centred on their segments
-_LABEL_PARAMS = {
-    "label_pos": 0.5,
-    "label_offset": 5.0,
-    "label_anchor": "center",
-    "label_pos_by_n": {1.0: 0.50, 10.0: 0.425, 100.0: 0.46},
-    "label_alpha_by_n": {1.0: 0.7},
-}
+# Gap between each diagonal speedup line and its label, in points
+_LABEL_GAP = 3.0
+# Shift of each label towards its end, in em; the x sign is lighter than the digits, so a label
+# centred on its outline looks shifted towards the digits
+_LABEL_SHIFT_EM = 0.2
+# Shortest visible speedup line, in decades of x, that is drawn with its label
+_MIN_LINE_DECADES = 0.1
+# Lift of the legend off the bottom corner, in points, which balances the space above it and on
+# its left
+_LEGEND_RAISE = 6.5 * FIGSIZE_SCALE
+# Factor between the outermost medians and the axis limits
+_LIMIT_PAD = 1.4
 
 
 def _tight_log_limits(*value_arrays, pad_factor):
@@ -144,10 +154,10 @@ def _decomp_ax_style(ax, xlim, ylim):
     ax.set_ylim(*ylim)
     ax.set_xlabel(_DECOMP_XLABEL)
     ax.set_ylabel(_DECOMP_YLABEL)
-    ax.grid(True, alpha=0.25, which="both", linestyle="--")
+    ax.grid(True, which="both")
 
 
-def _draw_speedup_lines(ax, xlim, ylim, params):
+def _draw_speedup_lines(ax, xlim, ylim):
     """Draw diagonal lines of constant total speedup T_dynesty / T_JAX."""
     x_lo, x_hi = xlim
     y_lo, y_hi = ylim
@@ -161,25 +171,29 @@ def _draw_speedup_lines(ax, xlim, ylim, params):
         # Part of y = n*x inside the axes box
         x_start = max(x_lo, y_lo / n)
         x_end = min(x_hi, y_hi / n)
-        if x_start >= x_end:
+        # Skip lines that only cut a corner, where the label cannot fit
+        if x_start >= x_end or np.log10(x_end / x_start) < _MIN_LINE_DECADES:
             continue
         x_seg = np.geomspace(x_start, x_end, 20)
         y_seg = n * x_seg
+        ends = ax.transData.transform([(x_start, n * x_start), (x_end, n * x_end)])
+        length = np.hypot(*(ends[1] - ends[0])) * 72 / ax.figure.dpi
         # Above the markers, so the line stays visible
         ax.plot(
             x_seg, y_seg, color="gray", lw=_CONTOUR_LINE_WIDTH, linestyle=":", alpha=0.6, zorder=2.5
         )
+        # Label below the middle of the visible part
         curved_text(
             ax,
             x_seg,
             y_seg,
             f"{n:g}" + r"$\times$",
-            pos=params.get("label_pos_by_n", {}).get(float(n), params["label_pos"]),
-            anchor=params["label_anchor"],
-            offset=params["label_offset"],
+            pos=0.5 + _LABEL_SHIFT_EM * _CONTOUR_LABEL_FONTSIZE / length,
+            anchor="center",
+            offset=-_LABEL_GAP,
+            valign="ascender",
             color="gray",
             fontsize=_CONTOUR_LABEL_FONTSIZE,
-            alpha=params.get("label_alpha_by_n", {}).get(float(n), 1.0),
             zorder=3,
         )
 
@@ -256,15 +270,33 @@ def plot_speedup_medians(df: pd.DataFrame, plots_dir: Path) -> None:
         for w in wf_present
     ]
 
-    # Padding so the interquartile bars on the 100x/1x lines are not flush against the frame
-    xlim = _tight_log_limits(summ[("x", 0.25)], summ[("x", 0.75)], pad_factor=1.3)
-    ylim = _tight_log_limits(summ[("y", 0.25)], summ[("y", 0.75)], pad_factor=1.3)
+    # Limits follow the median markers; the bars, lines, labels, and legend fit within them
+    xlim = _tight_log_limits(summ[("x", 0.5)], pad_factor=_LIMIT_PAD)
+    ylim = _tight_log_limits(summ[("y", 0.5)], pad_factor=_LIMIT_PAD)
     _draw_reference_lines(ax)
     _decomp_ax_style(ax, xlim, ylim)
-    _draw_speedup_lines(ax, xlim, ylim, _LABEL_PARAMS)
-    ax.legend(handles=legend_handles, loc="lower right", bbox_to_anchor=(0.75, 0))
+    # Label 1-2-5 ticks as plain numbers, since each axis spans about one decade
+    for axis in (ax.xaxis, ax.yaxis):
+        axis.set_major_locator(LogLocator(base=10, subs=(1, 2, 5)))
+        axis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+        axis.set_minor_formatter(NullFormatter())
+    # Final axes size, which places the labels along the lines
+    fit_to_page(fig)
+    _draw_speedup_lines(ax, xlim, ylim)
+    # Samplers in the first legend column and waveforms in the second; no frame, so the 1x line
+    # shows in the empty cell under the waveforms
+    ax.legend(
+        handles=legend_handles,
+        loc="lower right",
+        bbox_to_anchor=(1, 0),
+        bbox_transform=offset_copy(ax.transAxes, fig=fig, y=_LEGEND_RAISE, units="points"),
+        ncol=2,
+        frameon=False,
+        columnspacing=1.0,
+        handlelength=0.8,
+        handletextpad=0.3,
+    )
 
-    fig.tight_layout()
     out = plots_dir / "speedup-decomposition-medians.pdf"
     plt.savefig(out, dpi=DPI)
     plt.close()

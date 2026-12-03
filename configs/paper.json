@@ -16,6 +16,7 @@
     "bilby": "nlive700_seed_42"
   },
   "bilby_timing_run": "seed_42",
+  "long_walk_bilby_run": "maxmcmc_seed_42",
   "bilby_validation_seeds": [
     42,
     177,

@@ -3,12 +3,14 @@
 The Bilby reference and NS AW find each new live point with the same capped acceptance walk. This
 command summarises how many steps those walks accept and how the evidence estimates change between
 analyses with the same evidence but different walk efficiency: Pv2 and phase-marginalised Pv2 (PM),
-and XPHM with and without distance marginalisation (the reference repeats for a subset of events).
+XPHM with and without distance marginalisation (the reference repeats for a subset of events), and
+one XPHM reference run repeated with a higher walk limit.
 It also prints the statistics behind the qualitative statements of the paper.
 
 Inputs besides the saved results:
 - outdir/postprocessing/<waveform>/bilby/seed_42/walk_stats.csv, and the same for the XPHM run
-  distmarg_seed_42, from scripts.validation.compute_bilby_walk_stats (Bilby environment);
+  distmarg_seed_42 and the long-walk run in configs/paper.json, from
+  scripts.validation.compute_bilby_walk_stats (Bilby environment);
 - the NS AW run logs, for the number of nested-sampling iterations, which metadata.json does not store.
 """
 
@@ -24,7 +26,7 @@ from scripts.shared.paths import BASE_DIR, TABLES_DIR, comparison_directory, run
 from scripts.shared.performance import SAMPLER_MACRO_KEY, _newcommand
 from scripts.shared.reference_runs import REFERENCE_PREFIXES, SEEDS, result_file
 from scripts.shared.results import load_sampler_data
-from scripts.shared.settings import BILBY_TIMING_RUN, SAMPLER_RUN_IDS
+from scripts.shared.settings import BILBY_TIMING_RUN, LONG_WALK_BILBY_RUN, SAMPLER_RUN_IDS
 
 SAMPLERS = ("blackjax-ns-aw", "blackjax-nss")
 WAVEFORM_MACRO_KEY = {
@@ -67,6 +69,14 @@ def table(waveform: str, run_id: str = BILBY_TIMING_RUN) -> pd.DataFrame:
         walks[f"offset_{sampler}"] = walks[sampler] - walks["ln_bf"]
     print(f"{waveform}: {len(walks)} events")
     return walks
+
+
+def sampling_hours(event: str, run_id: str) -> float:
+    """Sampling time of one XPHM reference run."""
+    from bilby.gw.result import CBCResult
+
+    path = result_file(event, None, waveform="IMRPhenomXPHM", run_id=run_id)
+    return CBCResult.from_hdf5(str(path)).sampling_time.total_seconds() / 3600
 
 
 def quantity(name: str, values: pd.Series) -> list[str]:
@@ -146,6 +156,31 @@ def main() -> None:
         print(
             f"  XPHM with distance marginalisation: {len(events)} events; reference shift "
             f"{shift.median():+.2f}; NSS offset vs full shift: Spearman {rho:.2f}"
+        )
+
+    # Longer walks: one XPHM event with the reference repeated at a higher walk limit
+    path = comparison_directory("IMRPhenomXPHM", "bilby", LONG_WALK_BILBY_RUN, BASE_DIR)
+    if (path / "walk_stats.csv").is_file():
+        longer = pd.read_csv(path / "walk_stats.csv").set_index("event")
+        (event,) = longer.index
+        full, new = xphm.loc[event], longer.loc[event]
+        time_ratio = sampling_hours(event, LONG_WALK_BILBY_RUN) / sampling_hours(
+            event, BILBY_TIMING_RUN
+        )
+        lines += [
+            _newcommand(r"\valXphmLongWalkFullBilbyWalkAccepted", _fmt(full.accepted_per_point)),
+            _newcommand(r"\valXphmLongWalkBilbyWalkAccepted", _fmt(new.accepted_per_point)),
+            _newcommand(r"\valXphmLongWalkShiftRef", _fmt(new.ln_bf - full.ln_bf)),
+            _newcommand(r"\valXphmLongWalkFullNssLogzOffset", _fmt(full["offset_blackjax-nss"])),
+            _newcommand(r"\valXphmLongWalkNssLogzOffset", _fmt(full["blackjax-nss"] - new.ln_bf)),
+            _newcommand(r"\valXphmLongWalkTimeRatio", _fmt(time_ratio)),
+        ]
+        rank = int((xphm["offset_blackjax-nss"] < full["offset_blackjax-nss"]).sum()) + 1
+        print(
+            f"  XPHM longer walks: {event}; NSS offset rank {rank} (most negative first); "
+            f"capped {100 * full.frac_capped:.1f}% -> {100 * new.frac_capped:.1f}%; "
+            f"reference shift {new.ln_bf - full.ln_bf:+.2f} (reported error {new.ln_bf_err:.2f}); "
+            f"sampling time x{time_ratio:.1f}"
         )
 
     args.tex_dir.mkdir(parents=True, exist_ok=True)

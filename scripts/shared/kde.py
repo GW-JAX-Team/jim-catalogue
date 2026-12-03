@@ -21,6 +21,8 @@ DEFAULT_UNBOUNDED_OVERRIDE = ("theta_jn", "tilt_1", "tilt_2", "dec", "zenith")
 
 JSD_UNIT = "mbits"
 _MBITS_PER_BIT = 1000  # The estimator returns bits; results are stored in mbits
+# The base-2 JSD is at most 1 bit
+JSD_MAX = float(_MBITS_PER_BIT)
 
 
 class JSDResult(NamedTuple):
