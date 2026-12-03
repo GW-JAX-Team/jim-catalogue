@@ -103,7 +103,7 @@ def plot_posterior_examples(output_dir: Path) -> Path:
     apply_prd_style()
     s = FIGSIZE_SCALE
     # Full text width; printed height in TeX points
-    fig, axes = plt.subplots(3, 3, figsize=page_size(TEXT_WIDTH_PT, 337))
+    fig, axes = plt.subplots(3, 3, figsize=page_size(TEXT_WIDTH_PT, 270))
     any_marginalised = False
     for row, (event, keys, limits, focus, focus_marginalised) in zip(axes, EXAMPLES):
         print(f"Loading {event}", flush=True)
@@ -169,7 +169,7 @@ def plot_posterior_examples(output_dir: Path) -> Path:
     sampler_handles = [
         Line2D([], [], color=COLORS[x], lw=0.9 * s, label=SAMPLER_NAMES[x]) for x in ORDER
     ]
-    fig.subplots_adjust(left=0.025, right=0.98, bottom=0.075, top=0.94, hspace=0.5, wspace=0.17)
+    fig.subplots_adjust(left=0.025, right=0.98, bottom=0.075, top=0.94, hspace=0.58, wspace=0.17)
     legend = fig.legend(
         handles=reference_handles + sampler_handles,
         loc="lower center",
