@@ -21,13 +21,19 @@ commands from the repository root.
 
 ## Paper figures and tables
 
-Extract the archives of the data release in the repository root, then run
+Download the release archives and `MANIFEST.txt` into one directory. From a clean checkout, run
 
 ```bash
-python -m scripts.reproduce_paper --output-dir outputs
+python -m scripts.reproduce_paper --archives-dir /path/to/archives --output-dir outputs
 ```
 
-The TeX files go to `outputs/data/` and the figures to `outputs/plots/`.
+The command verifies the archive sizes and SHA-256 checksums, extracts the data into `outdir/`,
+then uses the released samples and JSD tables to generate TeX files in `outputs/data/` and figures
+in `outputs/plots/`. If you already extracted the archives, omit `--archives-dir`.
+
+The release manifest is a UTF-8 tab-separated file with one row per `.tar` or `.tar.gz` archive
+and the header `archive<TAB>files<TAB>bytes<TAB>sha256<TAB>contents`. The file count covers
+regular files in the archive and the byte count is the size of the archive on disk.
 
 ## Running the analyses
 
