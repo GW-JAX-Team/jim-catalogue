@@ -4,16 +4,18 @@ The Bilby runs use dynesty's acceptance walk: each new live point is found by a 
 length adapts towards a target number of accepted steps, up to a maximum number of steps
 (sampler-kwargs maxmcmc, Bilby default 5000). The per-iteration accepted and rejected step counts
 are stored only in the dynesty resume file, so this command reads those files and writes one row
-per event.
+per event. With --per-walk it also writes each event's per-iteration counts.
 
 Run with the Bilby environment, which provides dynesty 3:
     python -B -m scripts.validation.compute_bilby_walk_stats --waveform IMRPhenomXPHM --run-id seed_42
 Output: outdir/postprocessing/<waveform>/bilby/<run_id>/walk_stats.csv
+        and, with --per-walk, outdir/postprocessing/<waveform>/bilby/<run_id>/walk_steps/<event>.csv
 """
 
 import argparse
 import csv
 import glob
+from functools import partial
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -51,8 +53,8 @@ def log_bayes_factor(event_dir: Path) -> tuple[float, float]:
         return float(h["log_bayes_factor"][()]), float(h["log_evidence_err"][()])
 
 
-def walk_stats(event_dir: str) -> dict:
-    """Walk statistics over all iterations of one run."""
+def walk_stats(event_dir: str, per_walk_dir: Path | None = None) -> dict:
+    """Walk statistics over all iterations of one run, optionally saving the per-iteration counts."""
     event_dir = Path(event_dir)
     row = {"event": event_dir.name}
     row["ln_bf"], row["ln_bf_err"] = log_bayes_factor(event_dir)
@@ -71,6 +73,12 @@ def walk_stats(event_dir: str) -> dict:
     )
     # The initial live points are drawn from the prior and carry no walk statistics
     walked = np.isfinite(accept) & np.isfinite(reject)
+    if per_walk_dir is not None:
+        with open(per_walk_dir / f"{event_dir.name}.csv", "w", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["iteration", "accepted", "rejected"])
+            for i in np.flatnonzero(walked):
+                writer.writerow([i + 1, int(accept[i]), int(reject[i])])
     accept, steps = accept[walked], (accept + reject)[walked]
     row.update(
         {
@@ -88,6 +96,9 @@ def main() -> None:
     parser.add_argument("--waveform", required=True)
     parser.add_argument("--run-id", default="seed_42")
     parser.add_argument("--procs", type=int, default=4)
+    parser.add_argument(
+        "--per-walk", action="store_true", help="Also save each event's per-iteration step counts"
+    )
     args = parser.parse_args()
     run_dir = run_directory(args.waveform, "bilby", args.run_id, BASE_DIR)
     events = sorted(d for d in run_dir.glob("GW*") if d.is_dir())
@@ -101,10 +112,13 @@ def main() -> None:
     if len(finished) < len(events):
         print(f"Skipping {len(events) - len(finished)} unfinished runs")
     events = finished
-    with Pool(args.procs) as pool:
-        rows = pool.map(walk_stats, [str(d) for d in events])
     out = comparison_directory(args.waveform, "bilby", args.run_id, BASE_DIR) / "walk_stats.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
+    per_walk_dir = out.parent / "walk_steps" if args.per_walk else None
+    if per_walk_dir is not None:
+        per_walk_dir.mkdir(exist_ok=True)
+    with Pool(args.procs) as pool:
+        rows = pool.map(partial(walk_stats, per_walk_dir=per_walk_dir), [str(d) for d in events])
     with open(out, "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
         writer.writeheader()
