@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Load the paper reference ensemble and compare inference configurations."""
 
 import os
@@ -28,20 +27,17 @@ from scripts.shared.comparison import (
     load_bilby,
 )
 from scripts.shared.kde import DEFAULT_UNBOUNDED_OVERRIDE
-from scripts.shared.settings import SAMPLER_RUN_IDS, SEED_PAIR_JSD_FILE
+from scripts.shared.settings import SAMPLER_RUN_IDS
 
 WAVEFORM = "IMRPhenomXPHM"
 REFERENCE_SEED = BILBY_SEEDS[0]
 SEEDS = BILBY_SEEDS
-# Samplers with fewer posterior samples than JSD_N_SAMPLES on some events.
+# Samplers with fewer posterior samples than JSD_N_SAMPLES on some events
 MATCHED_N_SAMPLERS = ("blackjax-ns-aw", "blackjax-nss")
 CONTROL_SAMPLER = "blackjax-ns-aw"
 CONTROL_TOLERANCE = 1e-7  # mbits
 
-OUTPUT = SEED_PAIR_JSD_FILE
-CACHE_DIR = SEED_PAIR_JSD_FILE.parent / "seed_pair_jsd_cache"
-
-# Dynesty settings that define the inference; must equal the selected baseline run.
+# Dynesty settings that define the inference; must equal the selected baseline run
 INFERENCE_SETTINGS = (
     "nlive",
     "bound",
@@ -65,9 +61,7 @@ INFERENCE_SETTINGS = (
     "blob",
     "use_pool",
 )
-# bilby_pipe arguments allowed to differ from the selected baseline run: the seed, where the run is written
-# and how its jobs were submitted. Distance-marginalised runs keep a copy of the same lookup table
-# (it depends only on the distance prior, which check_run compares) in their own run directory.
+# bilby_pipe arguments that may differ between runs: seed, output paths and scheduling
 RUN_ARGUMENTS = {
     "ini",
     "outdir",
@@ -79,7 +73,7 @@ RUN_ARGUMENTS = {
 }
 
 
-# Reference ensembles: the main runs and the repeats with distance marginalisation (a subset of events).
+# Reference ensembles: the main runs and the repeats with distance marginalisation (a subset of events)
 REFERENCE_PREFIXES = {"full": "", "distmarg": "distmarg_"}
 
 
@@ -164,7 +158,7 @@ def check_run(result, reference, seed):
 
 
 def event_rng(event):
-    """The per-event RNG of plot_jim.py, fresh for every comparison."""
+    """Per-event RNG, fresh for every comparison."""
     event_seed = int(hashlib.sha256(event.encode()).hexdigest()[:8], 16)
     return np.random.default_rng(np.random.SeedSequence([JSD_SEED, event_seed]))
 

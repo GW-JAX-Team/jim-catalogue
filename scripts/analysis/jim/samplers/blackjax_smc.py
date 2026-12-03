@@ -1,6 +1,5 @@
-#!/usr/bin/env python3
-"""BlackJAX adaptive persistent sampling SMC (Jim 0.6.0 defaults: t-pCN kernel in the latent space
-of a normalizing flow trained afresh at each temperature).
+"""BlackJAX adaptive persistent sampling SMC (Jim defaults: t-pCN kernel in the latent space of a
+normalising flow trained afresh at each temperature).
 """
 
 import json
@@ -18,23 +17,23 @@ from jimgw.samplers.config import BlackJAXSMCConfig
 
 from scripts.analysis.jim.event_config import DEFAULT_OUTPUT_DIR, WAVEFORMS_NEEDING_BATCHING
 
-# Checkpoints of running events go to scratch: each holds the padded persistent particle arrays
-# (~0.6 GB for 15 parameters), too much to keep for many concurrent runs in $HOME.
-_SCRATCH_SHARED = "/scratch-shared"
+# Directory for SMC checkpoints (~0.6 GB each); unset keeps them in the output directory
+CHECKPOINT_ROOT_VARIABLE = "JIM_CATALOGUE_CHECKPOINT_ROOT"
 
 
 def checkpoint_dir_for(output_dir):
-    """Scratch directory mirroring ``output_dir``; ``output_dir`` itself if there is no scratch."""
-    if not os.path.isdir(_SCRATCH_SHARED):
+    """``output_dir`` mirrored under $JIM_CATALOGUE_CHECKPOINT_ROOT, or ``output_dir`` if unset."""
+    root = os.environ.get(CHECKPOINT_ROOT_VARIABLE)
+    if not root:
         return output_dir
     relative = os.path.relpath(output_dir, DEFAULT_OUTPUT_DIR)
-    return os.path.join(_SCRATCH_SHARED, os.environ["USER"], "jim-catalogue-checkpoints", relative)
+    return os.path.join(root, relative)
 
 
 def run_blackjax_smc(event_name, config, output_dir, seed=42):
     """Run BlackJAX adaptive persistent sampling SMC for a single event."""
 
-    # Sampler configuration: everything not set here is Jim's default (see metadata.json).
+    # Sampler configuration: everything not set here is Jim's default (see metadata.json)
     n_particles = 5_000
     checkpoint_interval = 1800.0  # Seconds between checkpoint writes
 
@@ -47,7 +46,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     likelihood_transforms = config["likelihood_transforms"]
     periodic = config["periodic"]
 
-    # Set batch_size to avoid BFC contiguous-block OOM.
+    # Set batch_size to avoid BFC contiguous-block OOM
     n_freq = len(likelihood.frequencies)
     _OOM_NFREQ = 80_000  # above this, even light waveforms OOM the full SMC vmap
     needs_batching = (config["waveform_name"] in WAVEFORMS_NEEDING_BATCHING) or (
@@ -170,7 +169,7 @@ def run_blackjax_smc(event_name, config, output_dir, seed=42):
     )
     diagnostics_df.to_csv(os.path.join(output_dir, "smc_diagnostics.csv"), index=False)
 
-    # Jim removes the checkpoint and its JAX cache on completion; drop the empty directory.
+    # Jim removes the checkpoint and its JAX cache on completion; drop the empty directory
     if checkpoint_dir != output_dir:
         shutil.rmtree(checkpoint_dir, ignore_errors=True)
     shutil.rmtree(os.path.join(output_dir, "jax_cache"), ignore_errors=True)

@@ -13,7 +13,7 @@ import heapq
 
 import numpy as np
 
-# Relative tolerance when testing whether a wall time meets a target.
+# Relative tolerance when testing whether a wall time meets a target
 _TOLERANCE = 1e-9
 
 

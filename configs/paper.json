@@ -11,6 +11,10 @@
     "blackjax-smc": "paper",
     "blackjax-nss": "paper"
   },
+  "matched_live_point_runs": {
+    "blackjax-ns-aw": "nlive1400",
+    "bilby": "nlive700_seed_42"
+  },
   "bilby_timing_run": "seed_42",
   "bilby_validation_seeds": [
     42,

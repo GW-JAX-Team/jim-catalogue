@@ -53,8 +53,7 @@ def main() -> None:
     if args.sampler_batches:
         event_key, wf_key = args.sampler_batches.rsplit("_", 1)
         event = BENCH_EVENTS[event_key]
-        # Batches carrying at least MIN_TIMED_FRACTION of a run's evaluations; the small remainder
-        # batches are interpolated
+        # Batches with at least MIN_TIMED_FRACTION of the evaluations; the rest are interpolated
         batches = {
             batch
             for s, m in _sampler_metadata(args.base_dir, BENCH_WAVEFORMS[wf_key], event)

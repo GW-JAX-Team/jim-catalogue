@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """BlackJAX nested sampling with acceptance walk kernel."""
 
 import json
@@ -18,11 +17,10 @@ from jimgw.samplers.config import BlackJAXNSAWConfig
 from scripts.analysis.jim.event_config import WAVEFORMS_NEEDING_BATCHING
 
 
-def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
+def run_blackjax_ns_aw(event_name, config, output_dir, seed=42, n_live=1000):
     """Run BlackJAX nested sampling with acceptance walk for a single event."""
 
     # Sampler configuration (edit these values directly to change settings)
-    n_live = 1000
     n_target = 60  # Target accepted steps per chain
     max_mcmc = 5000  # Maximum MCMC steps per chain
     termination_dlogz = 0.1  # Termination condition
@@ -37,7 +35,7 @@ def run_blackjax_ns_aw(event_name, config, output_dir, seed=42):
     likelihood_transforms = config["likelihood_transforms"]
     periodic = config["periodic"]
 
-    # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit.
+    # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit
     n_freq = len(likelihood.frequencies)
     needs_batching = config["waveform_name"] in WAVEFORMS_NEEDING_BATCHING
     if needs_batching:

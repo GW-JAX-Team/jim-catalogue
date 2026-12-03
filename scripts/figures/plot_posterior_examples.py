@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Plot the example posteriors of the failing events and the flowMC coalescence-time comparison."""
 
 import argparse
@@ -22,8 +21,7 @@ from scripts.shared.settings import SAMPLER_RUN_IDS, SEED_VALIDATION_WAVEFORM
 from scripts.shared.vendor.gw_smc_kde import fit_kde
 
 ORDER = ("blackjax-ns-aw", "blackjax-nss", "flowmc", "blackjax-smc")
-# Rows of the example figure: event, plotted parameters, their ranges, the samplers discussed for
-# the event, and whether the distance-marginalised reference runs are discussed. The rest is dimmed.
+# Per row: event, parameters, ranges, highlighted samplers, show distance-marginalised runs
 EXAMPLES = (
     (
         "GW231123_135430",
@@ -47,7 +45,7 @@ EXAMPLES = (
         False,
     ),
 )
-# Opacity of the lines that are not discussed for an event.
+# Opacity of the lines that are not discussed for an event
 DIMMED_ALPHA = 0.2
 LABELS = {
     "M_c": r"$\mathcal{M}$ [$M_\odot$]",
@@ -119,7 +117,7 @@ def plot_posterior_examples(output_dir: Path) -> Path:
                     alpha=0.6,
                     zorder=2,
                 )
-            # The marginalised runs store the distance-marginalised likelihood, which is not comparable.
+            # The marginalised runs store the distance-marginalised likelihood, which is not comparable
             if key != "logL":
                 for run in marginalised.values():
                     draw_hist(
@@ -175,7 +173,7 @@ def plot_flowmc_time_samples(output_dir: Path) -> Path:
     sample = candidates(TIME_EVENT)["flowmc"]
     key, out, _, _ = distant_time_samples(TIME_EVENT, runs, mapping, sample)
     reference_key = mapping[key]
-    # Times relative to the trigger, in ms.
+    # Times relative to the trigger, in ms
     time, logl = sample[key] * 1000, sample["logL"]
     ref_time = np.concatenate([r[reference_key] for r in runs.values()]) * 1000
 

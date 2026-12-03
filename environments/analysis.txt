@@ -1,0 +1,18 @@
+# Python packages for the Jim analyses, likelihood benchmarks and postprocessing.
+#   uv pip install -r environments/analysis.txt
+jimgw>=0.6.1
+flowmc>=0.6.5
+blackjax>=1.6.2
+ripplegw>=0.4.1
+jax[cuda12]>=0.10.2
+bilby>=2.7.0
+bilby_pipe>=1.7.0
+pesummary
+numpy
+scipy
+pandas
+h5py
+matplotlib
+seaborn
+arviz
+curved-text==0.5.0

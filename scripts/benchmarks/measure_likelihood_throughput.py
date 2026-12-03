@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Measure batched likelihood throughput using the catalogue analysis configuration."""
 
 import argparse
@@ -103,8 +102,7 @@ EVENTS = {
     },
 }
 
-# Powers of two and the odd sizes just below them: the cost per evaluation depends on how often
-# the batch size divides by two, so both are timed
+# Powers of two and the odd sizes below them; the cost depends on the factors of two
 BATCH_SIZES = sorted({2**k for k in range(16)} | {2**k - 1 for k in range(1, 16)})
 
 N_WARMUP = 3
@@ -296,8 +294,7 @@ def run_benchmark(
             break
         results.append(r)
 
-    # Sampler batch sizes within the grid range and below the first OOM, timed exactly instead of
-    # interpolated (an OOM here just skips that batch)
+    # The samplers' own batch sizes, timed exactly; sizes that run out of memory are skipped
     extra_results: list[dict] = []
     for bs in sorted(set(extra_batch_sizes)):
         if bs < first_oom and bs <= max(batch_sizes) and bs not in batch_sizes:

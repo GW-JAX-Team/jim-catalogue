@@ -12,7 +12,6 @@ from scripts.shared.accuracy import (
     evidence_lines,
     failure_diagnostic_lines,
     failure_group_lines,
-    failure_table,
     validation,
 )
 from scripts.shared.paths import TABLES_DIR
@@ -26,7 +25,7 @@ def main() -> None:
         "--tex-dir",
         type=Path,
         default=TABLES_DIR,
-        help="Directory for accuracy.tex and accuracy_failures.tex (default: outdir/postprocessing/tables)",
+        help="Directory for accuracy.tex and accuracy_diagnostics.csv (default: outdir/postprocessing/tables)",
     )
     args = parser.parse_args()
 
@@ -48,7 +47,7 @@ def main() -> None:
     lines += criterion_lines(pairs, events, by_sampler)
     lines += failure_group_lines(failures)
     lines += evidence_lines(events)
-    # Bilby emits a repeated compatibility notice for every posterior file.
+    # Bilby emits a repeated compatibility notice for every posterior file
     logging.getLogger("bilby").setLevel(logging.WARNING)
     diagnostic_lines, diagnostic_rows = failure_diagnostic_lines(failures)
     lines += diagnostic_lines
@@ -57,9 +56,6 @@ def main() -> None:
     args.tex_dir.mkdir(parents=True, exist_ok=True)
     out = args.tex_dir / "accuracy.tex"
     out.write_text("\n".join(lines) + "\n")
-    print(f"Saved: {out}")
-    out = args.tex_dir / "accuracy_failures.tex"
-    out.write_text("\n".join(failure_table(failures)) + "\n")
     print(f"Saved: {out}")
     out = args.tex_dir / "accuracy_diagnostics.csv"
     pd.DataFrame(diagnostic_rows).to_csv(out, index=False)

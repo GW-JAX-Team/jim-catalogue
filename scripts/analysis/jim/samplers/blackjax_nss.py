@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """BlackJAX Nested Slice Sampling (NSS)."""
 
 import json
@@ -23,7 +22,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     # Sampler configuration (edit these values directly to change settings)
     n_live = 1000  # Number of live points
     num_inner_steps_per_dim = 20  # Number of inner MCMC steps per dimension
-    termination_dlogz = 0.1  # Termination condition (same as NS-AW)
+    termination_dlogz = 0.1  # Termination condition (same as NS AW)
     checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
     print(f"RUNNING: BlackJAX Nested Slice Sampling (NSS) - {event_name}")
@@ -38,7 +37,7 @@ def run_blackjax_nss(event_name, config, output_dir, seed=42):
     n_dims = len(prior.parameter_names)
     num_mcmc_steps = num_inner_steps_per_dim * n_dims
 
-    # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit.
+    # Set n_delete_frac to keep num_delete = n_live * n_delete_frac within BFC memory limit
     n_freq = len(likelihood.frequencies)
     needs_batching = config["waveform_name"] in WAVEFORMS_NEEDING_BATCHING
     if needs_batching:

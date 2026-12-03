@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Extract the PSDs used by the catalogue analyses."""
 
 import argparse
@@ -160,7 +159,7 @@ Examples:
         help="Process only specific catalog",
     )
 
-    parser.add_argument("--event", type=str, help="Process only specific event (e.g., GW150914)")
+    parser.add_argument("--event", type=str, help="Process only this event (e.g. GW150914)")
 
     parser.add_argument(
         "--event-list",
@@ -168,9 +167,7 @@ Examples:
         help="Path to file containing list of events to process (one per line)",
     )
 
-    parser.add_argument(
-        "--waveform", type=str, help="Use specific waveform (e.g., C01:IMRPhenomXPHM)"
-    )
+    parser.add_argument("--waveform", type=str, help="Use this waveform (e.g. C01:IMRPhenomXPHM)")
 
     parser.add_argument("--overwrite", action="store_true", help="Overwrite existing PSD files")
 

@@ -1,7 +1,5 @@
 """Posterior loading, parameter mapping, and reproducible marginal JSDs."""
 
-from types import SimpleNamespace
-
 import pandas as pd
 from bilby.gw.result import CBCResult
 
@@ -14,8 +12,6 @@ JSD_N_SAMPLES = 5000
 JSD_XSTEPS = 100
 
 JSD_SEED = 1234  # matches gw-smc's own compute_js.py CLI default
-
-LOGL_PRIOR = SimpleNamespace(minimum=None, maximum=None, boundary=None)
 
 ALIGNED_SPIN_WAVEFORMS = {"IMRPhenomXHM", "IMRPhenomXAS"}
 
@@ -88,11 +84,11 @@ def load_bilby(path):
     reference_frame = res.meta_data["command_line_args"].get("reference_frame", "sky")
     trigger_time = float(res.meta_data["command_line_args"]["trigger_time"])
 
-    # Adjust time parameter by subtracting trigger time
+    # Times relative to the trigger, as in the Jim samples
     time_col = "geocent_time" if time_reference == "geocent" else f"{time_reference}_time"
     if time_col in df.columns:
         df[time_col] -= trigger_time
-        # The prior's bounds are still in absolute GPS time; shift them to
+        # The prior bounds are in GPS time; shift them too
         if time_col in res.priors:
             res.priors[time_col].minimum -= trigger_time
             res.priors[time_col].maximum -= trigger_time
@@ -122,7 +118,7 @@ def get_param_mapping(time_reference, reference_frame, aligned_spin=False):
         jim_to_bilby["azimuth"] = "azimuth"
         jim_to_bilby["zenith"] = "zenith"
 
-    # Note: log-likelihood is deliberately not included in this mapping.
+    # Note: log-likelihood is deliberately not included in this mapping
 
     return jim_to_bilby
 

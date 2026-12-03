@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Plot the catalogue marginal-JSD distributions against the closest reference run."""
 
 import argparse
@@ -24,9 +23,6 @@ from scripts.shared.validation import validation_floor
 
 apply_prd_style()
 
-# The criterion varies by waveform; this label applies to every marked event.
-_OUTSIDE_CRITERION_LABEL = "Outside validation criterion"
-
 
 def plot_js_divergence_violins(
     sampler_data,
@@ -39,11 +35,10 @@ def plot_js_divergence_violins(
     """Plot JS divergence distributions with violin plots, with the floor X as a dashed line."""
     print("\nPlotting JS divergence violin plots...")
 
-    # Combine all sampler data (exclude bilby since it's the reference)
+    # All sampler data; Bilby is the reference
     all_data = sampler_data
 
-    # Collect all JS divergences per parameter per sampler Structure: {param: {sampler: [list of
-    # js values]}}
+    # {param: {sampler: [JS divergences]}}
     param_js_data = {}
 
     for sampler, data in all_data.items():
@@ -66,14 +61,13 @@ def plot_js_divergence_violins(
         print("  No JS divergence data found")
         return
 
-    # Order parameters as in PARAM_LABELS dict Get params that are in both param_js_data and
-    # PARAM_LABELS, in PARAM_LABELS order
+    # Parameters in PARAM_LABELS order
     all_params = [p for p in PARAM_LABELS.keys() if p in param_js_data]
-    # Add any remaining params not in PARAM_LABELS (shouldn't happen but be safe)
+    # Then any parameters without a label
     all_params += sorted([p for p in param_js_data.keys() if p not in all_params])
     n_params = len(all_params)
 
-    # Calculate summary statistics (min, median, max) across parameters for each event
+    # Per event: min, median and max over parameters
     summary_data = {"min": {}, "median": {}, "max": {}}
 
     for sampler, data in all_data.items():
@@ -98,15 +92,12 @@ def plot_js_divergence_violins(
     col_labels = all_params + ["min", "median", "max"]
     n_cols = len(col_labels)
 
-    # Get samplers that have data, in the same order used everywhere else in the paper (Table 1,
-    # the Samplers section, plot_wall_time.py's ROW_ORDER): NS AW, NSS, flowMC, SMC.
+    # Samplers in paper order
     SAMPLER_ORDER = ("blackjax-ns-aw", "blackjax-nss", "flowmc", "blackjax-smc")
     samplers_with_data = [s for s in SAMPLER_ORDER if all_data.get(s)]
     n_samplers = len(samplers_with_data)
 
-    # This is a figure* (full double-column-width) plot, included at width=0.95\textwidth in the
-    # paper -- unlike the paper's single-column figures, which are drawn at COLUMN_WIDTH_IN *
-    # FIGSIZE_SCALE and included at width=\linewidth.
+    # Full-width figure, so its sizes are set here rather than from FIGSIZE
     _TICK_LABEL_FONTSIZE = 9 * FIGSIZE_SCALE
     _YLABEL_FONTSIZE = 10 * FIGSIZE_SCALE
     _LEGEND_FONTSIZE = 9 * FIGSIZE_SCALE
@@ -149,7 +140,7 @@ def plot_js_divergence_violins(
             # X offset for this sampler
             x_offset = (j - (n_samplers - 1) / 2) * box_spacing
 
-            # Create box plot.
+            # Create box plot
             ax.boxplot(
                 [data_source[sampler]],
                 positions=[x_pos + x_offset],
@@ -209,7 +200,7 @@ def plot_js_divergence_violins(
                 label=r"$D_{\mathrm{floor}}$",
             )
         )
-    # Placed above the axes as a horizontal row rather than inside a corner:
+    # Legend in one row above the axes
     ax.legend(
         handles=legend_elements,
         loc="lower center",
@@ -251,7 +242,7 @@ def main():
     parser.add_argument("--plots-dir", type=Path, default=PAPER_PLOTS_DIR)
     args = parser.parse_args()
     args.plots_dir.mkdir(parents=True, exist_ok=True)
-    prep = prepare_waveform("IMRPhenomXPHM", BASE_DIR, set())
+    prep = prepare_waveform("IMRPhenomXPHM", BASE_DIR)
     if prep is None:
         raise RuntimeError("No common events for the paper figure")
     plot_js_divergence_violins(

@@ -1,6 +1,7 @@
 """Prepare a Jim catalogue job array; submit only with --submit."""
 
 import argparse
+import os
 import shlex
 import subprocess
 import sys
@@ -17,6 +18,7 @@ def main() -> None:
     parser.add_argument("--waveform", default="IMRPhenomXPHM")
     parser.add_argument("--likelihood-type", type=int, choices=(0, 1), default=0)
     parser.add_argument("--transform-mode", type=int, default=0)
+    parser.add_argument("--n-live", type=int, help="BlackJAX NS AW: number of live points")
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--bilby-run-id", default=BILBY_TIMING_RUN)
     parser.add_argument("--events", nargs="+")
@@ -74,10 +76,16 @@ def main() -> None:
         "--bilby-run-id",
         args.bilby_run_id,
     ]
+    if args.n_live:
+        command += ["--n-live", str(args.n_live)]
     script = "#!/bin/bash\n" + "\n".join(f"#SBATCH --{k}={v}" for k, v in directives.items())
     script += "\nset -euo pipefail\n" + f"cd {shlex.quote(str(BASE_DIR))}\n"
     script += f'event=$(sed -n "${{SLURM_ARRAY_TASK_ID}}p" {shlex.quote(str(events_file))})\n'
     script += "export XLA_PYTHON_CLIENT_ALLOCATOR=cuda_async\nexport XLA_PYTHON_CLIENT_PREALLOCATE=false\n"
+    # SMC checkpoint location (see blackjax_smc.CHECKPOINT_ROOT_VARIABLE), fixed when preparing
+    if os.environ.get("JIM_CATALOGUE_CHECKPOINT_ROOT"):
+        root = os.environ["JIM_CATALOGUE_CHECKPOINT_ROOT"]
+        script += f"export JIM_CATALOGUE_CHECKPOINT_ROOT={shlex.quote(root)}\n"
     script += shlex.join(command) + ' --event "$event"\n'
     path = jobs / "array.sbatch"
     path.write_text(script)

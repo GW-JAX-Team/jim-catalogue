@@ -32,7 +32,7 @@ def _reduced_batch_counts(base_dir: Path, events: list) -> dict:
                 reduced = [0 < int(m.get("batch_size") or 0) < m["n_particles"] for m in meta]
             else:
                 reduced = [1 < int(m.get("chain_batch_size") or 0) < m["n_chains"] for m in meta]
-                # The text states that the flow proposals are batched for every event.
+                # The text states that the flow proposals are batched for every event
                 assert all(m["n_global_steps"] > m["n_NFproposal_batch_size"] for m in meta)
             counts[waveform, sampler] = sum(reduced)
     return counts

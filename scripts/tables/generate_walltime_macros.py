@@ -24,10 +24,7 @@ from scripts.shared.settings import SAMPLER_RUN_IDS
 
 WAVEFORM = TABLE_SPECS["results-main"][0]
 
-# Table rows: target catalogue wall times in whole hours. Besides 1 and 2 weeks, 100 h,
-# 36 h and 15 h sit just above the slowest events of Bilby (97 h), NSS (36 h) and NS AW
-# (14 h), with 48 h and 24 h in between.
-# Keys are letters only, for the macro names.
+# Target wall times in hours, just above the slowest runs; keys are letters for the macro names
 TARGET_HOURS = {
     "TwoWeeks": 336,
     "OneWeek": 168,
@@ -38,10 +35,10 @@ TARGET_HOURS = {
     "FifteenHours": 15,
 }
 
-# Relative slack so that an exact core count is not rounded up by floating-point error.
+# Relative slack so that an exact core count is not rounded up by floating-point error
 _TOLERANCE = 1e-9
 
-# Column order follows Table I.
+# Column order follows Table I
 COLUMN_ORDER = ("Bilby", "blackjax-ns-aw", "blackjax-nss", "flowmc", "blackjax-smc")
 
 
@@ -108,15 +105,14 @@ def macro_lines(hours: dict[str, np.ndarray], cores: int) -> list[str]:
             n_slots = slots_needed(hours[column], target)
             cell = "--" if n_slots is None else f"\\num{{{_units(column, n_slots, cores)}}}"
             lines.append(_newcommand(f"cellWalltime{row}{_macro_key(column)}", cell))
-        # Bilby cores if its total core-hours could be spread evenly over any number of
-        # cores, as if every run scaled perfectly with cores.
+        # Bilby cores needed if its core-hours scaled perfectly with cores
         ideal = math.ceil(cores * float(np.sum(hours["Bilby"])) / target - _TOLERANCE)
         lines.append(_newcommand(f"cellWalltime{row}BilbyIdeal", f"\\num{{{ideal}}}"))
-    # Shortest possible wall time: the sampling time of the slowest event.
+    # Shortest possible wall time: the sampling time of the slowest event
     for column in COLUMN_ORDER:
         longest = float(np.max(hours[column]))
         lines.append(_newcommand(f"valWalltimeShortest{_macro_key(column)}Hours", f"{longest:.4f}"))
-    # Cores whose Bilby throughput matches one GPU running NS AW (ratio of total sampling times).
+    # Cores whose Bilby throughput matches one GPU running NS AW (ratio of total sampling times)
     equivalent = cores * hours["Bilby"].sum() / hours["blackjax-ns-aw"].sum()
     lines.append(_newcommand("valWalltimeCoresPerGpuNsAw", f"{equivalent:.4f}"))
     return lines

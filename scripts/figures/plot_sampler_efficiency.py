@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Plot sampler efficiency and likelihood share for three representative events."""
 
 import argparse
@@ -33,7 +32,7 @@ WAVEFORM_LABELS = ("XAS", "Pv2", "XPHM")
 def make_figure(efficiencies, n_freq, metric="efficiency", ylabel=r"Efficiency (\%)"):
     """Return the figure and axes, with all samplers at the same waveform x."""
     apply_prd_style()
-    # Figure dimensions and drawing sizes are specified at the final printed scale.
+    # Figure dimensions and drawing sizes are specified at the final printed scale
     with plt.rc_context(
         {
             "font.size": 8,

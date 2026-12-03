@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Plot evidence offsets against the selected reference and the SMC first-step dependence."""
 
 import argparse
@@ -89,8 +88,7 @@ def plot_evidence_histograms(
 
         fig, (ax_top, ax_mid, ax_bot) = plt.subplots(3, 1, figsize=(7, 9))
 
-        # One set of bin edges per panel, shared by all samplers, so that their histograms are
-        # directly comparable
+        # Bin edges per panel, shared by all samplers
         def _edges(key):
             arrays = [v[key] for v in sampler_vals.values() if v[key] is not None and len(v[key])]
             if not arrays:
@@ -180,7 +178,7 @@ def main():
     parser.add_argument("--plots-dir", type=Path, default=PAPER_PLOTS_DIR)
     args = parser.parse_args()
     args.plots_dir.mkdir(parents=True, exist_ok=True)
-    prep = prepare_waveform("IMRPhenomXPHM", BASE_DIR, set())
+    prep = prepare_waveform("IMRPhenomXPHM", BASE_DIR)
     if prep is None:
         raise RuntimeError("No common events for the paper figure")
     plot_evidence_histograms(

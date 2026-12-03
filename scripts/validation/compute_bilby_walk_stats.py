@@ -23,7 +23,7 @@ import numpy as np
 
 from scripts.shared.paths import BASE_DIR, comparison_directory, run_directory
 
-# Bilby's default walk-length cap (dynesty maxmcmc), used when a run's sampler-kwargs do not set it.
+# Bilby's default walk-length cap (dynesty maxmcmc), used when a run's sampler-kwargs do not set it
 DEFAULT_MAX_WALK = 5000
 
 
@@ -69,7 +69,7 @@ def walk_stats(event_dir: str) -> dict:
     reject = np.array(
         [s["reject"] if isinstance(s, dict) and "reject" in s else np.nan for s in stats]
     )
-    # The initial live points are drawn from the prior and carry no walk statistics.
+    # The initial live points are drawn from the prior and carry no walk statistics
     walked = np.isfinite(accept) & np.isfinite(reject)
     accept, steps = accept[walked], (accept + reject)[walked]
     row.update(
@@ -91,8 +91,7 @@ def main() -> None:
     args = parser.parse_args()
     run_dir = run_directory(args.waveform, "bilby", args.run_id, BASE_DIR)
     events = sorted(d for d in run_dir.glob("GW*") if d.is_dir())
-    # Finished runs only: a final result, or a non-empty result file (a run still in progress has
-    # at most an empty placeholder).
+    # Finished runs: a final result or a non-empty result file
     finished = [
         d
         for d in events

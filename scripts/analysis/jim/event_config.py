@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Build a Jim analysis from an explicitly selected Bilby data dump."""
 
 import glob
@@ -47,14 +46,10 @@ from jimgw.core.transforms import (
     reverse_bijective_transform,
 )
 
-# Path configurations
-
-# Use relative path from this script to find repo root
 DEFAULT_OUTPUT_DIR = str(BASE_DIR / "outdir")
 DEFAULT_WAVEFORM = "IMRPhenomXPHM"
 
-# Waveforms whose forward pass is memory-heavy enough to require per-step batching (reduced flowMC
-# chain_batch_size / NS n_delete) to avoid GPU OOM on H100.
+# Waveforms that need batched evaluations to fit in H100 memory
 WAVEFORMS_NEEDING_BATCHING = frozenset({"IMRPhenomXPHM"})
 
 # Unit cube bounds for nested sampling
@@ -80,16 +75,16 @@ def setup_waveform(waveform_name, f_ref):
 
 
 def setup_detectors(data_dump):
-    """Setup detector objects with strain and PSD data from bilby dump."""
+    """Set up detector objects with strain and PSD data from the Bilby data dump."""
     jim_ifos = [get_detector_preset()[ifo.name] for ifo in data_dump.interferometers]
 
     print(f"Setting up detectors: {[ifo.name for ifo in jim_ifos]}")
 
     for ifo_jim, ifo_bilby in zip(jim_ifos, data_dump.interferometers):
-        # Setup PSD from bilby data
+        # Set up the PSD from the Bilby data dump
         ifo_name = ifo_jim.name
 
-        # Trigger the freq_domain_strain calculation which computes window factors
+        # Computes the window factor used with the PSD
         _ = ifo_bilby.frequency_domain_strain
 
         print(f"Using PSD from bilby data dump for {ifo_name}")
@@ -101,7 +96,7 @@ def setup_detectors(data_dump):
         )
         ifo_jim.set_psd(jim_psd)
 
-        # Setup strain data from bilby data
+        # Set up the strain data from the Bilby data dump
         print(f"Using strain data from bilby data dump for {ifo_name}")
 
         jim_data = Data.from_fd(
@@ -117,7 +112,7 @@ def setup_detectors(data_dump):
 
 
 def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0, aligned_spin=False):
-    """Create prior distribution from bilby priors_dict."""
+    """Create the prior from the Bilby priors_dict."""
     priors = data_dump.priors_dict
     trigger_time = data_dump.trigger_time
     time_reference = data_dump.meta_data["command_line_args"]["time_reference"]
@@ -176,7 +171,7 @@ def setup_prior(data_dump, sampler_type, transform_mode=0, likelihood_type=0, al
     psi_prior = UniformPrior(0.0, jnp.pi, parameter_names=["psi"])
     prior_list.extend([dL_prior, t_prior, psi_prior])
 
-    # Add phase_c prior only when using base likelihood (not phase marginalized)
+    # Add phase_c prior only when using base likelihood (not phase marginalised)
     if likelihood_type == 0:
         phase_c_prior = UniformPrior(0.0, 2 * jnp.pi, parameter_names=["phase_c"])
         prior_list.append(phase_c_prior)
@@ -221,7 +216,7 @@ def setup_sample_transforms(
     sample_transforms = []
 
     if sampler_type == "blackjax-ns-aw":
-        # For BlackJAX NS-AW, we need to transform to unit cube
+        # NS AW samples in the unit cube
         sample_transforms = [
             BoundToBound(
                 name_mapping=(["M_c"], ["M_c_unit_cube"]),
@@ -343,7 +338,7 @@ def setup_sample_transforms(
                 ]
             )
 
-        # Add phase_c transform only when using base likelihood (not phase marginalized)
+        # Add phase_c transform only when using base likelihood (not phase marginalised)
         if likelihood_type == 0:
             sample_transforms.append(
                 BoundToBound(
@@ -403,8 +398,7 @@ def setup_sample_transforms(
                     f"Transform mode {transform_mode} is not implemented for aligned spin. Use transform_mode=0."
                 )
         else:
-            # For flowMC and BlackJAX NSS, we sample in different space with different transform
-            # options when a non-aligned spin waveform is used.
+            # Precessing waveforms: extra sampling transforms selected by transform_mode
             if transform_mode >= 5:
                 sample_transforms.extend(
                     [
@@ -430,7 +424,7 @@ def setup_sample_transforms(
                         ),
                     ]
                 )
-                # Add phase_c transform only when using base likelihood (not phase marginalized)
+                # Add phase_c transform only when using base likelihood (not phase marginalised)
                 if likelihood_type == 0:
                     sample_transforms.append(
                         BoundToUnbound(
@@ -553,7 +547,7 @@ def setup_likelihood_transforms(data_dump, f_ref, ifos, likelihood_type=0, align
             )
         else:
             raise ValueError(
-                f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalized."
+                f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalised."
             )
 
     # Mass ratio transform
@@ -588,7 +582,7 @@ def setup_likelihood(data_dump, ifos, waveform, likelihood_type=0):
 
     if likelihood_type not in (0, 1):
         raise ValueError(
-            f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalized."
+            f"Unknown likelihood_type: {likelihood_type}. Use 0 for base or 1 for phase marginalised."
         )
     return TransientLikelihoodFD(
         ifos,
@@ -601,7 +595,7 @@ def setup_likelihood(data_dump, ifos, waveform, likelihood_type=0):
 
 # Utility functions for sampling
 
-# Canonical periodic parameters and their natural periods.
+# Canonical periodic parameters and their natural periods
 _PERIODIC_DICT: dict = {
     "s1_phi": 2.0 * jnp.pi,
     "s2_phi": 2.0 * jnp.pi,
@@ -650,16 +644,16 @@ def setup_complete_configuration(
     likelihood_type=0,
     bilby_run_id=BILBY_TIMING_RUN,
 ):
-    """Load event configuration from bilby data dump and setup components."""
+    """Load the event configuration from the Bilby data dump and set up its components."""
     print(f"Loading event configuration for {event_name}...")
 
-    # Load bilby data dump
+    # Load the Bilby data dump
     if outdir is None:
         outdir = DEFAULT_OUTPUT_DIR
     if waveform is None:
         waveform = DEFAULT_WAVEFORM
 
-    # Adjust waveform directory name for phase marginalization
+    # Adjust the waveform directory name for phase marginalisation
     waveform_dir = waveform
     if likelihood_type == 1:
         waveform_dir = f"{waveform}_PM"
@@ -684,7 +678,7 @@ def setup_complete_configuration(
 
     print(f"Event: {event_name}")
 
-    # Setup basic components
+    # Set up the basic components
     f_ref = float(data_dump.meta_data["command_line_args"]["reference_frequency"])
     waveform_name = waveform  # preserve the string before it is replaced by the object
     waveform, aligned_spin = setup_waveform(waveform, f_ref)
@@ -701,8 +695,7 @@ def setup_complete_configuration(
     )
     likelihood = setup_likelihood(data_dump, ifos, waveform, likelihood_type=likelihood_type)
     if sampler_type == "blackjax-smc":
-        # Jim's unbounded space: every parameter on the real line except the periodic angles,
-        # which the sampler re-centres itself.
+        # Jim's unbounded space; the sampler re-centres the periodic angles itself
         sample_transform_list = get_default_sample_transforms(
             prior, ifos, detector_frame_time=False, detector_frame_sky=False, space="unbounded"
         )

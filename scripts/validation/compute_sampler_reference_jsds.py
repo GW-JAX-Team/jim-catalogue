@@ -99,13 +99,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--processes", type=int, default=8)
     parser.add_argument(
-        "--events", nargs="+", help="only these events (default: all in the pair table)"
+        "--events", nargs="+", help="Only these events (default: all in the pair table)"
     )
     parser.add_argument(
         "--reference",
         choices=sorted(REFERENCE_PREFIXES),
         default="full",
-        help="reference ensemble: the main runs or the distance-marginalised repeats",
+        help="Reference ensemble: the main runs or the distance-marginalised repeats",
     )
     args = parser.parse_args()
     reference = args.reference
@@ -134,7 +134,7 @@ def main():
 
     table = pd.DataFrame([row for event in complete for row in results[event]])
     worst = {sampler: 0.0 for sampler in SAMPLERS}
-    # Control on the main runs: the stored sampler comparisons against the selected baseline run.
+    # Control on the main runs: the stored sampler comparisons against the selected baseline run
     for sampler in SAMPLERS if reference == "full" else ():
         stored = stored_jsds(sampler)
         control = table[(table.sampler == sampler) & (table.seed == REFERENCE_SEED)]

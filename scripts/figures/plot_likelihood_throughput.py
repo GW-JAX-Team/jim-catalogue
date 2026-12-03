@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Plot likelihood speedup and the effect of nearby batch sizes."""
 
 import argparse
@@ -8,43 +7,23 @@ from pathlib import Path
 import numpy as np
 
 from scripts.shared.paths import BASE_DIR
-from scripts.shared.plot_style import COLUMN_WIDTH_IN, FIGSIZE_SCALE, apply_prd_style
+from scripts.shared.plot_style import COLUMN_WIDTH_IN, FIGSIZE_SCALE, WF_LABELS, apply_prd_style
 from scripts.shared.results import load_bilby_single_eval_times
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
-# Shared PRD/revtex plot style (LaTeX-rendered Computer Modern serif), same as every other
-# plotting script — see scripts/shared/plot_style.py.
-
-# Marker/line sizes below are tuned for FIGSIZE_SCALE==1 and multiplied by FIGSIZE_SCALE, the same
-# convention apply_prd_style uses for fonts.
-_TREND_LINEWIDTH = 0.6 * FIGSIZE_SCALE
+# Sizes for FIGSIZE_SCALE == 1, scaled like the fonts in apply_prd_style
 X_MAX = 2**15
 X_LABEL = "Batch size"
 _BATCH_VLINE_WIDTH = 0.7 * FIGSIZE_SCALE
-_LEGEND_MARKERSIZE = 4.5 * FIGSIZE_SCALE
 
-# Waveform colours: indices of the seaborn colorblind palette not used for the samplers
-# (plot_style.COLORS uses 0, 1, 2, 4 and 7).
+# Waveform colours: colorblind-palette indices not used by plot_style.COLORS
 WF_COLOR_IDX = {
     "IMRPhenomPv2": 9,
     "IMRPhenomXPHM": 3,
     "IMRPhenomXAS": 6,
     "IMRPhenomPv2_PM": 5,
 }
-WF_LABELS = {
-    "IMRPhenomPv2": "Pv2",
-    "IMRPhenomXPHM": "XPHM",
-    "IMRPhenomXAS": "XAS",
-    "IMRPhenomPv2_PM": "Pv2 (PM)",
-}
-WF_ORDER = ["IMRPhenomXAS", "IMRPhenomPv2", "IMRPhenomXPHM"]
 LH_WF_ORDER = ["IMRPhenomXAS", "IMRPhenomPv2", "IMRPhenomXPHM"]
 CONDITION_ORDER = ("cheap", "median", "expensive")
-CONDITION_MS = {
-    k: v * FIGSIZE_SCALE for k, v in {"cheap": 3.5, "median": 2, "expensive": 3.5}.items()
-}
-CONDITION_ALPHA = {"cheap": 0.65, "median": 1.0, "expensive": 0.65}
 SAMPLER_BATCH_LINES = (
     ("NS", 500, ":"),
     ("SMC", 5000, "-."),

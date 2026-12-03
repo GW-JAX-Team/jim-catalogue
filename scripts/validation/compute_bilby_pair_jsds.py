@@ -60,7 +60,7 @@ def analyse_event(task):
                     }
                 )
 
-    # Control on the main runs: the stored sampler comparisons against the selected baseline run.
+    # Control on the main runs: the stored sampler comparisons against the selected baseline run
     control = 0.0
     if reference == "full":
         control_dir = (
@@ -97,12 +97,12 @@ def load_cached(event, sizes, reference):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--processes", type=int, default=8)
-    parser.add_argument("--events", nargs="+", help="only these events (default: all)")
+    parser.add_argument("--events", nargs="+", help="Only these events (default: all)")
     parser.add_argument(
         "--reference",
         choices=sorted(REFERENCE_PREFIXES),
         default="full",
-        help="reference ensemble: the main runs or the distance-marginalised repeats",
+        help="Reference ensemble: the main runs or the distance-marginalised repeats",
     )
     args = parser.parse_args()
     reference = args.reference

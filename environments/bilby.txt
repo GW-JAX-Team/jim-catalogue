@@ -1,0 +1,10 @@
+# Python packages for the Bilby analyses, data download and walk statistics.
+#   uv pip install -r environments/bilby.txt
+bilby>=2.7.0
+bilby_pipe>=1.7.0
+dynesty>=3.0.0
+lalsuite>=7.26.1
+dill
+h5py
+numpy
+zenodo-get

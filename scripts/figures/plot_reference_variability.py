@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Plot the variability between reference runs and the calibration of the validation floor."""
 
 import argparse
@@ -35,20 +34,20 @@ from scripts.shared.validation import (
     validation_floor,
 )
 
-# Fixed threshold of earlier sampler comparisons, in mbits.
+# Fixed threshold of published sampler comparisons (Williams et al. 2025), in mbits.
 FIXED_THRESHOLD = 2.0
-# The base-2 JSD is at most 1 bit.
+# The base-2 JSD is at most 1 bit
 JSD_MAX = 1000.0
 
 LINE_COLOR = "0.35"
 LINEWIDTH = 0.4 * FIGSIZE_SCALE
 THRESHOLD_LINEWIDTH = 0.8 * FIGSIZE_SCALE
 
-# Floors scanned for the calibration curves, in mbits.
+# Floors scanned for the calibration curves, in mbits
 FLOOR_GRID = np.geomspace(5.0, 1000.0, 600)
-# Expected false rejections shown (inverted axis).
+# Expected false rejections shown (inverted axis)
 REJECTION_RANGE = (3.0, 0.2)
-# A palette colour not used by any other paper figure.
+# A palette colour not used by any other paper figure
 MARKER_COLOR = color_palette("colorblind")[5]
 
 
@@ -191,7 +190,7 @@ def plot_criterion_calibration(pairs: pd.DataFrame, output_dir: Path) -> Path:
         linewidth=THRESHOLD_LINEWIDTH,
         zorder=0,
     )
-    # The count changes only when a trial flips, so the floor rises at a fixed count.
+    # The count changes only when a trial flips, so the floor rises at a fixed count
     ax.plot(rejected[shown], FLOOR_GRID[shown], color="0.2", drawstyle="steps-pre")
     ax.plot(
         expected_false_rejections(required, floor),

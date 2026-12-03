@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Plot the catalogue sampling-time distributions."""
 
 from pathlib import Path
@@ -25,17 +24,14 @@ apply_prd_style()
 
 WAVEFORM = "IMRPhenomXPHM"
 
-# Row order, top to bottom: reference first, then the four samplers in the same order used
-# everywhere else in the paper (Table 1, the Samplers section): NS AW, NSS, flowMC, SMC.
+# Rows top to bottom: Bilby, then the samplers in paper order
 ROW_ORDER = ("bilby", "blackjax-ns-aw", "blackjax-nss", "flowmc", "blackjax-smc")
-# Per-ESS version: only the samplers whose ESS uses the same Kish estimator as Bilby.
-ESS_ROW_ORDER = ("bilby", "blackjax-ns-aw", "blackjax-nss")
 
-# Use the full reference name in this figure.
+# Use the full reference name in this figure
 ROW_LABELS = dict(SAMPLER_NAMES)
 ROW_LABELS["bilby"] = r"\textsc{Bilby}--\textsc{dynesty}"
 
-# This plot is much taller than the paper's other single-panel figures (5
+# Five stacked rows: taller than the paper's other single-panel figures
 _WIDTH_IN = COLUMN_WIDTH_IN * FIGSIZE_SCALE
 FIGSIZE = (_WIDTH_IN, _WIDTH_IN * 1.05)
 
@@ -77,44 +73,19 @@ def collect_hours(base_dir: Path, highlight_event: str) -> tuple[dict, dict]:
     return hours, highlight
 
 
-def collect_seconds_per_ess(base_dir: Path, highlight_event: str) -> tuple[dict, dict]:
-    """Sampling time per effective sample in seconds, for the rows of ESS_ROW_ORDER."""
-    bilby_data = load_bilby_data(WAVEFORM, base_dir)
-    sampler_data = {
-        sampler: load_sampler_data(sampler, run_id, WAVEFORM, base_dir)
-        for sampler, run_id in SAMPLER_RUN_IDS.items()
-    }
-    common_events = get_common_events(sampler_data, bilby_data)
-    data = {"bilby": bilby_data, **{s: sampler_data[s] for s in ESS_ROW_ORDER[1:]}}
-
-    def per_ess(d, event):
-        return d.runtime_minutes[event] * 60.0 / d.ess[event]
-
-    seconds = {k: np.array([per_ess(d, e) for e in common_events]) for k, d in data.items()}
-    highlight = {k: per_ess(d, highlight_event) for k, d in data.items()}
-    return seconds, highlight
-
-
-def plot_wall_time(
-    hours: dict,
-    highlight: dict,
-    plots_dir: Path,
-    rows: tuple = ROW_ORDER,
-    xlabel: str = "Sampling time [hours]",
-    filename: str = "wall-time-distributions.pdf",
-) -> None:
+def plot_wall_time(hours: dict, highlight: dict, plots_dir: Path) -> None:
+    rows = ROW_ORDER
     all_vals = np.concatenate([hours[key] for key in rows])
     lo, hi = all_vals.min(), all_vals.max()
     bins = np.geomspace(lo / 1.15, hi * 1.15, 26)
 
-    # Shared y-limit across all rows (so bar heights are directly
+    # Shared y-limit across all rows, so bar heights are directly comparable
     max_count = max(np.histogram(hours[key], bins=bins)[0].max() for key in rows)
 
-    height = FIGSIZE[1] * max(len(rows), 4) / len(ROW_ORDER)
     fig, axes = plt.subplots(
         len(rows),
         1,
-        figsize=(FIGSIZE[0], height),
+        figsize=FIGSIZE,
         sharex=True,
         sharey=True,
         gridspec_kw={"hspace": 0.25},
@@ -155,21 +126,17 @@ def plot_wall_time(
         ax.grid(True, which="both", alpha=0.25, linestyle="--")
         ax.set_axisbelow(True)
 
-    # End the x-range at the last bin edge, so log-axis autoscaling adds no empty margin beyond
-    # the slowest run; start it at the decade below the first bin so that decade's tick label
-    # stays visible.
+    # From the decade below the first bin, so its tick label shows, to the last bin edge
     axes[0].set_xlim(10 ** np.floor(np.log10(bins[0])), bins[-1])
     axes[0].set_ylim(0, max_count * 1.15)
     axes[0].yaxis.set_major_locator(plt.MaxNLocator(nbins=3, integer=True))
     axes[len(axes) // 2].set_ylabel("Count")
-    axes[-1].set_xlabel(xlabel)
+    axes[-1].set_xlabel("Sampling time [hours]")
 
     fig.align_ylabels(axes)
-    # fig.tight_layout() silently no-ops here (it warns that these Axes
-    # Fixed top and bottom margins in inches, so shorter versions keep room for the x-label.
-    scale = FIGSIZE[1] / height
-    fig.subplots_adjust(top=1 - 0.03 * scale, bottom=0.11 * scale, left=0.12, right=0.97)
-    out = plots_dir / filename
+    # Explicit margins: fig.tight_layout() does not handle these shared axes
+    fig.subplots_adjust(top=1 - 0.03, bottom=0.11, left=0.12, right=0.97)
+    out = plots_dir / "wall-time-distributions.pdf"
     plt.savefig(out, dpi=DPI)
     plt.close()
     print(f"Saved {out}")
@@ -199,16 +166,6 @@ def main() -> None:
         )
 
     plot_wall_time(hours, highlight, plots_dir)
-
-    seconds, highlight = collect_seconds_per_ess(BASE_DIR, highlight_event)
-    plot_wall_time(
-        seconds,
-        highlight,
-        plots_dir,
-        rows=ESS_ROW_ORDER,
-        xlabel="Sampling time per effective sample [s]",
-        filename="wall-time-distributions-per-ess.pdf",
-    )
 
 
 if __name__ == "__main__":

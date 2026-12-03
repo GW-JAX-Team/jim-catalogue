@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """flowMC sampler for jim-catalogue."""
 
 import json
@@ -44,7 +43,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
 
     checkpoint_interval = 3600.0  # Seconds between checkpoint writes (1 hour)
 
-    # chain_batch_size is set by the n_freq lookup below after extracting the likelihood.
+    # chain_batch_size is set by the n_freq lookup below after extracting the likelihood
     rq_spline_hidden_units = [128, 128]
     rq_spline_n_bins = 10
     rq_spline_n_layers = 8
@@ -53,8 +52,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     n_max_examples = 30000
     local_thinning = 1
     global_thinning = 100
-    # n_NFproposal_batch_size is computed from n_freq and chain_batch_size below, after the
-    # likelihood is extracted.
+    # n_NFproposal_batch_size is set below, once the number of frequency bins is known
     history_window = 100
 
     # Downsampling configuration
@@ -68,7 +66,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     sample_transforms = config["sample_transforms"]
     likelihood_transforms = config["likelihood_transforms"]
 
-    # Set chain_batch_size based on n_freq to avoid MALA kernel OOM without retries.
+    # Set chain_batch_size based on n_freq to avoid MALA kernel OOM without retries
     n_freq = len(likelihood.frequencies)
     needs_batching = config["waveform_name"] in WAVEFORMS_NEEDING_BATCHING
     if needs_batching and n_freq > 100_000:
@@ -78,7 +76,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     else:
         chain_batch_size = n_chains
 
-    # Set NFbatch so the NF proposal tensor stays within the XLA autotuner's scratch budget.
+    # Set NFbatch so the NF proposal tensor stays within the XLA autotuner's scratch budget
     _FIXED_NF_BATCH = 100  # non-XPHM NF proposal batch (tune for throughput vs. memory)
     if needs_batching:
         _NF_TENSOR_LIMIT = 2e9  # bytes, complex128 (16 bytes/element)
@@ -127,7 +125,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
         "Failed to get configs",
     )
 
-    # Checkpoint and batch-config sidecar paths.
+    # Checkpoint and batch-config sidecar paths
     os.makedirs(output_dir, exist_ok=True)
     _checkpoint_path = os.path.join(output_dir, "checkpoint.pkl")
     _batch_config_path = os.path.join(output_dir, "batch_config.json")
@@ -141,10 +139,9 @@ def run_flowmc(event_name, config, output_dir, seed=42):
             f"Resuming from checkpoint — restoring saved batch config: "
             f"chain_batch_size={chain_batch_size}, n_NFproposal_batch_size={n_NFproposal_batch_size}"
         )
-        max_retries = 0  # Do not retry on resume; config must match the checkpoint.
+        max_retries = 0  # Do not retry on resume; config must match the checkpoint
     elif os.path.exists(_batch_config_path):
-        # Batch sizes that ran in a reference run of this event (copied in by submit.sh -T): start
-        # there so its OOM retries are not repeated; the retry loop still halves on OOM.
+        # Without a checkpoint, a batch_config.json sets the starting batch sizes
         with open(_batch_config_path) as _f:
             _reference = json.load(_f)
         chain_batch_size = _reference["chain_batch_size"]
@@ -156,7 +153,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
 
     jim = None
     for retry_count in range(max_retries + 1):
-        # Write the current config before attempting so a resumed run can restore it.
+        # Write the current config before attempting so a resumed run can restore it
         with open(_batch_config_path, "w") as _f:
             json.dump(
                 {
@@ -218,7 +215,7 @@ def run_flowmc(event_name, config, output_dir, seed=42):
 
                 tb_str = traceback.format_exc()
                 e_str = str(e)
-                # XLA HLO errors never contain 'NF_proposal'.
+                # XLA HLO errors never contain 'NF_proposal'
                 nf_oom = "NF_proposal" in tb_str or (
                     "closed_call/vmap(jit" in e_str
                     and "closed_call/while/body/closed_call" not in e_str
@@ -251,13 +248,12 @@ def run_flowmc(event_name, config, output_dir, seed=42):
     actual_training_loops = diagnostics["n_training_loops_actual"]
     print(f"Total time: {total_time // 60:.1f} minutes {total_time % 60:.1f} seconds")
 
-    # Use the raw production chains for effective sample sizes.
+    # Use the raw production chains for effective sample sizes
     flowmc_resources = jim.sampler._flowmc_sampler.resources
     chains = np.array(flowmc_resources["positions_production"].data)  # (n_chains, n_steps, n_dims)
     n_samples_total = chains.shape[0] * chains.shape[1]
 
-    # Get posterior samples (already backward-transformed to prior space) log_likelihood computed
-    # as log_posterior - log_prior (avoids re-evaluating likelihood)
+    # Samples in prior space; logL = log posterior - log prior, without re-evaluating it
     samples = jim.get_samples(n_samples=downsample_size)
     logL = samples.pop("log_likelihood")
     samples["logL"] = logL

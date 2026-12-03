@@ -2,8 +2,7 @@
 
 from pathlib import Path
 
-# Deglitched channel mappings per event and detector Format: {event_name: {detector:
-# deglitched_channel_name}}
+# {event: {detector: deglitched channel}}
 
 DEGLITCHED_CHANNELS = {
     # GWTC-2.1 BBH events - L1 with T1700406_v4
@@ -47,7 +46,7 @@ def get_deglitched_channels(event_name: str) -> dict[str, str] | None:
 
 
 def get_catalog_from_event(event_name: str) -> str | None:
-    """Determine catalog from event name."""
+    """Determine the catalogue from the event name."""
     if event_name.startswith(("GW15", "GW16", "GW17", "GW18", "GW190")):
         return "GWTC-2.1"
     elif event_name.startswith(("GW191", "GW200")):
@@ -86,7 +85,7 @@ def generate_channel_dict(detectors: list, event_name: str) -> dict[str, str]:
 
 
 def format_channel_dict_for_config(channel_dict: dict[str, str]) -> str:
-    """Format channel dict for bilby config file."""
+    """Format the channel dict for the Bilby config file."""
     items = []
     for det, chan in channel_dict.items():
         # If channel name already contains detector prefix, don't add it again
@@ -109,8 +108,7 @@ def generate_data_dict(
     if not frame_dir:
         return None
 
-    # Hardcoded GPS start times and durations for frame files that don't follow the standard
-    # formula These are determined by the actual available frame files from Zenodo
+    # Frame files whose start or duration differs from the 4096 s segments
     FRAME_GPS_OVERRIDES = {
         # GW191109_010717: H1 has non-standard GPS time and duration (3327s instead of 4096s)
         ("GW191109_010717", "H1", "T1700406_v4"): (1257296641, 3327),
@@ -121,8 +119,7 @@ def generate_data_dict(
         ("GW191105_143521", "V1", "T1700406_v4"): (1256998000, 2000),
     }
 
-    # Default: Calculate GPS start time (rounded to 4096-second segment) Frame files typically
-    # contain 4096 seconds of data
+    # 4096 s frame segment containing the trigger
     gps_int = int(gps_time)
     default_gps_start = (gps_int // 4096) * 4096
     default_duration = 4096
@@ -131,8 +128,6 @@ def generate_data_dict(
 
     for detector in detectors:
         if detector in deglitched:
-            # Construct specific frame file path based on catalog and channel type Get the channel
-            # description from the full channel name
             channel = deglitched[detector]
 
             # Determine glitch model from channel name
@@ -180,6 +175,6 @@ def generate_data_dict(
 
 
 def format_data_dict_for_config(data_dict: dict[str, str]) -> str:
-    """Format data-dict for bilby config file."""
+    """Format the data-dict for the Bilby config file."""
     items = [f"{det}:{path}" for det, path in data_dict.items()]
     return "{" + ", ".join(items) + "}"

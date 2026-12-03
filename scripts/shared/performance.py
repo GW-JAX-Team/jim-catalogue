@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Calculate performance statistics and format the paper table macros."""
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from scripts.shared.results import (
 from scripts.shared.settings import SAMPLER_RUN_IDS, SEED_PAIR_JSD_FILE, SEED_VALIDATION_WAVEFORM
 from scripts.shared.validation import seed_validation_passed
 
-# Letters-only identifiers for building \newcommand-safe macro names.
+# Letters-only identifiers for building \newcommand-safe macro names
 WF_MACRO_KEY = {
     "IMRPhenomXAS": "Xas",
     "IMRPhenomPv2": "PvTwo",
@@ -40,8 +39,7 @@ METRIC_MACRO_KEY = {
     "ess_speedup": "EssSpeedup",
 }
 
-# Samplers whose ESS uses the same Kish estimator as Bilby, so a speedup per effective sample
-# compares like with like.
+# Samplers with Kish ESS, like Bilby, so per-ESS speedups compare like with like
 ESS_SPEEDUP_SAMPLERS = ("blackjax-ns-aw", "blackjax-nss")
 
 ROLE_MACRO_KEY = {
@@ -50,7 +48,7 @@ ROLE_MACRO_KEY = {
     "lower": "Lower",
 }
 
-# Single-event runtime highlights quoted in the results.
+# Single-event runtime highlights quoted in the results
 EVENT_METRIC_MACRO_KEY = {
     "slowest_event_bilby_hours": "SlowestBilbyHours",
     "slowest_event_bilby_days": "SlowestBilbyDays",
@@ -141,7 +139,7 @@ def _summary_rows(sampler_data: dict, bilby_data, events: list) -> list[dict]:
             if sampler in ESS_SPEEDUP_SAMPLERS:
                 ess_speedups.append((bt / bess) / (st / sess))
 
-        # Runtime highlights: the slowest reference event and the largest sampler speedup.
+        # Runtime highlights: the slowest reference event and the largest sampler speedup
         slowest_event_name = max(events, key=lambda e: bilby_times[e])
         slowest_event_bilby_hours = bilby_times[slowest_event_name] / 60.0
         slowest_event_sampler_hours = data.runtime_minutes[slowest_event_name] / 60.0
@@ -374,7 +372,7 @@ def _value_macro_lines(rows_by_waveform: dict[str, list[dict]]) -> list[str]:
                         )
                     )
 
-            # Event names and timings for the runtime highlights.
+            # Event names and timings for the runtime highlights
             for name_field, hour_fields, ratio_field in (
                 (
                     "slowest_event_name",
@@ -468,7 +466,7 @@ def write_value_macros(rows_by_waveform: dict[str, list[dict]], out_dir: Path) -
         flags = {}
         for waveform in blocks:
             flags.update(_best_flags(_select_table_rows(rows_by_waveform, (waveform,))))
-        # Align decimal points across all rows of each table.
+        # Align decimal points across all rows of each table
         widths = _table_column_widths(table_rows)
         lines.extend(_cell_macro_lines(table_name, table_rows, flags, widths))
 

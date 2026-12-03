@@ -65,7 +65,7 @@ def main() -> None:
         priors, phase, table = read_run(config)
         prior = repr(priors["luminosity_distance"]) + f" phase={phase}"
         key = hashlib.sha256(prior.encode()).hexdigest()[:16]
-        # Shared by all run IDs under the same waveform directory.
+        # Shared by all run IDs under the same waveform directory
         cache = table.parents[2] / ".distance_lookup" / f"{key}.npz"
         if not table.exists():
             runs.setdefault(cache, (priors, phase, []))[2].append(table)

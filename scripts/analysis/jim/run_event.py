@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Run one Jim sampler on one catalogue event."""
 
 import argparse
@@ -10,8 +9,8 @@ from scripts.shared.settings import BILBY_TIMING_RUN
 SAMPLERS = {
     "blackjax-ns-aw": "Nested sampling with acceptance walk",
     "blackjax-nss": "Nested slice sampling",
-    "flowmc": "flowMC with normalizing flows",
-    "blackjax-smc": "Sequential Monte Carlo with t-pCN and normalizing-flow coordinates",
+    "flowmc": "flowMC with normalising flows",
+    "blackjax-smc": "Sequential Monte Carlo with t-pCN and normalising-flow coordinates",
 }
 
 
@@ -25,7 +24,7 @@ Available samplers:
   blackjax-ns-aw  - BlackJAX Nested sampling with acceptance walk
   blackjax-nss    - BlackJAX Nested slice sampling
   flowmc          - flowMC
-  blackjax-smc    - BlackJAX Sequential Monte Carlo with t-pCN and normalizing-flow coordinates
+  blackjax-smc    - BlackJAX Sequential Monte Carlo with t-pCN and normalising-flow coordinates
 
 Example:
   python -m scripts.analysis.jim.run_event blackjax-ns-aw --event GW150914_095045
@@ -37,7 +36,7 @@ For batch processing, see python -m scripts.analysis.jim.prepare_jobs --help.
     parser.add_argument("sampler", type=str, choices=list(SAMPLERS.keys()), help="Sampler to run")
 
     parser.add_argument(
-        "--event", type=str, required=True, help="Event name (e.g., GW150914_095045)"
+        "--event", type=str, required=True, help="Event name (e.g. GW150914_095045)"
     )
 
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
@@ -65,11 +64,18 @@ For batch processing, see python -m scripts.analysis.jim.prepare_jobs --help.
     )
 
     parser.add_argument(
+        "--n-live",
+        type=int,
+        default=1000,
+        help="BlackJAX NS AW: number of live points (default: 1000)",
+    )
+
+    parser.add_argument(
         "--likelihood-type",
         type=int,
         default=0,
         choices=[0, 1],
-        help="Likelihood type: 0=base, 1=phase marginalized (default: 0)",
+        help="Likelihood type: 0=base, 1=phase marginalised (default: 0)",
     )
 
     parser.add_argument(
@@ -93,14 +99,14 @@ def main():
     print(f"Run ID: {args.run_id if args.run_id else 'auto-generated'}")
     print()
 
-    # Load the analysis dependencies after parsing CLI arguments.
+    # Load the analysis dependencies after parsing CLI arguments
     import os
     from datetime import datetime
 
     from scripts.analysis.jim.event_config import setup_complete_configuration
 
     try:
-        # Setup configuration
+        # Set up the configuration
         print("Setting up configuration...")
         config = setup_complete_configuration(
             event_name=args.event,
@@ -113,15 +119,14 @@ def main():
         print("Configuration complete!")
         print()
 
-        # Create output directory Use repo root outdir (go up from scripts/analysis/jim to repo
-        # root)
+        # Outputs go under the repository's outdir/
         from scripts.shared.paths import BASE_DIR
 
         base_dir = str(BASE_DIR / "outdir")
 
         run_id = args.run_id if args.run_id else datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        # Adjust waveform directory name for phase marginalization
+        # Adjust the waveform directory name for phase marginalisation
         waveform_dir = args.waveform
         if args.likelihood_type == 1:
             waveform_dir = f"{args.waveform}_PM"
@@ -137,7 +142,11 @@ def main():
             from scripts.analysis.jim.samplers.blackjax_ns_aw import run_blackjax_ns_aw
 
             run_blackjax_ns_aw(
-                event_name=args.event, config=config, output_dir=output_dir, seed=args.seed
+                event_name=args.event,
+                config=config,
+                output_dir=output_dir,
+                seed=args.seed,
+                n_live=args.n_live,
             )
         elif args.sampler == "flowmc":
             from scripts.analysis.jim.samplers.flowmc import run_flowmc

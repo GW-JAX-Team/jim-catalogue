@@ -90,7 +90,7 @@ def main() -> None:
         "% Walk statistics: mean accepted steps per new live point of each run.",
     ]
 
-    # XPHM: accepted steps of the reference and NS AW walks.
+    # XPHM: accepted steps of the reference and NS AW walks
     xphm = tables["IMRPhenomXPHM"]
     xphm["nsaw_accepted_per_point"] = [
         nsaw_accepted_per_point("IMRPhenomXPHM", e) for e in xphm.index
@@ -103,7 +103,7 @@ def main() -> None:
     rho = spearmanr(xphm["offset_blackjax-nss"], xphm.accepted_per_point).statistic
     print(f"  XPHM NSS offset vs reference accepted steps: Spearman {rho:.2f}")
 
-    # Pv2 and Pv2 (PM): same evidence, different walk efficiency.
+    # Pv2 and Pv2 (PM): same evidence, different walk efficiency
     full, marg = tables["IMRPhenomPv2"], tables["IMRPhenomPv2_PM"]
     events = full.index.intersection(marg.index)
     full, marg = full.loc[events], marg.loc[events]
@@ -117,8 +117,7 @@ def main() -> None:
     lines += quantity(r"\valPvTwoPmNssLogzOffset", marg["offset_blackjax-nss"])
     print(f"  Pv2 and Pv2 (PM): {len(events)} events")
 
-    # XPHM with distance marginalisation: same evidence, easier sampling. Events with all five
-    # marginalised runs finished; the evidence reference is the run with the same seed as above.
+    # Distance-marginalised XPHM runs; the reference evidence is the run with the same seed
     run_id = REFERENCE_PREFIXES["distmarg"] + BILBY_TIMING_RUN
     if (
         comparison_directory("IMRPhenomXPHM", "bilby", run_id, BASE_DIR) / "walk_stats.csv"

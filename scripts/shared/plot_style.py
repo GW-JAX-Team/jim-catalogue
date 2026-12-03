@@ -1,23 +1,19 @@
-#!/usr/bin/env python3
 """Shared colours, dimensions, and typography for the paper figures."""
 
 from seaborn import color_palette
 
 # Plot style
 
-# Single-column width of the revtex4-2 twocolumn draft, in inches (the standard APS/PRD column
-# width, 246pt).
+# revtex4-2 single-column width (246 pt), in inches
 COLUMN_WIDTH_IN = 3.4
 
-# Scale physical sizes and all drawing sizes together before inclusion in LaTeX.
+# Scale physical sizes and all drawing sizes together before inclusion in LaTeX
 FIGSIZE_SCALE = 2.0
 
-# Shared figure size (in inches, before FIGSIZE_SCALE) for the paper's single-\linewidth figures —
-# same dimensions for every script, so their final on-page size (width *and* height) matches
-# exactly.
+# Size of every single-column figure, in inches before FIGSIZE_SCALE
 FIGSIZE = (COLUMN_WIDTH_IN * FIGSIZE_SCALE, COLUMN_WIDTH_IN * FIGSIZE_SCALE * 5 / 6)
 
-# Sizes in points at the final single-column width.
+# Sizes in points at the final single-column width
 _BASE_FONT_SIZE = 10
 _BASE_TICK_LABEL_SIZE = 9
 _BASE_LEGEND_SIZE = 6
@@ -72,12 +68,6 @@ SAMPLER_NAMES = {
     "bilby": r"\textsc{dynesty}",
 }
 
-MARKERS = {
-    1: "o",
-    2: "^",
-    3: "s",
-}
-
 PARAM_LABELS = {
     "chirp_mass": r"$\mathcal{M}$",
     "mass_ratio": r"$q$",
@@ -101,14 +91,5 @@ WF_LABELS = {
     "IMRPhenomXAS": "XAS",
     "IMRPhenomPv2": "Pv2",
     "IMRPhenomPv2_PM": "Pv2 (PM)",
-    "IMRPhenomXPHM": "XPHM",
-}
-
-WF_ORDER = ["IMRPhenomXAS", "IMRPhenomPv2_PM", "IMRPhenomPv2", "IMRPhenomXPHM"]
-
-WF_FNAME = {
-    "IMRPhenomXAS": "XAS",
-    "IMRPhenomPv2": "Pv2",
-    "IMRPhenomPv2_PM": "Pv2PM",
     "IMRPhenomXPHM": "XPHM",
 }

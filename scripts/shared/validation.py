@@ -43,7 +43,7 @@ def held_out_required_floors(
             other=np.where(held.seed_a == seed, held.seed_b, held.seed_a),
             excess=held.jsd_mbits.where(held.jsd_mbits > held.d_max, 0.0),
         )
-        # Pass against one other run needs every exceeding parameter within the floor.
+        # Pass against one other run needs every exceeding parameter within the floor
         parts[seed] = held.groupby(["event", "other"]).excess.max().groupby(level=0).min()
     return pd.concat(parts, names=["seed", "event"])
 
@@ -109,7 +109,7 @@ def sampler_seed_jsd_file(sampler: str, reference: str = "full") -> Path:
 
 
 def load_seed_jsds(sampler: str, reference: str = "full") -> dict:
-    """{seed: {event: {param: mbits}}} from sampler_seed_jsd_file, normalized names."""
+    """{seed: {event: {param: mbits}}} from sampler_seed_jsd_file, normalised names."""
     table = pd.read_csv(sampler_seed_jsd_file(sampler, reference))
     return {
         seed: {

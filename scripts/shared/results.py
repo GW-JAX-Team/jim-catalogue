@@ -103,9 +103,7 @@ def load_sampler_data(
             event = row["event"]
             if "flagged" in js_df.columns:
                 data.passed[event] = not bool(row["flagged"])
-            # Parameter columns are the median JSD only; skip the companion
-            # _jsd_upper/_jsd_lower/_n_eff columns written alongside each parameter (see
-            # plot_jim.py's CSV writer) so they don't get treated as fake extra "parameters" here.
+            # Median JSD columns only, not their _jsd_upper/_jsd_lower/_n_eff companions
             param_cols = [
                 c
                 for c in js_df.columns
@@ -188,8 +186,7 @@ def load_bilby_data(waveform: str, base_dir: Path, run_id: str = BILBY_TIMING_RU
                     data.n_detectors[event] = len(res.meta_data["command_line_args"]["detectors"])
 
             if hasattr(res, "nested_samples") and res.nested_samples is not None:
-                # Kish ESS of the nested-sampling weights, unrounded as for the GPU nested
-                # samplers; Bilby's run_statistics["neffsamples"] is the same value rounded down.
+                # Unrounded Kish ESS, as for the GPU samplers (Bilby's neffsamples is rounded down)
                 weights = res.nested_samples["weights"].to_numpy()
                 data.ess[event] = float(weights.sum() ** 2 / np.sum(weights**2))
 
@@ -232,7 +229,7 @@ _SINGLE_EVAL_RE = re.compile(r"Single likelihood evaluation took\s+([0-9.eE+-]+)
 def load_bilby_single_eval_times(
     waveform: str, base_dir: Path, run_id: str = BILBY_TIMING_RUN
 ) -> dict:
-    """Parse single-CPU likelihood-evaluation time (seconds) from bilby logs per event."""
+    """Parse single-CPU likelihood-evaluation time (seconds) from the Bilby logs per event."""
     bilby_dir = run_directory(waveform, "bilby", run_id, base_dir)
     times: dict = {}
     if not bilby_dir.exists():
@@ -280,30 +277,3 @@ def get_common_events(sampler_data: dict, bilby_data: SamplerData) -> list:
         if data is not None:
             common &= set(data.events)
     return sorted(common)
-
-
-def get_pass_events(sampler_data: dict, common_events: list) -> list:
-    """Events where every sampler's run was not flagged (intersection)."""
-    return [
-        e
-        for e in common_events
-        if all(data is None or data.passed.get(e, True) for data in sampler_data.values())
-    ]
-
-
-def get_pass_events_per_sampler(sampler_data: dict, common_events: list) -> dict:
-    """Per-sampler set of passing events within common_events."""
-    return {
-        sampler: {e for e in common_events if data is None or data.passed.get(e, True)}
-        for sampler, data in sampler_data.items()
-    }
-
-
-def fill_missing_n_detectors(sampler_data: dict, bilby_data: SamplerData):
-    """Fill missing n_detectors for Jim samplers from Bilby data."""
-    for sampler, data in sampler_data.items():
-        if data is None:
-            continue
-        for event in data.events:
-            if event not in data.n_detectors and event in bilby_data.n_detectors:
-                data.n_detectors[event] = bilby_data.n_detectors[event]

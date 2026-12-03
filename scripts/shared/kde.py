@@ -15,12 +15,12 @@ from scipy.special import i0e, ive, rel_entr
 
 from scripts.shared.vendor.gw_smc_js import calc_median_error, calculate_js
 
-# Treat these Sine/Cosine-prior parameters as unbounded, as in Williams et al. (2025).
-DEFAULT_UNBOUNDED_OVERRIDE = ("theta_jn", "tilt_1", "tilt_2", "dec")
+# Treat these Sine/Cosine-prior parameters as unbounded, as in Williams et al. (2025); zenith as dec.
+DEFAULT_UNBOUNDED_OVERRIDE = ("theta_jn", "tilt_1", "tilt_2", "dec", "zenith")
 
 
 JSD_UNIT = "mbits"
-_MBITS_PER_BIT = 1000  # display/storage rescale only -- see JSDResult docstring
+_MBITS_PER_BIT = 1000  # The estimator returns bits; results are stored in mbits
 
 
 class JSDResult(NamedTuple):
@@ -48,12 +48,12 @@ def _circular_concentration(angles):
 
 def _circular_pdf(angles, grid):
     kappa = _circular_concentration(angles)
-    # Scaled Bessel functions cancel the exponential factors in Taylor's rule.
+    # Scaled Bessel functions cancel the exponential factors in Taylor's rule
     nu = (
         3 * len(angles) * kappa**2 * ive(2, 2 * kappa) / (4 * np.sqrt(np.pi) * i0e(kappa) ** 2)
     ) ** 0.4
     density = np.empty(len(grid))
-    # Bound memory use when evaluating the grid against all samples.
+    # Bound memory use when evaluating the grid against all samples
     for start in range(0, len(grid), 128):
         delta = grid[start : start + 128, None] - angles
         density[start : start + 128] = np.exp(nu * (np.cos(delta) - 1)).mean(axis=1)
@@ -65,7 +65,7 @@ def _periodic_js_values(samples1, samples2, prior, rng, n_tests, n_samples, xste
     period = prior.maximum - prior.minimum
     if not np.isfinite(period) or period <= 0:
         raise ValueError("Periodic JSD needs finite, increasing prior bounds")
-    # Match upstream RNG consumption: all reference draws, then all candidate draws.
+    # Match upstream RNG consumption: all reference draws, then all candidate draws
     draws1 = [rng.choice(samples1, n_samples, replace=False) for _ in range(n_tests)]
     draws2 = [rng.choice(samples2, n_samples, replace=False) for _ in range(n_tests)]
     grid = np.linspace(0, 2 * np.pi, xsteps, endpoint=False)
@@ -78,7 +78,7 @@ def _periodic_js_values(samples1, samples2, prior, rng, n_tests, n_samples, xste
             raise ValueError("Periodic JSD grid did not resolve both densities")
         p, q = p / p.sum(), q / q.sum()
         mixture = (p + q) / 2
-        # A subnormal probability can halve to machine zero in negligible tails.
+        # A subnormal probability can halve to machine zero in negligible tails
         support = mixture > 0
         divergence = (
             rel_entr(p[support], mixture[support]).sum()
@@ -107,7 +107,7 @@ def jsd_1d(
     ``xsteps`` sets the non-periodic grid; ``periodic_xsteps`` sets the circular grid.
     """
     if param_name in unbounded_override or (prior.minimum is None and prior.maximum is None):
-        # Preserve the upstream treatment of vanishing-prior boundaries.
+        # Preserve the upstream treatment of vanishing-prior boundaries
         boundary_type = "none"
     else:
         boundary_type = prior.boundary
@@ -136,7 +136,7 @@ def jsd_1d(
             lower_bound=prior.minimum,
             upper_bound=prior.maximum,
         )
-    # Convert the estimator's bits to the CSV and plotting unit once.
+    # Convert the estimator's bits to the CSV and plotting unit once
     js_values_mbits = [v * _MBITS_PER_BIT for v in js_values]
     median, upper, lower = calc_median_error(js_values_mbits)
     return JSDResult(

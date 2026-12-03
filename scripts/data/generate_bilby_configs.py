@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate Bilby event configurations from LVK metadata."""
 
 import argparse
@@ -98,7 +97,7 @@ def extract_priors_from_lalinference_engine(h5_file: Path, waveform: str) -> dic
             comp_max = get_val("comp-max")
             distance_max = get_val("distance-max")
 
-            # Convert to bilby prior format strings
+            # Convert to Bilby prior format strings
             if chirpmass_min is not None and chirpmass_max is not None:
                 priors["chirp_mass"] = (
                     f"Uniform(minimum={chirpmass_min}, maximum={chirpmass_max}, "
@@ -127,7 +126,7 @@ def extract_priors_from_lalinference_engine(h5_file: Path, waveform: str) -> dic
                     f"alpha=2.0, name='luminosity_distance', latex_label='$d_L$', unit='Mpc')"
                 )
 
-            # geocent_time: HARDCODED to trigger_time ± 0.1 (from skymap/meta_data/gps_time)
+            # geocent_time: fixed to trigger_time ± 0.1 (from skymap/meta_data/gps_time)
 
             if priors:
                 logger.info(
@@ -210,7 +209,7 @@ def extract_lalinference_config(h5_file: Path, waveform: str) -> dict[str, Any]:
                         f"    reference-frequency from --fref: {config['reference-frequency']}"
                     )
 
-            # Extract from meta_data/meta_data - for validation and backup
+            # meta_data/meta_data, to validate the command-line values
             if "meta_data" in f[waveform] and "meta_data" in f[waveform]["meta_data"]:
                 meta_meta = f[waveform]["meta_data"]["meta_data"]
 
@@ -272,7 +271,7 @@ def extract_lalinference_config(h5_file: Path, waveform: str) -> dict[str, Any]:
             if "config_file" in f[waveform] and "lalinference" in f[waveform]["config_file"]:
                 lal_config = f[waveform]["config_file"]["lalinference"]
 
-                # Get flow and fhigh (per-detector, we'll use the first detector's values)
+                # flow and fhigh are per detector; the first detector's values are used
                 for key in lal_config.keys():
                     if key.startswith("flow"):
                         val = lal_config[key][()]
@@ -313,7 +312,7 @@ def extract_lalinference_config(h5_file: Path, waveform: str) -> dict[str, Any]:
                         f"    pn-amplitude-order from engine/amporder: {config['pn-amplitude-order']}"
                     )
 
-            # HARDCODE post-trigger-duration for LALInference format
+            # Fixed post-trigger-duration for the LALInference format
             config["post-trigger-duration"] = "2.0"
             logger.info("    post-trigger-duration (HARDCODED): 2.0")
 
@@ -325,7 +324,7 @@ def extract_lalinference_config(h5_file: Path, waveform: str) -> dict[str, Any]:
                     config["reference-frame"] = "sky"
                     logger.info("    reference-frame (single detector): sky")
                 elif len(detector_list) >= 2:
-                    # Multi-detector: concatenate all detector names (e.g., H1L1, H1L1V1)
+                    # Multi-detector: concatenate all detector names (e.g. H1L1, H1L1V1)
                     config["reference-frame"] = "".join(detector_list)
                     logger.info(
                         f"    reference-frame from all detectors: {config['reference-frame']}"
@@ -488,16 +487,16 @@ def generate_prior_dict(
             f"  luminosity_distance = Uniform(minimum={dl_min}, maximum={dl_max}, name='luminosity_distance', latex_label='$d_L$', unit='Mpc'),"
         )
 
-    # Time prior: HARDCODE for LALInference, extract bounds for Bilby
+    # Time prior: fixed for LALInference, bounds from the file for Bilby
     time_name = "geocent_time" if time_reference == "geocent" else f"{time_reference}_time"
     time_label = "$t_c$" if time_reference == "geocent" else f"$t_{time_reference[0]}$"
     if is_lalinference:
-        # HARDCODE: trigger_time ± 0.1 for LALInference format
+        # LALInference format: trigger_time ± 0.1
         time_min = trigger_time - 0.1
         time_max = trigger_time + 0.1
         logger.info(f"    {time_name} (HARDCODED for LALInference): [{time_min}, {time_max}]")
     else:
-        # FETCH: extract bounds from Bilby priors/analytic
+        # Bilby format: bounds from priors/analytic
         time_bounds = parse_prior_bounds(
             priors_from_h5.get(time_name, priors_from_h5.get("geocent_time", ""))
         )
@@ -611,12 +610,10 @@ def generate_config_from_h5(
         logger.info(f"  Available waveforms: {available_waveforms}")
         logger.info(f"  Using waveform: {selected_waveform}")
 
-        # Read config from h5 file Note: Frequency cleaning for GWTC-4.0 is now handled in
-        # lvk_data_utils.read_h5_config()
+        # Read config from h5 file; read_h5_config also normalises the GWTC-4.0 frequency dicts
         config_params = read_h5_config(h5_file, waveform=selected_waveform)
 
-        # Special case: GW231123_135430 has malformed detector string format (unique to this
-        # event) Example: '["\'H1\'", "\'L1\'"]' should be "['H1', 'L1']"
+        # GW231123_135430 lists its detectors as '["\'H1\'", "\'L1\'"]'
         if event_name == "GW231123_135430":
             logger.info("  Special handling for GW231123_135430 (detector format cleaning)")
 
@@ -651,7 +648,7 @@ def generate_config_from_h5(
         logger.info("  Extracting priors from h5 file...")
 
         if is_lalinference:
-            # For LALInference: use engine-based extraction (consistent for all 6 events)
+            # For LALInference: use engine-based extraction
             priors_from_h5 = extract_priors_from_lalinference_engine(h5_file, selected_waveform)
             logger.info("  Using LALInference engine extraction method")
         else:
@@ -665,8 +662,7 @@ def generate_config_from_h5(
         # Get trigger time for geocent_time prior
         trigger_time = float(config_params.get("trigger-time", 0))
 
-        # Get reference frame for sky location priors If None or missing, construct from detector
-        # list (detector frame)
+        # Without a reference frame, use the detector frame of the detector list
         reference_frame = config_params.get("reference-frame", None)
         detectors = extract_detector_list(config_params.get("detectors", "[]"))
 
@@ -677,7 +673,7 @@ def generate_config_from_h5(
                 reference_frame = "sky"
                 logger.info("  Single detector - using sky frame")
             else:
-                # Multi-detector: use detector frame (e.g., H1L1V1)
+                # Multi-detector: use detector frame (e.g. H1L1V1)
                 reference_frame = "".join(detectors)
                 logger.info(
                     f"  Multiple detectors with None reference-frame - using detector frame: {reference_frame}"
@@ -687,8 +683,7 @@ def generate_config_from_h5(
         else:
             logger.info(f"  Using reference frame: {reference_frame}")
 
-        # Generate prior-dict string (with LALInference flag for geocent_time handling and
-        # reference frame for sky location)
+        # The LALInference flag sets the time prior and the reference frame the sky prior
         prior_dict_str = generate_prior_dict(
             priors_from_h5,
             trigger_time,
@@ -703,7 +698,7 @@ def generate_config_from_h5(
 
         if not psd_event_dir.exists():
             logger.warning(f"  PSD directory not found: {psd_event_dir}")
-            logger.warning(f"  Please run extract_psd.py first for event {event_name}")
+            logger.warning(f"  Please run scripts.data.extract_psds first for event {event_name}")
             return False
 
         missing_psds = []
@@ -716,20 +711,18 @@ def generate_config_from_h5(
             logger.warning(f"  Missing PSDs for detectors: {missing_psds}")
             return False
 
-        # ==================== Event-specific constants ==================== Consolidate all
-        # event-specific configurations in one place
+        # Event-specific settings
 
         # Events requiring 16kHz GWOSC data (all detectors)
         EVENTS_16KHZ_ALL = ["GW190725_174728"]
 
-        # Events requiring mixed 16kHz/deglitched data (some detectors use 16kHz, others
-        # deglitched) Format: {event_name: [list of detectors needing 16kHz]}
+        # Events mixing 16 kHz and deglitched data: {event: detectors using 16 kHz}
         EVENTS_16KHZ_MIXED = {
             "GW191105_143521": ["H1", "L1"],  # V1 uses deglitched
             "GW190924_021846": ["H1", "V1"],  # L1 uses deglitched
         }
 
-        # GPS start times for 16kHz frame files Format: {event_name: gps_start_time}
+        # GPS start of the 16 kHz frame files
         GPS_16KHZ_FRAMES = {
             "GW190725_174728": 1248112051,  # 32s duration
             "GW191105_143521": 1256997692,  # H1, L1 (4096s duration)
@@ -739,7 +732,7 @@ def generate_config_from_h5(
         # Events requiring enforce-signal-duration=False
         EVENTS_NO_DURATION_CHECK = ["GW230729_082317", "GW230806_204041"]
 
-        # ==================== Generate channel-dict ====================
+        # channel-dict
 
         if event_name in EVENTS_16KHZ_ALL:
             # All detectors use 16kHz
@@ -784,8 +777,7 @@ def generate_config_from_h5(
                 return None
             return value
 
-        # Assertions for values that should be consistent Check frequency-domain-source-model
-        # (must exist)
+        # Settings that must match the LVK analysis
         freq_domain_model = get_param("frequency-domain-source-model")
         if not freq_domain_model:
             logger.warning("  Could not fetch frequency-domain-source-model from h5 file")
@@ -808,7 +800,7 @@ def generate_config_from_h5(
         if extra_likelihood and extra_likelihood not in ["{}", "None", None]:
             logger.warning(f"  Non-empty extra-likelihood-kwargs: {extra_likelihood}")
 
-        # Write config as flat INI (bilby style, not nested sections)
+        # Write config as flat INI (Bilby style, not nested sections)
         config_lines = []
 
         outdir_path = run_directory("IMRPhenomXPHM", "bilby", run_id) / event_name
@@ -851,7 +843,7 @@ def generate_config_from_h5(
         if time_ref is not None:
             config_lines.append(f"time-reference = {time_ref}")
 
-        # waveform-generator: fetch for Bilby, hardcode for LALInference
+        # waveform-generator: read for Bilby, fixed for LALInference
         if is_lalinference:
             config_lines.append(
                 "waveform-generator = bilby.gw.waveform_generator.WaveformGenerator"
@@ -888,8 +880,7 @@ def generate_config_from_h5(
         # Add channel-dict (uses deglitched channels if available, otherwise GWOSC)
         config_lines.append(f"channel-dict = {channel_dict_str}")
 
-        # ==================== Generate data-dict for 16kHz events ==================== Generate
-        # data-dict for events requiring local frame files
+        # data-dict for events that read local frame files
         if event_name in EVENTS_16KHZ_ALL:
             # All detectors use 16kHz GWOSC data
             data_dir = BASE_DIR / "data/16k"
@@ -958,22 +949,20 @@ def generate_config_from_h5(
 
         # Add Slurm configuration if provided
         if slurm_config:
-            # request-cpus: Controls both sampler parallelism AND SLURM ntasks-per-node
+            # request-cpus: sets both the sampler parallelism and the Slurm ntasks-per-node
             config_lines.append(f"request-cpus = {slurm_config['cpus']}")
             config_lines.append("scheduler = slurm")
 
-            # scheduler-args: Space-separated SBATCH directives (key=value format) that bilby_pipe
-            # writes as "#SBATCH --key=value" in the job scripts; job scripts take
-            # ntasks-per-node from request-cpus
+            # SBATCH directives as key=value; ntasks-per-node comes from request-cpus
             scheduler_args = [f"mem={slurm_config['mem']}"]
             if slurm_config["partition"]:
                 scheduler_args.append(f"partition={slurm_config['partition']}")
             config_lines.append(f"scheduler-args = {' '.join(scheduler_args)}")
 
-            # scheduler-analysis-time: Per-job walltime (overrides default 7-00:00:00)
+            # scheduler-analysis-time: per-job wall time (overrides the default 7-00:00:00)
             config_lines.append(f"scheduler-analysis-time = {slurm_config['time']}")
 
-            # scheduler-env: Python environment to activate in job scripts
+            # scheduler-env: Python environment activated in the job scripts
             if slurm_config["env"]:
                 config_lines.append(f"scheduler-env = {slurm_config['env']}")
 
@@ -981,7 +970,7 @@ def generate_config_from_h5(
                 f"  Added Slurm config: request-cpus={slurm_config['cpus']}, {slurm_config['mem']} memory, {slurm_config['time']} walltime, partition={slurm_config['partition']}"
             )
 
-        # Paths inside the repository are written as ${REPO_ROOT}; run_bilby resolves them.
+        # Paths inside the repository are written as ${REPO_ROOT}; run_bilby resolves them
         text = "\n".join(config_lines) + "\n"
         text = text.replace(str(BASE_DIR), "${REPO_ROOT}")
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -1015,14 +1004,12 @@ def main():
     parser.add_argument(
         "--catalog",
         choices=["GWTC-2.1", "GWTC-3", "GWTC-4.0"],
-        help="Process only specific catalog",
+        help="Process only this catalogue",
     )
 
-    parser.add_argument("--event", type=str, help="Process only specific event (e.g., GW150914)")
+    parser.add_argument("--event", type=str, help="Process only this event (e.g. GW150914)")
 
-    parser.add_argument(
-        "--waveform", type=str, help="Use specific waveform (e.g., C01:IMRPhenomXPHM)"
-    )
+    parser.add_argument("--waveform", type=str, help="Use this waveform (e.g. C01:IMRPhenomXPHM)")
 
     parser.add_argument("--overwrite", action="store_true", help="Overwrite existing config files")
 
@@ -1131,7 +1118,7 @@ def main():
     # Process files
     logger.info(f"Processing {len(h5_files)} files...")
 
-    # Hardcode to use 10 processes for parallel processing, but use 1 if --event specified
+    # One process for a single event, otherwise 10
     num_processes = 1 if args.event else 10
     if num_processes > 1:
         logger.info(f"Using {num_processes} parallel processes")

@@ -11,8 +11,7 @@ def get_event_name_from_filename(filename: str | Path) -> str | None:
     """Extract event name from LVK result filename."""
     filename = Path(filename).name
 
-    # Pattern for GWTC-2.1 and GWTC-3: GW[YY][MM][DD]_[hh][mm][ss] Pattern for GWTC-4.0: Same
-    # format
+    # GW<YYMMDD>_<hhmmss>
     pattern = r"(GW\d{6}_\d{6})"
     match = re.search(pattern, filename)
 
@@ -22,10 +21,10 @@ def get_event_name_from_filename(filename: str | Path) -> str | None:
 
 
 def get_catalog_from_path(filepath: str | Path) -> str | None:
-    """Determine catalog (GWTC-2.1, GWTC-3, or GWTC-4.0) from file path."""
+    """Determine the catalogue (GWTC-2.1, GWTC-3 or GWTC-4.0) from the file path."""
     filepath = Path(filepath)
 
-    # Check if path contains catalog directory
+    # Check if the path contains a catalogue directory
     for part in filepath.parts:
         if "GWTC-2.1" in part or "GWTC2p1" in part:
             return "GWTC-2.1"
@@ -91,7 +90,7 @@ def search_dict_key_path(
 
 def extract_config_value(config_group: h5py.Group, key: str) -> str | None:
     """Extract a configuration value from h5 config group."""
-    # Check bilby format first (config subgroup)
+    # Check the Bilby format first (config subgroup)
     if "config" in config_group:
         path = search_dict_key_path(config_group["config"], key)
         if path:
@@ -157,25 +156,22 @@ def read_h5_config(h5_file: str | Path, waveform: str | None = None) -> dict[str
 
         config_group = wf_group["config_file"]
 
-        # Try bilby format first: config_file/config group with all parameters
+        # Try the Bilby format first: config_file/config group with all parameters
         if "config" in config_group:
             config["config_format"] = "bilby"
             config_subgroup = config_group["config"]
 
-            # Extract ALL config parameters
+            # Extract all config parameters
             for key in config_subgroup.keys():
                 try:
-                    val = config_subgroup[key][()][0]  # Get first element from array
+                    val = config_subgroup[key][()][0]
                     if isinstance(val, bytes):
                         val = val.decode("utf-8")
 
-                    # Normalize parameter names: convert underscores to dashes This handles
-                    # inconsistencies in LVK data releases
+                    # LVK releases mix underscores and dashes in names
                     normalized_key = key.replace("_", "-")
 
-                    # GWTC-4.0 frequency dictionaries also carry a "waveform" entry: bilby_pipe's start
-                    # frequency of waveform generation, kept as given. Spacing is normalised to the
-                    # GWTC-4.0 form, e.g. "{ H1:20,L1:20,waveform:13.33, }".
+                    # Normalise the spacing of GWTC-4.0 frequency dicts, which also hold a "waveform" entry
                     if normalized_key in ["minimum-frequency", "maximum-frequency"]:
                         if isinstance(val, str) and "{" in val and "waveform:" in val:
                             import re
@@ -194,7 +190,7 @@ def read_h5_config(h5_file: str | Path, waveform: str | None = None) -> dict[str
 
             return config
 
-        # Fall back to lalinference format if bilby format not found
+        # Fall back to the LALInference format if there is no Bilby format
         config["config_format"] = "lalinference"
 
         # Extract key parameters using the helper function

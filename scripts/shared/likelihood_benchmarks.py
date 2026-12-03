@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Compare saved likelihood benchmarks with catalogue sampler throughput."""
 
 import json
@@ -18,7 +17,7 @@ from scripts.shared.settings import SAMPLER_RUN_IDS
 
 BENCH_WAVEFORMS = {"xas": "IMRPhenomXAS", "pv2": "IMRPhenomPv2", "xphm": "IMRPhenomXPHM"}
 EVENT_KEYS = {"cheap": "Low", "median": "Median", "expensive": "High"}
-# Representative events (as in scripts/benchmarks/batch_scaling_likelihood.py)
+# Representative events of the likelihood benchmark (scripts/benchmarks/prepare_jobs.py)
 BENCH_EVENTS = {
     "cheap": "GW190521_030229",
     "median": "GW150914_095045",
@@ -40,8 +39,7 @@ def _load_benchmark(bench_dir: Path, event_key: str, wf_key: str) -> tuple[str, 
     assert d["event_name"] == BENCH_EVENTS[event_key], f"{path}: unexpected event {d['event_name']}"
     grid = pd.DataFrame(d["results"])
     grid["t_per_eval"] = grid["median_time_s"] / grid["batch_size"]
-    # The time per evaluation depends on how often the batch size divides by two, so the grid
-    # pairs each power of two with the odd size just below it; keep the faster of each pair
+    # The grid pairs each power of two with the odd size below it; keep the faster of each pair
     grid["step"] = np.round(np.log2(grid["batch_size"])).astype(int)
     bench = (
         grid.loc[grid.groupby("step")["t_per_eval"].idxmin()]
@@ -66,8 +64,7 @@ def _interp_t_per_eval(bench: pd.DataFrame, batch: int, saturate: bool = False) 
     if batch in exact:
         return float(exact[batch])
     if batch > bench.attrs["max_batch"]:
-        # The samplers' batches beyond the grid are all even, so they take the time of the largest
-        # (power-of-two) grid batch, not of the faster odd one
+        # Batches beyond the grid are even: use the largest (power-of-two) grid batch
         max_batch = bench.attrs["max_batch"]
         return float(bench.attrs["grid_t_per_eval"][max_batch]) if saturate else float("nan")
     return float(
@@ -99,8 +96,7 @@ def _sampler_batch_mix(sampler: str, meta: dict) -> dict[int, float]:
     nf_batch = int(meta["n_NFproposal_batch_size"])
     nf_blocks = _split(n_global, nf_batch) if n_global > nf_batch else [n_global]
 
-    # Per chain and loop: two value_and_grad calls per MALA step and the NF stepper's start
-    # call at the chain batch, then the NF proposals in blocks of nf_batch
+    # Per chain and loop: 2 MALA calls per local step and 1 NF start call, then the NF proposals
     evals: dict[int, float] = {}
     for c in chain_blocks:
         evals[c] = evals.get(c, 0.0) + c * (2 * n_local + 1)
